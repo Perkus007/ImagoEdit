@@ -52,12 +52,12 @@ It works fully offline: no ads, no analytics, no internet permission.
   <img src="docs/screenshots/layer_overlays.webp" width="49%" alt="Layer blending mode">
 </p>
 <p align="center">
-  <img src="docs/screenshots/transition.webp" width="49%" alt="«Transition» tool">
   <img src="docs/screenshots/stamp.webp" width="49%" alt="Stamp">
+    <img src="docs/screenshots/drawing.webp" width="49%" alt="Drawing">
 </p>
 <p align="center">
-  <img src="docs/screenshots/drawing.webp" width="49%" alt="Drawing">
   <img src="docs/screenshots/eraser.webp" width="49%" alt="Eraser">
+  <img src="docs/screenshots/blur.webp" width="49%" alt="Blur Tool">
 </p>
 
 ## Features
