@@ -13,7 +13,7 @@ It works fully offline: no ads, no analytics, no internet permission.
 - Projects live in folder on the device and stay there when the app is uninstalled.
 - Project autosave.
 
-![Editor with layers and a photo](docs/screenshots/editor.webp)
+![Editor with layers. Certain interface menus](docs/screenshots/editor.webp)
 
 ## Contents
 - [Screenshots](#screenshots)
@@ -32,12 +32,32 @@ It works fully offline: no ads, no analytics, no internet permission.
 
 ## Screenshots
 <p align="center">
-  <img src="docs/screenshots/projects.webp" width="49%" alt="Project list with the export panel">
-  <img src="docs/screenshots/selection.webp" width="49%" alt="Selection transform with a soft edge">
+  <img src="docs/screenshots/projects.webp" width="49%" alt="Project list">
+  <img src="docs/screenshots/export.webp" width="49%" alt="Export">
 </p>
 <p align="center">
-  <img src="docs/screenshots/retouch.webp" width="49%" alt="Stamp and healing brush">
-  <img src="docs/screenshots/text.webp" width="49%" alt="Text tool with the font list">
+  <img src="docs/screenshots/styles_and_some_menus.webp" width="49%" alt="Selection styles and menus for certain tools">
+  <img src="docs/screenshots/selection_menu_and_slider.webp" width="49%" alt="Selection menu. Slider">
+</p>
+<p align="center">
+  <img src="docs/screenshots/selection_transformation.webp" width="49%" alt="Selection transformation">
+  <img src="docs/screenshots/moving_layers.webp" width="49%" alt="Moving and transforming individual layers">
+</p>
+<p align="center">
+  <img src="docs/screenshots/text.webp" width="49%" alt="Text">
+  <img src="docs/screenshots/color_correction.webp" width="49%" alt="Color correction">
+</p>
+<p align="center">
+  <img src="docs/screenshots/transition.webp" width="49%" alt="«Transition» tool">
+  <img src="docs/screenshots/layer_overlays.webp" width="49%" alt="Layer blending mode">
+</p>
+<p align="center">
+  <img src="docs/screenshots/transition.webp" width="49%" alt="«Transition» tool">
+  <img src="docs/screenshots/stamp.webp" width="49%" alt="Stamp">
+</p>
+<p align="center">
+  <img src="docs/screenshots/drawing.webp" width="49%" alt="Drawing">
+  <img src="docs/screenshots/eraser.webp" width="49%" alt="Eraser">
 </p>
 
 ## Features
