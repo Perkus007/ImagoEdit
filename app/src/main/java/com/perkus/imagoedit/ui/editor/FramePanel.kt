@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.ui.editor
 
+import android.graphics.RectF
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.R
+import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.Feedback
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSlider
@@ -113,10 +115,10 @@ fun BottomPanel(expanded: Boolean, onExpand: (() -> Unit)?, modifier: Modifier, 
 The frame is read ONLY in the fields: gestures recompose only that row */
 @Composable
 fun FramePanel(s: FrameState<*>, modifier: Modifier, extra: @Composable RowScope.() -> Unit = {}, extraFields: @Composable RowScope.() -> Unit = {}, fieldsGap: Dp = 8.dp,
-    more: (@Composable RowScope.() -> Unit)? = null, unfolded: (@Composable RowScope.() -> Unit)? = null, onCancel: () -> Unit, onConfirm: () -> Unit) =
+    more: (@Composable RowScope.() -> Unit)? = null, unfolded: (@Composable RowScope.() -> Unit)? = null, afterSnap: @Composable () -> Unit = {}, onCancel: () -> Unit, onConfirm: () -> Unit) =
     BottomPanel(s.expanded, { s.expanded = !s.expanded }, modifier, buttons = {
         extra()
-        FrameButtons(s)
+        FrameButtons(s, afterSnap)
         ConfirmButtons(onCancel, onConfirm)
     }, more = more, unfolded = unfolded, chevronTop = true, fieldsGap = fieldsGap) {
         FrameFields(s)
@@ -124,14 +126,15 @@ fun FramePanel(s: FrameState<*>, modifier: Modifier, extra: @Composable RowScope
     }
 
 @Composable
-fun FrameButtons(s: FrameState<*>) {
+fun FrameButtons(s: FrameState<*>, afterSnap: @Composable () -> Unit = {}) {
     ToolBtn(if (s.free) AppIcons.UnlinkVertical else AppIcons.LinkVertical) { s.free = !s.free }
-    SnapHistoryButtons(s)
+    SnapHistoryButtons(s, afterSnap)
 }
 
 @Composable
-fun SnapHistoryButtons(s: CanvasTool<*>) {
+fun SnapHistoryButtons(s: CanvasTool<*>, afterSnap: @Composable () -> Unit = {}) {
     ToolBtn(if (s.snapOff) AppIcons.MagnetOff else AppIcons.MagnetOn) { s.snapOff = !s.snapOff }
+    afterSnap()
     ToolBtn(AppIcons.StepBack, enabled = s.canUndo) { Feedback.tap(); s.undo() }
     ToolBtn(AppIcons.StepForward, enabled = s.canRedo) { Feedback.tap(); s.redo() }
 }
@@ -148,15 +151,54 @@ fun CancelBtn(onClick: () -> Unit) = ToolBtn(AppIcons.Cancel, bg = Red, onClick 
 @Composable
 fun ConfirmBtn(onClick: () -> Unit) = ToolBtn(AppIcons.Check, bg = BtnGreen, onClick = onClick)
 
+private val FRAME_FIELDS = listOf(FrameField.X, FrameField.Y, FrameField.W, FrameField.H)
+private val MOVE_FIELDS = listOf(FrameField.X, FrameField.Y)
+private val RESIZE_FIELDS = listOf(FrameField.W, FrameField.H)
+private val ROTATE_FIELDS = listOf(FrameField.ANGLE)
+
+private fun ContentTransform.field(f: FrameField, bounds: RectF) = when (f) {
+    FrameField.X -> bounds.left
+    FrameField.Y -> bounds.top
+    FrameField.W -> w
+    FrameField.H -> h
+    FrameField.ANGLE -> angle
+    FrameField.OPACITY -> 0f
+}
+
+@Composable
+private fun FieldLabel(f: FrameField, colon: Boolean) {
+    val label = when (f) {
+        FrameField.X -> "X"
+        FrameField.Y -> "Y"
+        FrameField.W -> stringResource(R.string.size_w)
+        FrameField.H -> stringResource(R.string.size_h)
+        FrameField.ANGLE -> return FieldIcon(AppIcons.Angle)
+        FrameField.OPACITY -> return FieldIcon(AppIcons.Opacity)
+    }
+    FieldText(if (colon) "$label:" else label)
+}
+
+@Composable
+fun FrameParam(f: FrameField, value: Float, onApply: ((Float) -> Unit)? = null) = PanelField(value, { FieldLabel(f, onApply == null) }, f.suffix, onApply)
+
 /** X, Y — the bounds' top-left; W, H — the frame's sides */
 @Composable
 fun FrameFields(s: FrameState<*>) {
     val t = s.t
     val b = t.bounds()
-    PanelField(b.left, { FieldText("X") }) { s.setField(FrameField.X, it) }
-    PanelField(b.top, { FieldText("Y") }) { s.setField(FrameField.Y, it) }
-    PanelField(t.w, { FieldText(stringResource(R.string.size_w)) }) { s.setField(FrameField.W, it) }
-    PanelField(t.h, { FieldText(stringResource(R.string.size_h)) }) { s.setField(FrameField.H, it) }
+    for (f in FRAME_FIELDS) FrameParam(f, t.field(f, b)) { s.setField(f, it) }
+}
+
+@Composable
+fun FrameActionFields(s: FrameState<*>, action: FrameAction) {
+    val fields = when (action) {
+        FrameAction.MOVE -> MOVE_FIELDS
+        FrameAction.RESIZE -> RESIZE_FIELDS
+        FrameAction.ROTATE -> ROTATE_FIELDS
+    }
+    val t = s.t
+    val b = t.bounds()
+    for (f in fields) FrameParam(f, t.field(f, b))
 }
 
 /** A weight/fill [modifier] stretches it (size comes after and yields). Disabled — translucent as a whole */
@@ -180,15 +222,15 @@ private fun fmt(v: Float): String {
     return if (r == r.toInt().toFloat()) r.toInt().toString() else r.toString()
 }
 
-/** NumPad ✓ → [onApply] */
+/** NumPad ✓ → [onApply]; null — read-only text */
 @Composable
-fun PanelField(value: Float, label: @Composable () -> Unit, suffix: String = "", onApply: (Float) -> Unit) =
+fun PanelField(value: Float, label: @Composable () -> Unit, suffix: String = "", onApply: ((Float) -> Unit)? = null) =
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         label()
-        NumField(
+        if (onApply != null) NumField(
             fmt(value), Modifier.width(48.dp).background(ScreenBg, SmallShape), PaddingValues(vertical = 2.dp),
             suffix = suffix, color = Color.White, fontSize = 14.sp, onApply = onApply
-        )
+        ) else Text(fmt(value) + suffix, color = Color.White, fontSize = 14.sp, lineHeight = 16.sp)
     }
 
 /** [label] ([resettable]: a quick double tap → [onApply] 0), field (NumPad ✓ → [onApply]) and slider ([onChange], released → [onFinished]): the rest of the row,

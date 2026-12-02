@@ -3,9 +3,13 @@ package com.perkus.imagoedit.ui.editor
 import android.graphics.Paint
 import android.graphics.Rect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.Density
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.MIN_SIDE
 
@@ -26,6 +30,7 @@ private fun firstFrame(cw: Int, ch: Int, area: Rect?): ContentTransform {
 @Stable
 class CropState(cw: Int, ch: Int, area: Rect?) :
     FrameState<ContentTransform>(cw, ch, firstFrame(cw, ch, area), free = true, min = MIN_SIDE.toFloat(), inside = true) {
+    var precise by mutableStateOf(false)
     val changed get() = t.w < cw || t.h < ch
 
     /** Whole canvas px */
@@ -34,6 +39,8 @@ class CropState(cw: Int, ch: Int, area: Rect?) :
     override var step: ContentTransform
         get() = t
         set(v) { t = v }
+
+    override fun hit(p: Offset, scale: Float, d: Density) = if (precise) MOVE else super.hit(p, scale, d)
 
     override fun setField(f: FrameField, v: Float) = edit {
         val left = t.cx - t.w / 2
@@ -48,14 +55,15 @@ class CropState(cw: Int, ch: Int, area: Rect?) :
         }
     }
 
-    /** Native canvas, crisp: outside dimmed, the frame's edge, handles */
-    override fun DrawScope.drawOverlay(s: Float) {
+    /** Native canvas, crisp: outside dimmed, then (unless zooming) the frame's edge and handles */
+    override fun DrawScope.drawOverlay(s: Float, zooming: Boolean) {
         val b = t.bounds()
         val c = drawContext.canvas.nativeCanvas
         c.save()
         c.clipOutRect(b.left * s, b.top * s, b.right * s, b.bottom * s)
         c.drawRect(0f, 0f, cw * s, ch * s, dimPaint)
         c.restore()
+        if (zooming) return
         c.drawRect(b.left * s, b.top * s, b.right * s, b.bottom * s, edgePaint)
         drawHandles(t, s)
     }

@@ -375,7 +375,10 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             }
             // Likewise until the canvas is cropped
             crop?.let { c ->
-                FramePanel(c, Modifier.align(Alignment.BottomCenter), onCancel = { crop = null }) {
+                if (c.precise) Nudges(c, if (c.expanded) 2 else 1)
+                FramePanel(c, Modifier.align(Alignment.BottomCenter), afterSnap = {
+                    ToggleBtn(AppIcons.Arrows, c.precise) { c.precise = !c.precise }
+                }, onCancel = { crop = null }) {
                     if (c.changed) vm.cropCanvas(c.rect) { crop = null } else crop = null
                 }
             }

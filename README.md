@@ -194,7 +194,7 @@ Images over the canvas limits can't be imported as is: the app offers to reduce 
 ## Download
 Get the APK from [Releases](../../releases).
 
-The app also has a topic on [4PDA](https://4pda.to/forum/index.php?showtopic=1129270) (in Russian) with the APK and a discussion.
+The app also has a topic on [4PDA](https://4pda.to/forum/index.php?showtopic=1129270) (in Russian).
 The topic is run by the author, **Perkus007** on 4PDA.
 
 ## Where files are stored

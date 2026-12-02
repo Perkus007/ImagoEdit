@@ -3,10 +3,14 @@ package com.perkus.imagoedit.data
 import android.graphics.Bitmap
 import androidx.annotation.Keep
 
-/** Native pixel loops (cpp/kernels.c) */
+/** Native pixel loops */
 @Keep
 internal object Kernels {
     init { System.loadLibrary("imagoedit") }
+
+    /** [sums] carries the unrounded row if its source footprint spans multiple decoded strips. */
+    external fun lanczos(src: Bitmap, dst: Bitmap, left: Double, top: Double, dx: Double, dy: Double, dstY: Int, rows: Int,
+        srcY: Int = 0, srcHeight: Int = src.height, sums: FloatArray? = null)
 
     /** Dab.visit: one dab into a block; [lut] — flow·tip by squared distance / r², [out] (null — none) gets the coverage where the dab reaches;
     [mask] (null — none) — its Edges cut, [mw]×[mh] px from ([mx], [my]) */

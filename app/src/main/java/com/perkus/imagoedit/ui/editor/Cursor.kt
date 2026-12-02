@@ -26,14 +26,14 @@ import com.perkus.imagoedit.ui.common.SIDEBAR_W
 import com.perkus.imagoedit.ui.theme.TranslucentGray
 
 private val GRAB_D = 32.dp // круг значка перемещения
-private val CLICK_D = 40.dp // круг значка нажатия
+private val CLICK_D = 48.dp // круг значка нажатия
 private const val ICON_K = 0.625f // иконка от диаметра круга
 private val RIM = 1.dp
 private val GRAB_X = 16.dp // левый верхний угол значка перемещения от крестика
 private val GRAB_Y = 32.dp
 private val RING_GRAB = 16.dp // ближняя к кругу кисти точка значка от его точки под 45° справа снизу, по обеим осям: зазор не зависит от размера
 private const val DIAG = 0.70710677f // cos 45°
-private val INSET = 16.dp // значок нажатия от края экрана, левой панели, панели инструмента
+private val INSET = 8.dp // значок нажатия от края экрана, левой панели, панели инструмента
 val CURSOR_HIT = CLICK_D / 2 // касание значка нажатия — только по его кругу
 
 /** The editor's cursor: tool panels report their heights to it */

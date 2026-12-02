@@ -18,6 +18,8 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private const val RESAMPLE_TILE = 512
+
 /** Visible part of the source as fractions of its sides; [empty] — no visible px, the box is the whole source */
 data class ContentBox(val left: Float = 0f, val top: Float = 0f, val right: Float = 1f, val bottom: Float = 1f, val empty: Boolean = false) {
     val width get() = right - left
@@ -75,17 +77,31 @@ data class ContentTransform(val cx: Float, val cy: Float, val w: Float, val h: F
         return RectF(cx - hx, cy - hy, cx + hx, cy + hy)
     }
 
-    /** Frame bounds + a margin for AA and bilinear halo, clipped to the canvas; null — entirely off it */
+    /** Visible pixels plus the filter footprint, clipped to the canvas */
     fun layerRect(canvasW: Int, canvasH: Int, srcW: Int, srcH: Int): Rect? {
-        val zoom = maxOf(w / (box.width * srcW), h / (box.height * srcH))
-        val pad = if (isPixelCopy(srcW, srcH)) 0 else ceil(maxOf(zoom / 2, 1f)).toInt()
-        val b = bounds()
+        val b = if (sameSize(srcW, srcH)) bounds() else {
+            val fullW = w / box.width
+            val fullH = h / box.height
+            val rx = 3f * maxOf(1f, fullW / srcW)
+            val ry = 3f * maxOf(1f, fullH / srcH)
+            val r = RectF(-w / 2 - minOf(rx, box.left * fullW), -h / 2 - minOf(ry, box.top * fullH),
+                w / 2 + minOf(rx, (1f - box.right) * fullW), h / 2 + minOf(ry, (1f - box.bottom) * fullH))
+            Matrix().apply {
+                setScale(if (flipH) -1f else 1f, if (flipV) -1f else 1f)
+                postRotate(angle)
+                postTranslate(cx, cy)
+            }.mapRect(r)
+            r
+        }
+        val pad = if (axisAligned) 0 else 1
         val r = Rect(floor(b.left).toInt() - pad, floor(b.top).toInt() - pad, ceil(b.right).toInt() + pad, ceil(b.bottom).toInt() + pad)
         return if (r.intersect(0, 0, canvasW, canvasH)) r else null
     }
 
+    private fun sameSize(srcW: Int, srcH: Int) = abs(w - box.width * srcW) < 0.01f && abs(h - box.height * srcH) < 0.01f
+
     /** A pixel copy suffices, no resampling */
-    private fun isPixelCopy(srcW: Int, srcH: Int) = abs(w - box.width * srcW) < 0.01f && abs(h - box.height * srcH) < 0.01f && axisAligned
+    private fun isPixelCopy(srcW: Int, srcH: Int) = sameSize(srcW, srcH) && axisAligned
 
     /** [src] with the same file if this only rearranges px and stays on the canvas; else null — baking needed. Rounded to the grid as baking is */
     fun placed(src: Layer, canvasW: Int, canvasH: Int): Layer? {
@@ -115,21 +131,76 @@ data class ContentTransform(val cx: Float, val cy: Float, val w: Float, val h: F
 
     /** Into a new bitmap sized as [dst]; [src] untouched. [clamp] — the source's edge goes on past it (a mask) */
     fun render(src: Bitmap, dst: Rect, orient: Int, clamp: Boolean = false): Bitmap {
-        val copy = isPixelCopy(orientW(orient, src.width, src.height), orientH(orient, src.width, src.height))
-        // Downscaling > 2× goes in ×½ steps: one bilinear pass causes moiré
-        val turned = (orient and 1) == 1
-        val fx = if (turned) h / box.height else w / box.width
-        val fy = if (turned) w / box.width else h / box.height
-        val s = src.halveWhile({ fx < it.width / 2f }, { fy < it.height / 2f })
         val out = src.blankLike(dst.width(), dst.height())
-        // An integer offset keeps the grid rounding below
-        val m = matrix(s.width, s.height, orient).apply { postTranslate(-dst.left.toFloat(), -dst.top.toFloat()) }
+        val ow = orientW(orient, src.width, src.height)
+        val oh = orientH(orient, src.width, src.height)
+        if (!sameSize(ow, oh)) {
+            try {
+                src.withLanczosPixels { renderScaled(it, out, dst, orient, clamp) }
+            } catch (e: Throwable) {
+                out.recycle()
+                throw e
+            }
+            return out
+        }
+        val copy = axisAligned
+        val m = matrix(src.width, src.height, orient).apply { postTranslate(-dst.left.toFloat(), -dst.top.toFloat()) }
         if (copy) m.roundToGrid()
         val paint = if (copy) Paint() else Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if (clamp) Canvas(out).drawPaint(paint.apply { shader = BitmapShader(s, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(m) } })
-        else Canvas(out).drawBitmap(s, m, paint)
-        if (s !== src) s.recycle()
+        if (clamp) Canvas(out).drawPaint(paint.apply { shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(m) } })
+        else Canvas(out).drawBitmap(src, m, paint)
         return out
+    }
+
+    private fun renderScaled(src: Bitmap, out: Bitmap, dst: Rect, orient: Int, clamp: Boolean) {
+        val turned = orient and 1 != 0
+        val ow = orientW(orient, src.width, src.height)
+        val oh = orientH(orient, src.width, src.height)
+        val stepX = box.width.toDouble() * ow / w
+        val stepY = box.height.toDouble() * oh / h
+        val dx = if (turned) stepY else stepX
+        val dy = if (turned) stepX else stepY
+        val axes = orientMatrix(orient, 0, 0).apply {
+            postScale(if (flipH) -1f else 1f, if (flipV) -1f else 1f)
+            postRotate(angle)
+            if (axisAligned) roundToGrid()
+        }
+        val inverse = Matrix().also { axes.invert(it) }
+        val center = floatArrayOf(cx - dst.left, cy - dst.top).also { inverse.mapPoints(it) }
+        val fileCenter = floatArrayOf(box.centerX * ow, box.centerY * oh)
+        Matrix().also { orientMatrix(orient, src.width, src.height).invert(it) }.mapPoints(fileCenter)
+        val left = center[0] - fileCenter[0] / dx
+        val top = center[1] - fileCenter[1] / dy
+        val image = RectF(left.toFloat(), top.toFloat(), (left + src.width / dx).toFloat(), (top + src.height / dy).toFloat())
+        if (axes.isIdentity && (clamp || image.contains(0f, 0f, out.width.toFloat(), out.height.toFloat()))) {
+            Kernels.lanczos(src, out, -left * dx, -top * dy, dx, dy, 0, out.height)
+            return
+        }
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = !axisAligned }
+        val block = Rect()
+        val local = RectF()
+        val sample = Rect()
+        for (y in 0 until out.height step RESAMPLE_TILE) for (x in 0 until out.width step RESAMPLE_TILE) {
+            block.set(x, y, minOf(x + RESAMPLE_TILE, out.width), minOf(y + RESAMPLE_TILE, out.height))
+            local.set(block)
+            inverse.mapRect(local)
+            if (!clamp && !local.intersect(image)) continue
+            local.roundOut(sample)
+            if (!axisAligned) sample.inset(-1, -1)
+            val tile = src.blankLike(sample.width(), sample.height())
+            try {
+                Kernels.lanczos(src, tile, (sample.left - left) * dx, (sample.top - top) * dy, dx, dy, 0, tile.height)
+                paint.shader = BitmapShader(tile, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(Matrix().apply { setTranslate(sample.left.toFloat(), sample.top.toFloat()) })
+                }
+                canvas.save()
+                canvas.clipRect(block)
+                canvas.concat(axes)
+                if (clamp) canvas.drawPaint(paint) else canvas.drawRect(image, paint)
+                canvas.restore()
+            } finally { tile.recycle() }
+        }
     }
 }
 

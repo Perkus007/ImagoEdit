@@ -255,6 +255,12 @@ inline fun Bitmap.halveWhile(x: (Bitmap) -> Boolean, y: (Bitmap) -> Boolean): Bi
 fun Bitmap.blankLike(w: Int, h: Int): Bitmap =
     if (config == Bitmap.Config.ALPHA_8) createBitmap(w, h, Bitmap.Config.ALPHA_8) else createBitmap(w, h, Bitmap.Config.ARGB_8888, true, colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB))
 
+internal inline fun <T> Bitmap.withLanczosPixels(block: (Bitmap) -> T): T {
+    if (config == Bitmap.Config.ARGB_8888 || config == Bitmap.Config.ALPHA_8) return block(this)
+    val pixels = copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()
+    return try { block(pixels) } finally { pixels.recycle() }
+}
+
 /** Level of the smallest copy downscaled ≤ 2× at [k] px per original px */
 fun levelFor(k: Float) = if (k >= 1f) 0 else floor(log2(1f / k)).toInt()
 

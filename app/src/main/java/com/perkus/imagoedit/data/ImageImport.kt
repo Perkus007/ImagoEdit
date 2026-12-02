@@ -2,15 +2,22 @@ package com.perkus.imagoedit.data
 
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.graphics.Region
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Size
 import java.io.File
+import java.io.IOException
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 const val IO_BUFFER = 1 shl 16 // блок записи на общую память (FUSE)
+private const val REGION_PIXELS = 8_000_000
 
 class BadImageSize(val width: Int, val height: Int) : RuntimeException()
 
@@ -42,14 +49,72 @@ fun fitted(s: Size): Size {
     return fit
 }
 
-private class Header(val size: Size) : RuntimeException()
+private class Header(val size: Size, val mime: String) : RuntimeException()
 
 /** Only the header is read (decoding stops there): the size, EXIF orientation applied */
-fun ContentResolver.imageSize(uri: Uri): Size = try {
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uri)) { _, info, _ -> throw Header(info.size) }
+private fun ImageDecoder.Source.header(): Header = try {
+    ImageDecoder.decodeBitmap(this) { _, info, _ -> throw Header(info.size, info.mimeType) }
     throw IllegalStateException()
 } catch (h: Header) {
-    h.size
+    h
+}
+
+fun ContentResolver.imageSize(uri: Uri): Size = ImageDecoder.createSource(this, uri).header().size
+
+private fun ProjectStore.importResized(src: File, header: Header, target: Size): Pair<Layer, Bitmap> {
+    val large = header.size.width.toLong() * header.size.height > SAFE_PIXELS
+    @Suppress("DEPRECATION")
+    val regions = if (large && header.mime in setOf("image/jpeg", "image/png", "image/webp")) {
+        try { BitmapRegionDecoder.newInstance(src.path, false) } catch (_: IOException) { null }
+    } else null
+    var result: Bitmap? = null
+    try {
+        val exif = if (regions == null) 1 else try {
+            ExifInterface(src.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+        } catch (_: IOException) { null }
+        val orient = when (exif) { 2 -> 4; 3 -> 2; 4 -> 6; 5 -> 7; 6 -> 1; 7 -> 5; 8 -> 3; else -> 0 }
+        val decoder = regions?.takeIf { exif != null && (orient == 0 || header.mime == "image/jpeg") &&
+            orientW(orient, it.width, it.height) == header.size.width &&
+            orientH(orient, it.width, it.height) == header.size.height }
+        val placement = if (decoder != null) orient else 0
+        val width = orientW(placement, target.width, target.height)
+        val height = orientH(placement, target.width, target.height)
+        val original = if (decoder != null) Size(decoder.width, decoder.height) else header.size
+        val dx = original.width.toDouble() / width
+        val dy = original.height.toDouble() / height
+        val radius = 3.0 * maxOf(1.0, dy)
+        // WebP rounds the crop origin down to an even row, including for slices within one filter footprint.
+        val rowAlignment = if (decoder != null && header.mime == "image/webp") 2 else 1
+        val sourceRows = if (decoder == null) original.height else
+            (REGION_PIXELS / original.width / rowAlignment).coerceAtLeast(1) * rowAlignment
+        val band = if (decoder == null) height else ((sourceRows - 2 * radius) / dy).toInt().coerceIn(1, height)
+        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        for (y in 0 until height step band) {
+            val end = minOf(y + band, height)
+            val top = floor((y + 0.5) * dy - 0.5 - radius).toInt().coerceAtLeast(0) / rowAlignment * rowAlignment
+            val bottom = ceil((end - 0.5) * dy + 0.5 + radius).toInt().coerceAtMost(original.height)
+            val slice = if (band == 1) sourceRows else bottom - top
+            val sums = if (slice < bottom - top) FloatArray(width * 4) else null
+            for (start in top until bottom step slice) {
+                val stop = start + minOf(slice, bottom - start)
+                val decoded = if (decoder == null) src.decodeImage() else
+                    decoder.decodeRegion(Rect(0, start, original.width, stop), options) ?: throw IOException("Cannot decode image region")
+                try {
+                    decoded.withLanczosPixels { pixels ->
+                        val out = result ?: pixels.blankLike(width, height).also {
+                            if (decoder == null || header.mime == "image/jpeg") it.setHasAlpha(pixels.hasAlpha())
+                            result = it
+                        }
+                        Kernels.lanczos(pixels, out, 0.0, y * dy - top, dx, dy, y, end - y, start - top, bottom - top, sums)
+                    }
+                } finally { decoded.recycle() }
+            }
+        }
+        return writeLayer(checkNotNull(result), Rect(0, 0, target.width, target.height), placement)
+    } catch (e: Throwable) {
+        result?.recycle()
+        throw e
+    } finally { regions?.recycle() }
 }
 
 /** A layer at (0, 0) and its pixels: the original copied byte-for-byte, unless reduced or 16-bit — then its 8-bit pixels (a layer's file decodes exactly to them).
@@ -58,16 +123,15 @@ fun ProjectStore.importImage(resolver: ContentResolver, uri: Uri, size: Size?): 
     val src = newStaged(resolver.getType(uri))
     return src.deleteOnFailure {
         resolver.openInputStream(uri)!!.use { i -> src.outputStream().use { i.copyTo(it, IO_BUFFER) } }
-        var reduced = false
-        val img = src.decodeImage { d, s ->
-            val fit = size ?: fitted(s).also { if (it != s) throw TooLarge(s, it) }
-            if (fit != s) {
-                d.setTargetSize(fit.width, fit.height)
-                reduced = true
-            }
+        if (size != null) {
+            val header = ImageDecoder.createSource(src).header()
+            if (size != header.size) return@deleteOnFailure importResized(src, header, size).also { src.delete() }
+        }
+        val img = src.decodeImage { _, s ->
+            if (size == null) fitted(s).also { if (it != s) throw TooLarge(s, it) }
         }
         val bmp = if (img.config != Bitmap.Config.RGBA_F16) img else (img.copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()).also { img.recycle() }
-        if (bmp === img && !reduced) Layer(src.name, w = bmp.width, h = bmp.height) to bmp
+        if (bmp === img) Layer(src.name, w = bmp.width, h = bmp.height) to bmp
         else writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height)).also { src.delete() }
     }
 }

@@ -8,12 +8,17 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -285,6 +290,7 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
 
                 /** Till all fingers lift */
                 suspend fun AwaitPointerEventScope.zoom() {
+                    vp.zoomPct = (vp.scale * PCT).roundToInt()
                     try {
                         do {
                             val e = awaitPointerEvent()
@@ -385,7 +391,7 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
             val phase = ants.intValue
             val shift = select?.shift?.toOffset() ?: Offset.Zero
             committed.value?.takeUnless { select?.replacing == true || brush?.replacing == true }?.let { drawAnts(preview?.outline(it) ?: it.outline, vp.offset + shift * s, s, phase) }
-            tool?.run { translate(vp.offset.x, vp.offset.y) { drawOverlay(vp.scale) } } // over the outline: handles stay whole
+            tool?.run { translate(vp.offset.x, vp.offset.y) { drawOverlay(vp.scale, vp.zoomPct > 0) } } // over the outline: handles stay whole
             select?.shape?.let { drawAnts(it.outline, vp.offset, s, phase) }
             select?.trace?.let { drawAnts(it, vp.offset, s, phase) }
             select?.poly?.let { drawAnts(it, vp.offset, s, phase) }
@@ -400,7 +406,7 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
             brush?.run { drawRing(vp.offset, s, cw, ch, cursor?.let { aimed?.spot ?: Offset.Unspecified }) }
             if (aimed != null) drawCursor(aimed, brush == null || brush.picks, grabIcon, clickIcon)
         })
-        ZoomBadge({ vp.zoomPct }, Modifier.align(Alignment.TopCenter).padding(top = BAR_H))
+        CanvasInfoBadge({ vp.zoomPct }, tool as? FrameState<*>, Modifier.align(Alignment.TopCenter).padding(top = BAR_H))
     }
 }
 
@@ -430,7 +436,7 @@ private class Press(private val from: Offset, private val vp: Viewport, private 
         return true
     }
 
-    fun cancel() { select?.cancel(); painting?.cancel() }
+    fun cancel() { tool?.cancel(); select?.cancel(); painting?.cancel() }
 
     fun finish() { select?.finish(tap = !moving); painting?.finish() }
 
@@ -438,9 +444,19 @@ private class Press(private val from: Offset, private val vp: Viewport, private 
     fun end() { tool?.finish(); select?.cancel(); painting?.cancel() }
 }
 
-/** Read only here: a zoom step recomposes only the badge */
+/** Read only here: a zoom step or frame drag recomposes only the badge */
 @Composable
-private fun ZoomBadge(pct: () -> Int, modifier: Modifier) {
+private fun CanvasInfoBadge(pct: () -> Int, frame: FrameState<*>?, modifier: Modifier) {
     val p = pct()
-    if (p > 0) Text("$p%", modifier.background(BarBg.copy(alpha = 0.6f), SmallShape).padding(4.dp), color = Color.White, fontSize = 14.sp, lineHeight = 16.sp)
+    val action = frame?.action
+    if (p > 0) CanvasBadge(modifier) { Text("$p%") }
+    else if (frame != null && action != null) CanvasBadge(modifier) { FrameActionFields(frame, action) }
 }
+
+@Composable
+private fun CanvasBadge(modifier: Modifier, content: @Composable RowScope.() -> Unit) =
+    Row(modifier.background(BarBg.copy(alpha = 0.6f), SmallShape).padding(4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(color = Color.White, fontSize = 14.sp, lineHeight = 16.sp)) {
+            content()
+        }
+    }

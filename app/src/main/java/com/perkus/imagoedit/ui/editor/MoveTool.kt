@@ -90,6 +90,8 @@ abstract class PlaceState<S>(val id: Long, cw: Int, ch: Int, initial: ContentTra
         }
     }
 
+    override fun action(mode: Int) = if (mode == ROTATE) FrameAction.ROTATE else super.action(mode)
+
     override fun hit(p: Offset, scale: Float, d: Density): Int {
         if (precise || empty) return MOVE
         val rotR = with(d) { ROT_HIT.toPx() }
@@ -104,8 +106,6 @@ abstract class PlaceState<S>(val id: Long, cw: Int, ch: Int, initial: ContentTra
         val a = atan2(p.y - start.cy, p.x - start.cx)
         return start.copy(angle = snapAngle(start.angle + (a - a0) / DEG, !snapOff))
     }
-
-    fun nudge(dx: Float, dy: Float) = edit { t = t.copy(cx = t.cx + dx, cy = t.cy + dy) }
 
     /** One step on finish */
     fun slideOpacity(v: Int) = hold { opacity = v }
@@ -133,9 +133,9 @@ abstract class PlaceState<S>(val id: Long, cw: Int, ch: Int, initial: ContentTra
         t = n.copy(cx = n.cx + old.left - b.left, cy = n.cy + old.top - b.top)
     }
 
-    /** On the native canvas: crisp, not anti-aliased. None in the nudge mode or with nothing to frame */
-    override fun DrawScope.drawOverlay(s: Float) {
-        if (precise || empty) return
+    /** On the native canvas: crisp, not anti-aliased. None in the nudge mode, while zooming or with nothing to frame */
+    override fun DrawScope.drawOverlay(s: Float, zooming: Boolean) {
+        if (precise || empty || zooming) return
         drawHandles(t, s)
         val c = drawContext.canvas.nativeCanvas
         val rc = t.rotPoint(s, ROT_DIST.toPx())

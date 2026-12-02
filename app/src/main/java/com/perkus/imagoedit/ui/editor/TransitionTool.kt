@@ -270,7 +270,7 @@ class TransitionTool(l: Layer, val options: TransitionOptions, cw: Int, ch: Int,
     }
 
     /** Native canvas: lines and the ellipse over a dark halo, then the points */
-    override fun DrawScope.drawOverlay(s: Float) {
+    override fun DrawScope.drawOverlay(s: Float, zooming: Boolean) {
         val c = drawContext.canvas.nativeCanvas
         val p = pts
         val radial = options.mode.value == TransitionMode.Radial

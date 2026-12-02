@@ -133,7 +133,9 @@ private fun ContentTransform.inCanvas(cw: Int, ch: Int): ContentTransform {
     return copy(cx = x + w / 2, cy = y + h / 2)
 }
 
-enum class FrameField { X, Y, W, H, ANGLE, OPACITY }
+enum class FrameField(val suffix: String = "") { X, Y, W, H, ANGLE("°"), OPACITY("%") }
+
+enum class FrameAction { MOVE, RESIZE, ROTATE }
 
 /** Persisted toggles under [tool]'s keys: snapping and the unfolded row */
 @Stable
@@ -208,11 +210,13 @@ abstract class CanvasTool<S> {
         before = null
     }
 
+    open fun cancel() {}
+
     /** A quick second tap, inside its gesture: a change made via hold, recorded by finish */
     open fun doubleTap() {}
 
-    /** The canvas origin at (0, 0), [s] screen px per canvas px */
-    abstract fun DrawScope.drawOverlay(s: Float)
+    /** The canvas origin at (0, 0), [s] screen px per canvas px; [zooming] — two-finger zoom is active */
+    abstract fun DrawScope.drawOverlay(s: Float, zooming: Boolean)
 }
 
 /** A frame [t] on the [cw]×[ch] canvas: 8 handles, move, X/Y/W/H fields. [min] — the least side; [inside] — an unrotated frame stays on the canvas, whole px */
@@ -223,11 +227,15 @@ abstract class FrameState<S>(protected val cw: Int, protected val ch: Int, initi
     var free by mutableStateOf(free)
     override var snapOff by mutableStateOf(false)
     var expanded by mutableStateOf(false)
+    var action by mutableStateOf<FrameAction?>(null)
+        private set
 
     private var start = initial
     private var mode = MOVE
 
     abstract fun setField(f: FrameField, v: Float)
+
+    fun nudge(dx: Float, dy: Float) = edit { t = limited(t.copy(cx = t.cx + dx, cy = t.cy + dy)) }
 
     fun restore(o: FrameOptions) {
         snapOff = o.snapOff.value
@@ -264,6 +272,12 @@ abstract class FrameState<S>(protected val cw: Int, protected val ch: Int, initi
         else resizedTo(start, mode, p + start.handle(mode) - p0, snap) // the handle keeps its grab offset
     }
 
+    protected open fun action(mode: Int): FrameAction? = when (mode) {
+        IDLE -> null
+        MOVE -> FrameAction.MOVE
+        else -> FrameAction.RESIZE
+    }
+
     override fun begin(down: Offset, scale: Float, d: Density) {
         super.begin(down, scale, d)
         start = t
@@ -271,7 +285,16 @@ abstract class FrameState<S>(protected val cw: Int, protected val ch: Int, initi
     }
 
     override fun drag(p: Offset) {
-        if (mode != IDLE) t = dragged(mode, start, p0, p / scale, thr)
+        if (mode == IDLE) return
+        action = action(mode)
+        t = dragged(mode, start, p0, p / scale, thr)
+    }
+
+    override fun cancel() { action = null }
+
+    override fun finish() {
+        action = null
+        super.finish()
     }
 }
 
