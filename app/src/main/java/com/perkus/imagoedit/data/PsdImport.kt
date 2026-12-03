@@ -109,7 +109,7 @@ private fun labToRgb(l8: Int, a8: Int, b8: Int): Int {
         val c = u.coerceIn(0f, 1f)
         return SRGB_LUT[(c * 4095f).roundToInt()]
     }
-    val r = toSrgb(3.1338561f * x - 1.6168667f * y - 0.4906146f * z)
+    val r = toSrgb(3.133856f * x - 1.6168667f * y - 0.4906146f * z)
     val g = toSrgb(-0.9787684f * x + 1.9161415f * y + 0.0334540f * z)
     val b = toSrgb(0.0719453f * x - 0.2289914f * y + 1.4052427f * z)
     return (r shl 16) or (g shl 8) or b
@@ -572,7 +572,7 @@ private fun decodeBitmap(
             alphaReader?.readRow(alphaBuf!!)
 
             if (hasBaseRow) {
-                readLine(baseBmp, baseMask, null, baseRow!!, layerLeft + clipX0 - baseLayer!!.x, baseY, true, clipX1 - clipX0, tileTmp!!)
+                readLine(baseBmp, baseMask, null, baseRow!!, layerLeft + clipX0 - baseLayer.x, baseY, true, clipX1 - clipX0, tileTmp!!)
             }
 
             for (x in 0 until width) {
@@ -674,7 +674,7 @@ private fun ProjectStore.buildLayerMask(
     val rows = tilesAlong(lh, 0)
     val tiles = arrayOfNulls<Bitmap>(cols * rows)
     val bufs = Array(cols) { ByteArray(TILE * TILE) }
-    val reader = if (hasOverlap) ChannelRowReader(file, maskCh!!.offset, maskCh.dataLength, mw, mh, depth) else null
+    val reader = if (hasOverlap) ChannelRowReader(file, maskCh.offset, maskCh.dataLength, mw, mh, depth) else null
 
     try {
         if (reader != null) {
@@ -836,9 +836,9 @@ private fun parsePsd(file: File): PsdDocument {
                 val layerInfoEnd = stream.pos + layerInfoLen
                 if (layerInfoEnd > section4End) throw IOException("Invalid PSD layer info length")
                 if (layerInfoLen >= 2L) {
-                    val (compAlpha, parsed) = parseLayerSection(stream, layerInfoEnd)
-                    hasCompositeAlpha = compAlpha
-                    records = parsed
+                    val layerSection = parseLayerSection(stream, layerInfoEnd)
+                    hasCompositeAlpha = layerSection.first
+                    records = layerSection.second
                 }
                 if (records.isEmpty() && stream.pos < section4End) {
                     stream.skipExact(layerInfoEnd - stream.pos)
@@ -848,9 +848,9 @@ private fun parsePsd(file: File): PsdDocument {
                             stream.skipExact(globalMaskLen)
                             stream.forEachTaggedBlock(section4End) { key, blockLen, blockEnd ->
                                 if ((key == "Lr16" || key == "Lr32" || key == "Layr") && blockLen >= 2L) {
-                                    val (compAlpha, parsed) = parseLayerSection(stream, blockEnd)
-                                    hasCompositeAlpha = compAlpha
-                                    records = parsed
+                                    val layerSection = parseLayerSection(stream, blockEnd)
+                                    hasCompositeAlpha = layerSection.first
+                                    records = layerSection.second
                                     false
                                 } else true
                             }
@@ -928,7 +928,7 @@ private fun ProjectStore.decodeLayers(
     for (eff in effective) {
         val rec = eff.rec
         val isClipped = rec.clipping == 1 && clipBase != null
-        val effVisible = eff.visible && (!isClipped || clipBase!!.layer.visible)
+        val effVisible = eff.visible && (!isClipped || clipBase.layer.visible)
         val lw = rec.lw.toInt()
         val lh = rec.lh.toInt()
         val hasColorOrAlpha = rec.channels.any { it.id in 0 until doc.baseChannels || it.id == -1 }
@@ -937,7 +937,7 @@ private fun ProjectStore.decodeLayers(
         var outBmp: Bitmap? = null
         var outMask: LayerMask? = null
 
-        if (lw > 0 && lh > 0 && hasColorOrAlpha && (!isClipped || clipBase?.bitmap != null)) {
+        if (lw > 0 && lh > 0 && hasColorOrAlpha && (!isClipped || clipBase.bitmap != null)) {
             val readers = ArrayList<ChannelRowReader>(doc.baseChannels + 1)
             try {
                 fun openCh(id: Int) = rec.channels.firstOrNull { it.id == id }?.let { ch ->
@@ -952,9 +952,12 @@ private fun ProjectStore.decodeLayers(
                     layerTop = rec.top, layerLeft = rec.left
                 )
                 if (decoded != null) {
-                    val (bmp, anyTransparent) = decoded
+                    val bmp = decoded.first
+                    val anyTransparent = decoded.second
                     if (!anyTransparent) bmp.setHasAlpha(false)
-                    val (written, keptBmp) = writeLayer(bmp, Rect(rec.left, rec.top, rec.right, rec.bottom))
+                    val layerWithBitmap = writeLayer(bmp, Rect(rec.left, rec.top, rec.right, rec.bottom))
+                    val written = layerWithBitmap.first
+                    val keptBmp = layerWithBitmap.second
                     createdFiles += written.file!!
                     createdBitmaps += keptBmp
                     val activeMask = rec.resolveActiveMask()
@@ -1008,10 +1011,12 @@ private fun ProjectStore.decodeComposite(src: File, doc: PsdDocument): Pair<Laye
 
         val colorReaders = Array<ChannelRowReader?>(doc.baseChannels) { openCh(it) }
         val alphaReader = if (hasAlpha) openCh(doc.baseChannels) else null
-        val (bmp, anyTransparent) = decodeBitmap(
+        val decoded = decodeBitmap(
             doc.width, doc.height, doc.depth, doc.colorMode, doc.palette, doc.transparentIndex,
             colorReaders, alphaReader, whiteMatted = hasAlpha
         ) ?: return null
+        val bmp = decoded.first
+        val anyTransparent = decoded.second
         if (!anyTransparent) bmp.setHasAlpha(false)
         return writeLayer(bmp, Rect(0, 0, doc.width, doc.height))
     } finally {
@@ -1036,7 +1041,9 @@ internal fun ProjectStore.importPsd(resolver: ContentResolver, uri: Uri): Import
         val activeIdx = if (doc.records.isNotEmpty()) {
             decodeLayers(src, doc, outLayers, outBitmaps, createdFiles, createdBitmaps, createdTiles)
         } else {
-            decodeComposite(src, doc)?.let { (written, keptBmp) ->
+            decodeComposite(src, doc)?.let { compositeLayer ->
+                val written = compositeLayer.first
+                val keptBmp = compositeLayer.second
                 createdFiles += written.file!!
                 createdBitmaps += keptBmp
                 outLayers += written

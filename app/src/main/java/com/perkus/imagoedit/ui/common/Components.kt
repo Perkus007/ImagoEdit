@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -192,6 +193,10 @@ fun Modifier.dismissOnPress(onDismiss: () -> Unit): Modifier = this then Dismiss
 private data class DismissOnPressElement(val onDismiss: () -> Unit) : ModifierNodeElement<DismissOnPressNode>() {
     override fun create() = DismissOnPressNode(onDismiss)
     override fun update(node: DismissOnPressNode) { node.onDismiss = onDismiss }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "dismissOnPress"
+        properties["onDismiss"] = onDismiss
+    }
 }
 
 private class DismissOnPressNode(var onDismiss: () -> Unit) : Modifier.Node(), PointerInputModifierNode {
