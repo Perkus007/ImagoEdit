@@ -156,4 +156,6 @@
     <string name="effect_glow">आभा</string>
     <string name="angle">कोण</string>
     <string name="offset">ऑफ़सेट</string>
+    <string name="import_psd">PSD इंपोर्ट करें</string>
+    <string name="psd_import_error">प्रोजेक्ट में %1$d×%2$d px (%3$.1f MP) के असमर्थित रिज़ॉल्यूशन वाली लेयर हैं। इंपोर्ट करना संभव नहीं है।</string>
 </resources>

@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.perkus.imagoedit"
-    compileSdk { version = release(37) }
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "com.perkus.imagoedit"

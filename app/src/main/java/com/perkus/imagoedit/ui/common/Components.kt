@@ -30,12 +30,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -230,13 +230,14 @@ fun SliderField(value: Int, suffix: String, onApply: (Float) -> Unit) =
     NumField(value.toString(), Modifier.width(FIELD_W).background(LightFieldBg, FIELD_SHAPE).border(1.dp, LightFieldBorder, FIELD_SHAPE), PaddingValues(4.dp), suffix, fontSize = 16.sp, lineHeight = 16.sp, onApply = onApply)
 
 /** [gradient] replaces the track; it spans the thumb center's travel: the color under the thumb matches */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSlider(value: Int, onChange: (Int) -> Unit, range: IntRange, modifier: Modifier = Modifier, enabled: Boolean = true, onFinished: (() -> Unit)? = null, gradient: Brush? = null,
-    under: Brush? = null) {
+              under: Brush? = null) {
     val colors = SliderDefaults.colors(thumbColor = BtnGray, activeTrackColor = BtnGray, inactiveTrackColor = BtnGray)
+    val state = remember(range) { SliderState(value.toFloat(), trackRange = range.first.toFloat()..range.last.toFloat()) }
+    state.value = value.toFloat()
     Slider(
-        value.toFloat(), { onChange(it.roundToInt()) }, modifier, enabled, valueRange = range.first.toFloat()..range.last.toFloat(), onValueChangeFinished = onFinished,
+        state = state, onValueChange = { onChange(it.roundToInt()) }, modifier = modifier, enabled = enabled, onValueChangeFinished = onFinished, colors = colors,
         thumb = { Box(Modifier.size(28.dp).background(if (enabled) colors.thumbColor else colors.disabledThumbColor, CircleShape).border(2.dp, Color.White, CircleShape)) },
         track = {
             if (gradient != null) Box(Modifier.fillMaxWidth().height(GRADIENT_TRACK_H).then(if (under != null) Modifier.background(under, CircleShape) else Modifier).background(gradient, CircleShape))

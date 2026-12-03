@@ -156,4 +156,6 @@
     <string name="effect_glow">Schein</string>
     <string name="angle">Winkel</string>
     <string name="offset">Versatz</string>
+    <string name="import_psd">PSD importieren</string>
+    <string name="psd_import_error">Das Projekt enthält Ebenen mit einer nicht unterstützten Auflösung von %1$d×%2$d px (%3$.1f MP). Der Import ist nicht möglich.</string>
 </resources>

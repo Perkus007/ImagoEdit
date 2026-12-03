@@ -156,4 +156,6 @@
     <string name="effect_glow">Lueur</string>
     <string name="angle">Angle</string>
     <string name="offset">Décalage</string>
+    <string name="import_psd">Importer PSD</string>
+    <string name="psd_import_error">Le projet contient des calques avec une résolution non prise en charge de %1$d×%2$d px (%3$.1f MP). L\'importation est impossible.</string>
 </resources>
