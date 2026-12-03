@@ -35,7 +35,7 @@
     <string name="recovery_text">The app was unexpectedly stopped while you were working on a project. Do you want to restore the project and continue working?</string>
     <string name="size_w">W</string>
     <string name="size_h">H</string>
-    <string name="export_image">Export image</string>
+    <string name="export">Export</string>
     <string name="quality">Quality</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: «ImageDecoder» cannot read AVIF. AVIF photos from the gallery cannot be imported on Android 11. Exporting to AVIF works, but opening such a file back in the app is not possible. On Android 12+, everything works fine.</string>
     <string name="export_warn_avif">⚠️ AVIF exports with a resolution higher than 4K may fail to open on some smartphones.</string>
@@ -157,4 +157,6 @@
     <string name="effect_glow">Glow</string>
     <string name="angle">Angle</string>
     <string name="offset">Offset</string>
+    <string name="import_psd">Import PSD</string>
+    <string name="psd_import_error">The project contains layers with an unsupported resolution of %1$d×%2$d px (%3$.1f MP). Import is not possible.</string>
 </resources>

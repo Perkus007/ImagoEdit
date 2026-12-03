@@ -35,7 +35,7 @@
     <string name="recovery_text">Застосунок було раптово зупинено під час роботи з проєктом. Ви хочете відновити проєкт і продовжити роботу?</string>
     <string name="size_w">Ш</string>
     <string name="size_h">В</string>
-    <string name="export_image">Експорт зображення</string>
+    <string name="export">Експорт</string>
     <string name="quality">Якість</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: «ImageDecoder» не вміє читати AVIF. Фото в AVIF із галереї на Android 11 не імпортується. Експорт в AVIF працює, але відкрити такий файл назад у застосунку не можна. На Android 12+ усе норм.</string>
     <string name="export_warn_avif">⚠️ Експорт AVIF вище 4К може не відкриватися на деяких смартфонах.</string>
@@ -156,4 +156,6 @@
     <string name="effect_glow">Світіння</string>
     <string name="angle">Кут</string>
     <string name="offset">Зміщення</string>
+    <string name="import_psd">Імпорт PSD</string>
+    <string name="psd_import_error">У проекті використовуються шари з роздільною здатністю %1$d×%2$d px (%3$.1f Мп). Імпорт неможливий.</string>
 </resources>

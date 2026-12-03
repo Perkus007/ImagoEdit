@@ -28,13 +28,14 @@ val EXPORT_PATH = "${Environment.DIRECTORY_PICTURES}/$EXPORT_DIR"
 private val BAD_NAME_CHARS = Regex("[\\\\/:*?\"<>|]")
 
 /** Labels are proper names, not localized */
-enum class ExportFormat(val label: String, val ext: String, val mime: String) {
-    JPEG("JPEG", "jpg", "image/jpeg"), PNG("PNG", "png", "image/png"), WEBP("WebP", "webp", "image/webp"), AVIF("AVIF", "avif", "image/avif")
+enum class ExportFormat(val label: String, val ext: String, val mime: String, val hasQuality: Boolean = true) {
+    JPEG("JPEG", "jpg", "image/jpeg"), PNG("PNG", "png", "image/png", false), WEBP("WebP", "webp", "image/webp"), AVIF("AVIF", "avif", "image/avif"),
+    PSD("PSD", "psd", "image/vnd.adobe.photoshop", false)
 }
 
 /** AVIF is always lossy: avif-coder's lossless mode writes a YCgCo matrix Samsung's decoder can't open. [fullChroma] — 4:4:4 for JPEG and AVIF, below 100% 4:2:0 */
 data class ExportSettings(val format: ExportFormat = ExportFormat.PNG, val quality: Int = 100) {
-    val lossless get() = format == ExportFormat.PNG || (format == ExportFormat.WEBP && quality == 100)
+    val lossless get() = !format.hasQuality || (format == ExportFormat.WEBP && quality == 100)
     val fullChroma get() = quality == 100
 }
 
@@ -44,7 +45,7 @@ class ExportError(cause: Throwable) : RuntimeException(cause)
 private fun exportDir() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), EXPORT_DIR)
 
 /** [first] — bottom visible layer: its color space goes into the file */
-private fun Project.canvasBitmap(first: Bitmap?) = createBitmap(width, height, Bitmap.Config.ARGB_8888, true, first?.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB))
+internal fun Project.canvasBitmap(first: Bitmap?) = createBitmap(width, height, Bitmap.Config.ARGB_8888, true, first?.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB))
 
 private fun Bitmap.isFullyOpaque(): Boolean {
     val row = IntArray(width)
@@ -92,7 +93,7 @@ private object Encoders {
 }
 
 /** Matrix/TRC ICC v4 profile, built like Skia's. The canvas space is RGB with a parametric curve: createBitmap requires it */
-private fun Bitmap.icc(): ByteArray {
+internal fun Bitmap.icc(): ByteArray {
     val cs = colorSpace as ColorSpace.Rgb
     fun ByteBuffer.fixed(vararg v: Double) = apply { v.forEach { putInt((it * 65536).roundToInt()) } } // s15Fixed16
     fun tag(type: String, size: Int, body: ByteBuffer.() -> Unit): ByteArray = ByteBuffer.allocate(size).put(type.toByteArray()).putInt(0).apply(body).array()
@@ -123,19 +124,24 @@ private fun Bitmap.encode(s: ExportSettings, dst: File) = when (s.format) {
     ExportFormat.JPEG -> Encoders.jpeg(this, s.quality, s.fullChroma, icc(), dst.path)
     ExportFormat.WEBP -> Encoders.webp(this, s.quality, s.lossless, icc(), dst.path)
     ExportFormat.PNG -> writePng(dst)
+    ExportFormat.PSD -> throw IllegalStateException()
 }
 
 /** Off the main thread */
 fun ProjectStore.exportImage(ctx: Context, p: Project, s: ExportSettings): File = try {
     val dir = exportDir().apply { if (!mkdirs() && !isDirectory) throw IOException("Can't create $path") }
-    val bmp = composite(p, s.format)
     val base = p.name.replace(BAD_NAME_CHARS, "_").trim().trimStart('.').ifEmpty { "export" }
     val dst = generateSequence(0) { it + 1 }
         .map { File(dir, if (it == 0) "$base.${s.format.ext}" else "$base ($it).${s.format.ext}") }
         .first { !it.exists() }
     val tmp = File(dir, ".${dst.name}.tmp") // temp + rename: an interrupted export leaves no broken image
     tmp.deleteOnFailure {
-        try { bmp.encode(s, tmp) } finally { bmp.recycle() }
+        if (s.format == ExportFormat.PSD) {
+            writePsd(p, tmp, ctx.cacheDir)
+        } else {
+            val bmp = composite(p, s.format)
+            try { bmp.encode(s, tmp) } finally { bmp.recycle() }
+        }
         Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE)
     }
     MediaScannerConnection.scanFile(ctx, arrayOf(dst.path), arrayOf(s.format.mime), null)

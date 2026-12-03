@@ -55,6 +55,7 @@ import com.perkus.imagoedit.data.grown
 import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.imageSize
 import com.perkus.imagoedit.data.importImage
+import com.perkus.imagoedit.data.importPsd
 import com.perkus.imagoedit.data.inverted
 import com.perkus.imagoedit.data.laid
 import com.perkus.imagoedit.data.moved
@@ -291,6 +292,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importImage(resolver: ContentResolver, uri: Uri, reduce: Boolean) = runImport(resolver, uri, reduce, { it }) { create(it.first.w, it.first.h, it) }
+
+    fun importPsd(resolver: ContentResolver, uri: Uri) = runBusy(io, "importPsd", { store.importPsd(resolver, uri) }) { r ->
+        r.tiles.forEach { tiles[it.id] = it }
+        val name = uniqueName(r.suggestedName ?: LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmmss")))
+        show(r.project.copy(name = name), r.bitmaps.map { it?.asImageBitmap() })
+    }
 
     /** refreshAccess() after closing and before import: the first staging sweep must be queued earlier, or onResume would delete the new project's file */
     fun openExternal(resolver: ContentResolver, uri: Uri) = whenBaked {

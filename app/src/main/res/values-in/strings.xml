@@ -35,7 +35,7 @@
     <string name="recovery_text">Aplikasi berhenti secara tiba-tiba saat Anda sedang mengerjakan proyek. Pulihkan proyek dan lanjutkan bekerja?</string>
     <string name="size_w">L</string>
     <string name="size_h">T</string>
-    <string name="export_image">Ekspor gambar</string>
+    <string name="export">Ekspor</string>
     <string name="quality">Kualitas</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: “ImageDecoder” tidak dapat membaca AVIF. Foto AVIF dari galeri tidak dapat diimpor di Android 11. Ekspor ke AVIF berfungsi, tetapi file tersebut tidak dapat dibuka kembali di aplikasi. Di Android 12+, semuanya berfungsi dengan baik.</string>
     <string name="export_warn_avif">⚠️ File AVIF hasil ekspor dengan resolusi di atas 4K mungkin tidak dapat dibuka di beberapa ponsel.</string>

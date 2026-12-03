@@ -35,7 +35,7 @@
     <string name="recovery_text">Apl berhenti secara tiba-tiba semasa anda sedang mengusahakan projek. Adakah anda mahu memulihkan projek dan meneruskan kerja?</string>
     <string name="size_w">L</string>
     <string name="size_h">T</string>
-    <string name="export_image">Eksport imej</string>
+    <string name="export">Eksport</string>
     <string name="quality">Kualiti</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: “ImageDecoder” tidak dapat membaca AVIF. Foto AVIF daripada galeri tidak boleh diimport pada Android 11. Eksport ke AVIF berfungsi, tetapi fail tersebut tidak boleh dibuka semula dalam apl. Pada Android 12+, semuanya berfungsi dengan baik.</string>
     <string name="export_warn_avif">⚠️ Fail AVIF yang dieksport dengan resolusi melebihi 4K mungkin tidak dapat dibuka pada sesetengah telefon pintar.</string>

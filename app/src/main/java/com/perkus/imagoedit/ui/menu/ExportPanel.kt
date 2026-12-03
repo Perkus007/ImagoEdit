@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -37,8 +40,6 @@ import com.perkus.imagoedit.data.ExportSettings
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSlider
-import com.perkus.imagoedit.ui.common.ButtonRow
-import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.IconBtn
 import com.perkus.imagoedit.ui.common.OkCancel
@@ -60,9 +61,17 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<File>,
     val list = rememberLazyListState()
     LaunchedEffect(files.size) { if (files.isNotEmpty()) list.scrollToItem(0) }
     // The border sets the card apart from the bar it may cover (both BarBg)
-    DialogCard(stringResource(R.string.export_image), modifier, titleEnd = { IconBtn(AppIcons.Info) { info = true } }, borderColor = ScreenBg) {
-        ButtonRow { ExportFormat.entries.forEach { f -> DialogButton(f.label, if (f == s.format) BtnGreen else BtnGray, Modifier.weight(1f)) { if (!busy) onChange(s.copy(format = f)) } } }
-        if (s.format != ExportFormat.PNG) ParamRow(stringResource(R.string.quality), s.quality, EXPORT_MIN_QUALITY..100, !busy, "${s.quality}%") { onChange(s.copy(quality = it)) }
+    DialogCard(stringResource(R.string.export), modifier, titleEnd = { IconBtn(AppIcons.Info) { info = true } }, borderColor = ScreenBg) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+            ExportFormat.entries.forEach { f ->
+                Button(
+                    { if (!busy) onChange(s.copy(format = f)) }, Modifier.weight(1f), shape = SmallShape,
+                    colors = ButtonDefaults.buttonColors(if (f == s.format) BtnGreen else BtnGray, Color.White),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) { Text(f.label, fontSize = 14.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+            }
+        }
+        if (s.format.hasQuality) ParamRow(stringResource(R.string.quality), s.quality, EXPORT_MIN_QUALITY..100, !busy, "${s.quality}%") { onChange(s.copy(quality = it)) }
         if (!busy) OkCancel(onCancel, if (canExport) BtnGreen else BtnGray, okEnabled = canExport, okText = stringResource(R.string.ok_count, count), onOk = onExport)
         else LinearProgressIndicator(Modifier.fillMaxWidth(), color = BtnGreen, trackColor = BtnGray)
         // Short screen: the list shrinks first, the path stays

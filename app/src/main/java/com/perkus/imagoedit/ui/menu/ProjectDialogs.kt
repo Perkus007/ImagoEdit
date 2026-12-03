@@ -56,18 +56,28 @@ private object PickImage : ActivityResultContract<String, Uri?>() {
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
 }
 
+private object PickPsd : ActivityResultContract<Unit, Uri?>() {
+    override fun createIntent(context: Context, input: Unit): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
+}
+
 /** The import button's action: as is or reduced (AppViewModel.reducing), then the picker; [onPicked] gets that choice.
+[onPsd] (main menu only) adds a PSD file option.
 Shows its own dialog: the launcher stays composed while the picker is open. The choice is saved: the picker may outlive the Activity */
 @Composable
-fun rememberImagePicker(onPicked: (ContentResolver, Uri, reduce: Boolean) -> Unit): () -> Unit {
+fun rememberImagePicker(onPicked: (ContentResolver, Uri, reduce: Boolean) -> Unit, onPsd: ((ContentResolver, Uri) -> Unit)? = null): () -> Unit {
     val resolver = LocalContext.current.applicationContext.contentResolver
     val title = stringResource(R.string.choose_app)
     var choosing by remember { mutableStateOf(false) }
     var reduce by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(PickImage) { uri -> uri?.let { onPicked(resolver, it, reduce) } }
+    val psdLauncher = if (onPsd != null) rememberLauncherForActivityResult(PickPsd) { uri -> uri?.let { onPsd(resolver, it) } } else null
     if (choosing) AppDialog(stringResource(R.string.import_image), { choosing = false }, width = null) {
         listOf(R.string.import_as_is to false, R.string.import_reduced to true).forEach { (label, r) ->
             DialogButton(stringResource(label), BtnGray, Modifier.fillMaxWidth()) { choosing = false; reduce = r; launcher.launch(title) }
+        }
+        if (psdLauncher != null) {
+            DialogButton(stringResource(R.string.import_psd), BtnGray, Modifier.fillMaxWidth()) { choosing = false; psdLauncher.launch(Unit) }
         }
     }
     return remember { { choosing = true } }

@@ -35,7 +35,7 @@
     <string name="recovery_text">Жобамен жұмыс істеп жатқанда қолданба кенеттен тоқтап қалды. Жобаны қалпына келтіріп, жұмысты жалғастырғыңыз келе ме?</string>
     <string name="size_w">Е</string>
     <string name="size_h">Б</string>
-    <string name="export_image">Суретті экспорттау</string>
+    <string name="export">Экспорттау</string>
     <string name="quality">Сапасы</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: «ImageDecoder» AVIF форматын оқи алмайды. Android 11 жүйесінде галереядағы AVIF фотоларын импорттау мүмкін емес. AVIF форматына экспорттау жұмыс істейді, бірақ мұндай файлды қолданбада қайта ашу мүмкін емес. Android 12+ нұсқаларында бәрі дұрыс жұмыс істейді.</string>
     <string name="export_warn_avif">⚠️ Ажыратымдылығы 4K деңгейінен жоғары AVIF файлдары кейбір смартфондарда ашылмауы мүмкін.</string>

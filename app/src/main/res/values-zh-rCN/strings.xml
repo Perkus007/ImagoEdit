@@ -35,7 +35,7 @@
     <string name="recovery_text">您在编辑项目时应用意外停止。是否恢复项目并继续工作？</string>
     <string name="size_w">宽</string>
     <string name="size_h">高</string>
-    <string name="export_image">导出图像</string>
+    <string name="export">导出</string>
     <string name="quality">质量</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11：“ImageDecoder”无法读取 AVIF。在 Android 11 上无法导入图库中的 AVIF 照片。可以导出为 AVIF，但无法在应用中重新打开此类文件。在 Android 12 及更高版本上一切正常。</string>
     <string name="export_warn_avif">⚠️ 分辨率高于 4K 的 AVIF 导出文件在部分手机上可能无法打开。</string>

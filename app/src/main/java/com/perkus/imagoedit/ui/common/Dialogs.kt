@@ -62,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.BadImageSize
+import com.perkus.imagoedit.data.BadPsdSize
 import com.perkus.imagoedit.data.ExportError
 import com.perkus.imagoedit.data.MAX_PIXELS
 import com.perkus.imagoedit.data.MAX_SIDE
@@ -227,6 +228,7 @@ fun ErrorDialog(error: Throwable, onDismiss: () -> Unit) {
             when {
                 error is OutOfMemoryError || error.cause is OutOfMemoryError -> stringResource(R.string.out_of_memory)
                 error is BadImageSize -> stringResource(R.string.bad_size, error.width, error.height, MIN_SIDE, MAX_SIDE)
+                error is BadPsdSize -> stringResource(R.string.psd_import_error, error.width, error.height, error.width.toLong() * error.height / 1e6f)
                 error is ExportError -> error.cause?.message ?: error.cause?.javaClass?.simpleName.orEmpty()
                 error is ImageDecoder.DecodeException -> stringResource(R.string.open_failed)
                 else -> stringResource(R.string.operation_failed, error.message ?: error.javaClass.simpleName)

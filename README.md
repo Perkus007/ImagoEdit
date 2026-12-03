@@ -9,7 +9,7 @@ It works fully offline: no ads, no analytics, no internet permission.
 - Up to 100 MP canvases, 16 000 px per side.
 - Layers with blend modes, selections, drawing, clone stamp, healing brush, eraser, blur brush, text, opacity transition.
 - Image corrections and effects: brightness, contrast, sharpness, saturation, temperature, shadows/highlights, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
-- Export to PNG, JPEG, WebP and AVIF with its own native JPEG/WebP encoders.
+- Export to PNG, JPEG, WebP and AVIF with its own native JPEG/WebP encoders; PSD import and export (layers, masks, blend modes).
 - Projects live in folder on the device and stay there when the app is uninstalled.
 - Project autosave.
 
@@ -67,6 +67,7 @@ It works fully offline: no ads, no analytics, no internet permission.
 - New project with a set canvas size (aspect-ratio lock), or a project made from an image.
 - An image is imported as is or at a lower resolution chosen before import, with its aspect ratio kept.
   This works for new projects and for **Add image**.
+- Import and export PSD files (layers, masks and blend modes).
 - Opens images from other apps: **Open with** and **Share.**
 - Rename (tap the name) and delete several projects at once
 - On exit: **Save**, **Save a copy** or **Exit without saving.**
@@ -165,7 +166,7 @@ and never overwrite an older file.
 
 ### Interface
 - Landscape, full screen
-- 16 languages: English, Chinese (Simplified), Spanish, Hindi, Portuguese (Brazil and Portugal), French, Indonesian, Malay, Japanese, German, Korean, Turkish, Polish, Kazakh, Russian, Ukrainian.
+- 16 languages: English, German, Spanish, French, Hindi, Indonesian, Japanese, Kazakh, Korean, Malay, Polish, Portuguese (Brazil and Portugal), Russian, Turkish, Ukrainian, Chinese (Simplified)
   The app follows the system language, or uses the one set in Settings
 - Haptic feedback and sounds, each can be turned off
 - Double-tap a slider's name to reset it to its default

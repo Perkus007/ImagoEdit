@@ -84,7 +84,7 @@ fun MainMenuScreen(vm: AppViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) } // survives recreation (language change)
     val appContext = LocalContext.current.applicationContext // export may outlive the Activity
     val checker = rememberCheckerBrush(4.dp)
-    val pickImage = rememberImagePicker(vm::importImage)
+    val pickImage = rememberImagePicker(vm::importImage, vm::importPsd)
     val ready = selected == null && !exporting && !vm.busy
     val idle = vm.hasAccess && ready
 

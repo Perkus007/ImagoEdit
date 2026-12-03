@@ -35,7 +35,7 @@
     <string name="recovery_text">Bir proje üzerinde çalışırken uygulama beklenmedik şekilde durdu. Projeyi geri yükleyip çalışmaya devam etmek ister misiniz?</string>
     <string name="size_w">G</string>
     <string name="size_h">Y</string>
-    <string name="export_image">Görüntüyü dışa aktar</string>
+    <string name="export">Dışa aktar</string>
     <string name="quality">Kalite</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: “ImageDecoder” AVIF okuyamaz. Android 11’de galerideki AVIF fotoğraflar içe aktarılamaz. AVIF olarak dışa aktarma çalışır, ancak bu dosya uygulamada yeniden açılamaz. Android 12 ve üzerinde her şey sorunsuz çalışır.</string>
     <string name="export_warn_avif">⚠️ 4K’dan yüksek çözünürlükte dışa aktarılan AVIF dosyaları bazı akıllı telefonlarda açılmayabilir.</string>

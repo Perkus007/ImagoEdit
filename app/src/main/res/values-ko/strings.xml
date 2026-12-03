@@ -35,7 +35,7 @@
     <string name="recovery_text">프로젝트 작업 중에 앱이 예기치 않게 종료되었습니다. 프로젝트를 복구하고 작업을 계속할까요?</string>
     <string name="size_w">W</string>
     <string name="size_h">H</string>
-    <string name="export_image">이미지 내보내기</string>
+    <string name="export">내보내기</string>
     <string name="quality">품질</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: ‘ImageDecoder’는 AVIF를 읽을 수 없습니다. Android 11에서는 갤러리의 AVIF 사진을 가져올 수 없습니다. AVIF로 내보내기는 가능하지만, 그 파일을 앱에서 다시 열 수는 없습니다. Android 12 이상에서는 모두 정상적으로 작동합니다.</string>
     <string name="export_warn_avif">⚠️ 해상도가 4K를 넘는 AVIF 파일은 일부 스마트폰에서 열리지 않을 수 있습니다.</string>

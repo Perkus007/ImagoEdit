@@ -35,7 +35,7 @@
     <string name="recovery_text">Aplikacja została nieoczekiwanie zatrzymana podczas pracy nad projektem. Czy chcesz przywrócić projekt i kontynuować pracę?</string>
     <string name="size_w">S</string>
     <string name="size_h">W</string>
-    <string name="export_image">Eksportuj obraz</string>
+    <string name="export">Eksportuj</string>
     <string name="quality">Jakość</string>
     <string name="min_sdk_avif_decode">⚠️ Android 11: „ImageDecoder” nie potrafi odczytać AVIF. Zdjęć AVIF z galerii nie można zaimportować na Androidzie 11. Eksport do AVIF działa, ale takiego pliku nie da się ponownie otworzyć w aplikacji. Na Androidzie 12+ wszystko działa prawidłowo.</string>
     <string name="export_warn_avif">⚠️ Pliki AVIF wyeksportowane w rozdzielczości powyżej 4K mogą się nie otwierać na niektórych smartfonach.</string>
