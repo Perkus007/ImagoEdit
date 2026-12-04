@@ -3,15 +3,14 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Android 11+](https://img.shields.io/badge/Android-11%2B-3DDC84.svg)](#requirements)
 
-A layer-based raster image editor for Android.
-It works fully offline: no ads, no analytics, no internet permission.
+A **multi-layered**, **raster** image editor for Android. An alternative to Photoshop.
+No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 
-- Up to 100 MP canvases, 16 000 px per side.
+- Up to **100 MP** canvases, **16 000 px** per side.
 - Layers with blend modes, selections, drawing, clone stamp, healing brush, eraser, blur brush, text, opacity transition.
 - Image corrections and effects: brightness, contrast, sharpness, saturation, temperature, shadows/highlights, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
-- Export to PNG, JPEG, WebP and AVIF with its own native JPEG/WebP encoders; PSD import and export (layers, masks, blend modes).
-- Projects live in folder on the device and stay there when the app is uninstalled.
-- Project autosave.
+- Export to **PNG, JPEG, WebP, AVIF**
+- **PSD** import and export.
 
 ![Editor with layers. Certain interface menus](docs/screenshots/editor.webp)
 
@@ -70,6 +69,7 @@ It works fully offline: no ads, no analytics, no internet permission.
 - Opens images from other apps: **Open with** and **Share.**
 - Rename (tap the name) and delete several projects at once
 - On exit: **Save**, **Save a copy** or **Exit without saving.**
+- Automatic project saving in the event of a crash. Recovery upon restart.
 
 ### Layers
 - Add an empty layer, duplicate a layer or make a layer from the selection.
