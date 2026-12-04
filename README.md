@@ -188,7 +188,7 @@ and never overwrite an older file; images also show up in the gallery.
 Images over the canvas limits can't be imported as is: the app offers to reduce their resolution first.
 
 ## Requirements
-- Android 11 (API 30) or newer
+- Android 11 (minSdk 30) or newer
 - Any ABI: arm64-v8a, armeabi-v7a, x86_64, x86
 - Permissions:
   - **All files access**: projects and fonts are kept in `.imagoedit` in shared storage,
@@ -239,36 +239,10 @@ can be backed up, copied to another device or deleted with a file manager.
 - **Native encoders**: C code in `app/src/main/cpp`, called through JNI. Errors come back to Kotlin
   as `IOException`
 
-## Project structure
-```
-app/src/main/
-├── java/com/perkus/imagoedit/
-│   ├── MainActivity.kt    entry point, Open with / Share intents
-│   ├── AppViewModel.kt    app state: projects, layer operations, history, autosave, export
-│   ├── data/              model, disk format, raster engine (tiles, masks, strokes,
-│   │                      healing, selection edges), image corrections and effects, import/export,
-│   │                      fonts, text layout
-│   └── ui/
-│       ├── menu/          project list, export panel, settings, project dialogs
-│       ├── editor/        editor screen, canvas, tools and their panels
-│       ├── common/        dialogs, popovers, number pad, sliders, icons
-│       └── theme/
-├── cpp/                   JNI JPEG/WebP encoders, pixel loops (brushes, smudge, corrections, directional blur),
-│                          CMake build of libjpeg-turbo and libwebp
-└── res/                   strings in 16 languages, bundled fonts, license texts
-```
-Stack: Kotlin, Jetpack Compose (Material 3), C via JNI. Third-party libraries are never copied into the repository:
-the native ones are downloaded at build time with a pinned version and checksum.
-
 ## Contributing
 Bug reports and pull requests are welcome in [Issues](../../issues). Bug reports in Russian can also go to the
 [4PDA topic](https://4pda.to/forum/index.php?showtopic=1129270). By contributing you agree that
 your contributions are licensed under GPL-3.0-or-later.
-
-When adding strings, add them in every language: `values/` and all `values-*/` translation folders.
-`values-pt-rPT` holds only the strings that differ from `values-pt` (Brazilian): add one there only if European Portuguese says it differently.
-A new library bundled into the APK also needs its license text in `res/values/licenses.xml`,
-in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and in the list below.
 
 ## Third-party
 - [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo) — IJG, BSD-3-Clause, zlib.
