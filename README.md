@@ -148,8 +148,8 @@ It works fully offline: no ads, no analytics, no internet permission.
   After a crash or a forced stop the app offers to restore the project
 
 ### Export
-Export is started from the project list. Files go to `Pictures/ImagoEdit/`, show up in the gallery
-and never overwrite an older file.
+Export is started from the project list. Files go to `Pictures/ImagoEdit/`
+and never overwrite an older file; images also show up in the gallery.
 
 | Format | Quality  | Compression                    | Chroma at 100 % / below | Transparency |
 |--------|----------|--------------------------------|-------------------------|--------------|
@@ -157,11 +157,15 @@ and never overwrite an older file.
 | JPEG   | 10–100 % | lossy                          | 4:4:4 / 4:2:0           | no, white background |
 | WebP   | 10–100 % | lossless at 100 %, else lossy  | —                       | yes          |
 | AVIF   | 10–100 % | always lossy                   | 4:4:4 / 4:2:0           | yes          |
+| PSD    | —        | lossless (RLE)                 | —                       | yes          |
 
-- The image keeps its color space (for example Display P3). JPEG and WebP embed its ICC profile
+- The image keeps its color space (for example Display P3). JPEG, WebP and PSD embed its ICC profile
 - A fully opaque image is written without an alpha channel: smaller and faster
 - JPEG uses libjpeg-turbo and WebP uses libwebp, both built from source. The Android encoders
   only take a quality value: their JPEG is always 4:2:0 and their WebP runs at medium effort
+- PSD is exported as 8-bit RGB with PackBits RLE compression, preserving layers, visibility,
+  opacity, blend modes, eraser raster masks and a white-matted composite preview (layers with
+  brush strokes are flattened with their masks into layer pixels)
 
 ### Interface
 - Landscape, full screen
