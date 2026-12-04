@@ -24,7 +24,6 @@ It works fully offline: no ads, no analytics, no internet permission.
 - [Where files are stored](#where-files-are-stored)
 - [Known limitations](#known-limitations)
 - [How it works](#how-it-works)
-- [Building from source](#building-from-source)
 - [Project structure](#project-structure)
 - [Contributing](#contributing)
 - [Third-party](#third-party)
@@ -235,28 +234,6 @@ can be backed up, copied to another device or deleted with a file manager.
   leaves the previous version intact
 - **Native encoders**: C code in `app/src/main/cpp`, called through JNI. Errors come back to Kotlin
   as `IOException`
-
-## Building from source
-Requirements:
-- Android Studio with Android Gradle Plugin 9.5+ support, JDK 17+
-- Android SDK Platform 37, NDK, CMake 3.22.1 (from the SDK Manager)
-- Internet access on the first build: Gradle downloads dependencies, CMake downloads
-  libjpeg-turbo 3.2.0 and libwebp 1.6.0 and checks their SHA-256
-
-```
-./gradlew assembleRelease        # Linux, macOS
-gradlew.bat assembleRelease      # Windows
-```
-The APK, with all four ABIs, is written to `app/build/outputs/apk/release/`. The release build runs R8 on code and resources.
-The native encoders are always built optimized, in debug builds too.
-
-**Signing.** Without a key the release APK is signed with the debug key and still installs.
-To sign it with your own key, add to `~/.gradle/gradle.properties` (outside the repository):
-```
-imagoedit.storeFile=/path/to/release.p12
-imagoedit.password=your_password
-```
-The keystore must be PKCS12 with the key alias `imagoedit`. The key password is the keystore password.
 
 ## Project structure
 ```
