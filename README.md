@@ -227,7 +227,12 @@ can be backed up, copied to another device or deleted with a file manager.
 ## How it works
 - **Import keeps the original**: an imported file is stored byte for byte, with its format, EXIF and
   ICC profile. EXIF orientation is applied, 16-bit images are converted to 8 bits per channel.
-  A reduced import is decoded straight at the chosen size, without holding the full image in memory
+  A reduced import is resampled at the chosen size; JPEG, PNG and WebP files over 25 MP are
+  decoded in strips without holding the full image in memory
+- **Lanczos3 resampling**: scaling layers, eraser masks and reduced imports uses a separable
+  Lanczos3 filter in native C. Downscaling widens the kernel to prevent aliasing, intermediate
+  passes run in floating point inside a ~1 MB row cache (carrying unrounded sums across decoded
+  strips on large imports), and results are rounded to 8 bits once at the end
 - **Non-destructive strokes**: the eraser writes a mask and brushes write a patch over the layer,
   both in 256×256 tiles with copy-on-write. Layer pixels stay unchanged, and Undo steps share tiles,
   so a stroke costs only the tiles it touched
