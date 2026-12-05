@@ -76,6 +76,7 @@ import com.perkus.imagoedit.data.Base
 import com.perkus.imagoedit.data.BoolOption
 import com.perkus.imagoedit.data.CarouselItem
 import com.perkus.imagoedit.data.Correction
+import com.perkus.imagoedit.data.DetailFilter
 import com.perkus.imagoedit.data.Feedback
 import com.perkus.imagoedit.data.Figure
 import com.perkus.imagoedit.data.Filter
@@ -94,7 +95,6 @@ import com.perkus.imagoedit.data.Relight
 import com.perkus.imagoedit.data.SIGNED
 import com.perkus.imagoedit.data.SAMPLES
 import com.perkus.imagoedit.data.Selection
-import com.perkus.imagoedit.data.Sharpen
 import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.TILE
 import com.perkus.imagoedit.data.Tiles
@@ -112,7 +112,6 @@ import com.perkus.imagoedit.data.fileRect
 import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.levelCount
-import com.perkus.imagoedit.data.levelFor
 import com.perkus.imagoedit.data.mark
 import com.perkus.imagoedit.data.parallel
 import com.perkus.imagoedit.data.patchTile
@@ -178,9 +177,9 @@ internal data class Spot(val rect: Rect, val n: Int)
 
 /** A computed preview of the layer's px [at]: [px] — a raster at at's level from file px ([x0], [y0]) (the layer's: only tiles about at's rect); its smaller copies or none */
 internal class Grid(val at: Spot, val px: Tiles, private val x0: Float = 0f, private val y0: Float = 0f) {
-    /** In file px, from the copy for [k] px per file px, as the layer's; coarser than the layer's own px — always filtered */
-    fun draw(c: Canvas, p: Paint, filter: Boolean, r: RectF, k: Float) {
-        val j = (levelFor(k) - at.n).coerceIn(0, px.levels.lastIndex)
+    /** In file px, at the layer's [level]; coarser than the layer's own px — always filtered */
+    fun draw(c: Canvas, p: Paint, filter: Boolean, r: RectF, level: Int) {
+        val j = (level - at.n).coerceIn(0, px.levels.lastIndex)
         p.isFilterBitmap = filter || at.n + j > 0
         c.drawTiles(px.levels[j], px.cols(j), (1 shl (at.n + j)).toFloat(), p, r, x0 = x0, y0 = y0)
     }
@@ -214,8 +213,8 @@ internal fun ByteArray.shrinkInto(n: Int, out: ByteArray, ox: Int, oy: Int) {
 }
 
 /** The carousel's corrections of layer [l] within [sel] (null — all of it), previewed together in the layer (MaskOverlay), baked as one brush stroke as it closes:
-Sharpness on the layer's px, then Shadows/Highlights, the color-matrix ones in Correction's order, Shade last; [o] — Shade's color. [replaces] — the tool of
-Replace color by o instead, alone on the layer as it is. Replace color, Sharpness, Shadows/Highlights preview off the main thread from the layer's px [src],
+Sharpness and Grain on the layer's px, then Shadows/Highlights, the color-matrix ones in Correction's order, Shade last; [o] — Shade's color. [replaces] — the tool of
+Replace color by o instead, alone on the layer as it is. Pixel filters preview off the main thread from the layer's px [src],
 [srcMask], [srcPatch] */
 @Stable
 class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bitmap?, private val srcMask: LayerMask?, private val srcPatch: Tiles?,
@@ -268,8 +267,11 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
 
     private fun relight() = tones.map { it / MAX_PCT.toFloat() }.let { (h, s, l, d) -> Relight(h, s, l, d) }
 
-    /** null — none */
-    private fun sharpen() = values[Correction.Sharpness.ordinal][0].takeIf { it > 0 }?.let { Sharpen(it / MAX_PCT.toFloat()) }
+    private fun detailFilter(): DetailFilter? {
+        val sharpness = values[Correction.Sharpness.ordinal][0]
+        val grain = values[Correction.Grain.ordinal][0]
+        return if (sharpness == 0 && grain == 0) null else DetailFilter(sharpness, grain)
+    }
 
     override val shows get() = bakes && (computed.coarse != null || tone != null)
 
@@ -277,7 +279,7 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
     fun stroke(): Stroke? {
         val r = replace?.recolor()?.takeUnless { it.idle }
         val h = relight().takeUnless { it.idle }
-        val f = sharpen()
+        val f = detailFilter()
         val t = tone
         return if (bakes && (r != null || h != null || f != null || t != null))
             Stroke(layer, file, null, area = sel, figure = Figure(rect.asPath()), tone = t, recolor = r, relight = h, filter = f?.on)
@@ -285,7 +287,7 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
     }
 
     /** While running, for the latest settings — of the whole area at ≤ PREVIEW_PX with smaller copies and, when the layer is drawn sharper, of the part in view:
-    Replace color's, or Sharpness and Shadows/Highlights while they change anything (Shadows/Highlights' surroundings — while its panel is open or it changes
+    Replace color's, or Sharpness, Grain and Shadows/Highlights while they change anything (Shadows/Highlights' surroundings — while its panel is open or it changes
     anything); one ends before the next starts, the last one shown till then */
     suspend fun preview() {
         if (!bakes || area.isEmpty) return
@@ -307,7 +309,7 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
                 }
             } else snapshotFlow { open == Correction.ShadowsHighlights || tones.any { it != 0 } }.collectLatest { lit ->
                 var base: Base? = null
-                var whole: Grid? = null // the area's px before relighting, as coarse's: as they are or sharpened by wholeFor
+                var whole: Grid? = null // the area's px before relighting, through wholeFor
                 var part: Grid? = null // the part in view's, as fine's
                 try {
                     // At once, before a slider moves: the layer's px and their surroundings take the longest. The surroundings — of the full-size px, as the
@@ -317,18 +319,18 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
                         whole = grid(all, sampled(all, true) { wk, px, x, y -> g.add(wk, px, x, y) }, false)
                         g.base()
                     }
-                    var wholeFor: Sharpen? = null
-                    var partFor: Sharpen? = null
-                    var made: Pair<Sharpen?, Relight>? = null // the previews' settings
-                    shown({ sharpen() to relight() }, { (s, r) -> s == null && r.idle }) { (s, r), v, c0, f0 ->
-                        val redo = (s to r) != made || c0 == null
+                    var wholeFor: DetailFilter? = null
+                    var partFor: DetailFilter? = null
+                    var made: Pair<DetailFilter?, Relight>? = null // the previews' settings
+                    shown({ detailFilter() to relight() }, { (f, r) -> f == null && r.idle }) { (f, r), v, c0, f0 ->
+                        val redo = (f to r) != made || c0 == null
                         (if (r.idle) {
-                            (if (redo) grid(all, sampled(all, true, s), true) else c0) to (if (!redo && f0?.at == v) f0 else v?.let { grid(it, sampled(it, false, s), false) })
+                            (if (redo) grid(all, sampled(all, true, f), true) else c0) to (if (!redo && f0?.at == v) f0 else v?.let { grid(it, sampled(it, false, f), false) })
                         } else {
-                            if (wholeFor != s) { whole?.recycle(); whole = grid(all, sampled(all, true, s), false); wholeFor = s }
-                            if (part?.at != v || partFor != s) { part?.recycle(); part = v?.let { grid(it, sampled(it, false, s), false) }; partFor = s }
+                            if (wholeFor != f) { whole?.recycle(); whole = grid(all, sampled(all, true, f), false); wholeFor = f }
+                            if (part?.at != v || partFor != f) { part?.recycle(); part = v?.let { grid(it, sampled(it, false, f), false) }; partFor = f }
                             (if (redo) whole?.let { relit(it, r, base, true) } else c0) to (if (!redo && f0?.at == v) f0 else part?.let { relit(it, r, base, false) })
-                        }).also { made = s to r }
+                        }).also { made = f to r }
                     }
                 } finally {
                     whole?.recycle()
@@ -417,9 +419,8 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
 
     private val seen = Rect()
 
-    /** Asks for a sharper preview of the part in view than [fine] when [whole]'s px are coarser than the layer's, drawn at [k] px per file px */
-    private fun aim(c: Canvas, k: Float, whole: Grid, fine: Grid?) {
-        val n = levelFor(k)
+    /** Asks for a sharper preview of the part in view than [fine] when [whole]'s px are coarser than the layer's at level [n] */
+    private fun aim(c: Canvas, n: Int, whole: Grid, fine: Grid?) {
         if (n >= whole.at.n) { view.value = null; return }
         if (!c.getClipBounds(seen)) return
         seen.inset(-1, -1) // rounded to whole px, not out
@@ -436,19 +437,19 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
     private val cell = RectF()
 
     /** In its layer's offscreen, as the bake: the selected part replaced by it corrected — the computed preview's px or the layer's. Draw phase */
-    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float) {
+    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
         val g = computed.coarse
         val fn = computed.fine
-        if (g != null) aim(c, k, g, fn)
+        if (g != null) aim(c, level, g, fn)
         val t = tone
         if (g == null && t == null) return
         c.replaceSelected(sel, toFile, fromFile, t) { u ->
-            if (g == null) u.drawMasked(bmp, l.fileW, l.fileH, mask, patch, k, 255, filter, paints)
+            if (g == null) u.drawMasked(bmp, l.fileW, l.fileH, mask, patch, k, 255, filter, paints, level = level)
             else {
                 u.save()
                 u.clipRect(0, 0, fw, fh) // past it the tiles repeat the edge px
-                g.draw(u, plain, filter, cell, k)
-                fn?.draw(u, over, filter, cell, k)
+                g.draw(u, plain, filter, cell, level)
+                fn?.draw(u, over, filter, cell, level)
                 u.restore()
             }
         }

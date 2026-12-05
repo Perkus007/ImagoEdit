@@ -33,8 +33,8 @@ class Clone(val dx: Int, val dy: Int, val heal: Boolean)
 
 /** [layer] — Layer.id; [file] — its pixels at the start; [color] null — erases, unless [clone], [blur], [smudge]. [xy] — dab centers and [r] — file px;
 [area] — the selection at the start. [select] — Selection brush: canvas px, [layer] — the active one, joined to the selection. [figure] — Fill/Stroke, Transition (erases): covers in place of dabs.
-[blur] > 0 — Blur Area, σ file px; [smudge] — Blur Finger, Smear.keep; [smeared] — its live smudge, if at the bake's raster; [filter] — an effect (Effect.kt) or
-Sharpness: the layer's px through it; [recolor], [relight], then [tone] — Correction: the layer's px (filtered) through them. [edges] — each dab cut to its center's
+[blur] > 0 — Blur Area, σ file px; [smudge] — Blur Finger, Smear.keep; [smeared] — its live smudge, if at the bake's raster; [filter] — an effect or [DetailFilter]
+applied to the layer's px; [recolor], [relight], then [tone] — Correction: the layer's px (filtered) through them. [edges] — each dab cut to its center's
 area of [layer]'s px (EdgePx) by this tolerance (Edges); null — not */
 class Stroke(val layer: Long, val file: String?, val color: Int?, val xy: FloatArray = FloatArray(0), val r: Float = 0f, val hardness: Float = 1f, val flow: Float = 1f,
     val opacity: Float = 1f, val area: Selection?, val clone: Clone? = null, val select: Region.Op? = null, val figure: Figure? = null,

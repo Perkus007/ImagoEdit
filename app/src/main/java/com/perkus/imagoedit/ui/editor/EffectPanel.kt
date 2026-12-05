@@ -1,6 +1,7 @@
 package com.perkus.imagoedit.ui.editor
 
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Rect
@@ -51,6 +52,7 @@ import com.perkus.imagoedit.data.Effect
 import com.perkus.imagoedit.data.Figure
 import com.perkus.imagoedit.data.Filter
 import com.perkus.imagoedit.data.FilterOn
+import com.perkus.imagoedit.data.FloatOption
 import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.Layer
 import com.perkus.imagoedit.data.LayerMask
@@ -74,18 +76,23 @@ import com.perkus.imagoedit.data.canvasToFile
 import com.perkus.imagoedit.data.cast
 import com.perkus.imagoedit.data.castFilter
 import com.perkus.imagoedit.data.castShape
+import com.perkus.imagoedit.data.castSigma
 import com.perkus.imagoedit.data.composite
 import com.perkus.imagoedit.data.drawTiles
 import com.perkus.imagoedit.data.fileH
+import com.perkus.imagoedit.data.fileRect
 import com.perkus.imagoedit.data.fileToCanvas
 import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.gaussian
 import com.perkus.imagoedit.data.glowGain
 import com.perkus.imagoedit.data.hasImage
-import com.perkus.imagoedit.data.mark
+import com.perkus.imagoedit.data.levelCount
 import com.perkus.imagoedit.data.parallel
 import com.perkus.imagoedit.data.patchTile
+import com.perkus.imagoedit.data.renderer
 import com.perkus.imagoedit.data.replaceSelected
+import com.perkus.imagoedit.data.room
+import com.perkus.imagoedit.data.sampleTile
 import com.perkus.imagoedit.data.streak
 import com.perkus.imagoedit.data.streakLength
 import com.perkus.imagoedit.data.tilePaint
@@ -95,6 +102,10 @@ import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.ScreenBg
 import com.perkus.imagoedit.ui.theme.TranslucentGray
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -118,12 +129,15 @@ private val DIAL_BG = Color(0xE61C1C1C)
 private val MOTION_LABELS = listOf(R.string.angle, R.string.tool_blur)
 private val SHADOW_LABELS = listOf(R.string.angle, R.string.tool_blur, R.string.offset, R.string.opacity)
 private val GLOW_LABELS = listOf(R.string.tool_blur, R.string.intensity)
+private val BLUR_PERCENT = 0f..MAX_PCT.toFloat()
+
+private fun previewLevel(area: Rect) = if (area.isEmpty) 0 else maxOf(0, ceil(log2(area.width().toFloat() * area.height() / PREVIEW_PX) / 2).toInt())
 
 /** Persisted at once */
 @Stable
 class EffectOptions(settings: AppSettings) {
-    val blur = IntOption(settings, "effect.blur", PERCENT, 20)
-    val motion = IntOption(settings, "effect.motion", PERCENT, 30)
+    val blur = FloatOption(settings, "effect.blur.percent", BLUR_PERCENT, settings.int("effect.blur", 20).toFloat())
+    val motion = FloatOption(settings, "effect.motion.percent", BLUR_PERCENT, settings.int("effect.motion", 30).toFloat())
     val motionAngle = IntOption(settings, "effect.motion.angle", ANGLES, 0)
     val shadowAngle = IntOption(settings, "effect.shadow.angle", ANGLES, 45)
     val shadowOffset = IntOption(settings, "effect.shadow.offset", 0..MAX_OFFSET, 10)
@@ -135,13 +149,11 @@ class EffectOptions(settings: AppSettings) {
     val glowColor = ColorOptions(settings, "effect.glow.color", GLOW_COLOR)
 }
 
-/** [kind] (a filter: not Replace color) on layer [l] by [o]: blurs — within [sel] (null — all of it); Shadow, Glow — of the shape sel selects, cast (Canvas.cast). Previewed in the layer
-(LayerOverlay) from its px [src], [srcMask], [srcPatch] off the main thread, at ≤ PREVIEW_PX over region: the layer with the most its spread reaches on the [cw]×[ch]
-canvas, as the bake's layer grows (Stroke.room) — edges repeated alike. Shadow, Glow — only the blurred shape, moved, colored and cast as drawn. ✓ bakes it as a brush
-stroke, the layer grows to hold it */
+/** Blurs preview the bake's raster, with a whole-area frame and visible detail tiles. Shadow and Glow preview the selected shape and cast it while drawing. */
 @Stable
 class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val sel: Selection?, private val src: Bitmap?, private val srcMask: LayerMask?,
-    private val srcPatch: Tiles?, cw: Int, ch: Int) : LayerOverlay {
+    private val srcPatch: Tiles?, private val cw: Int, private val ch: Int) : LayerOverlay {
+    private val source = l
     override val layer = l.id
     private val file = l.file
     private val bakes = l.hasImage
@@ -150,25 +162,18 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     private val own = Rect(l.x, l.y, l.x + l.w, l.y + l.h)
     private val side = sqrt(cw.toFloat() * ch)
     private val toFile = l.canvasToFile()
-    private val fromFile = l.fileToCanvas()
     private val casts = kind == Effect.Shadow || kind == Effect.Glow
 
-    // Canvas px the effect spreads past the shape at most
-    private val margin = when (kind) {
-        Effect.MotionBlur -> ceil(streakLength(MAX_PCT, side) / 2).toInt() + 1
-        Effect.Shadow -> blurReach(blurSigma(MAX_PCT, side)) + MAX_OFFSET
-        else -> blurReach(blurSigma(MAX_PCT, side))
-    }
-
-    /** File px of the preview */
-    private val region = Rect(own).run {
+    /** File px sampled for Shadow and Glow. */
+    private val region = if (!casts) Rect() else Rect(own).run {
+        val margin = blurReach(castSigma(MAX_PCT, side)) + (if (kind == Effect.Shadow) MAX_OFFSET else 0)
         inset(-margin, -margin)
         if (!intersect(0, 0, cw, ch)) setEmpty()
         union(own)
         if (!intersect(-margin, -margin, cw + margin, ch + margin)) setEmpty()
         Rect().also { RectF(this).apply { toFile.mapRect(this) }.round(it) }
     }
-    private val n = if (region.isEmpty) 0 else maxOf(0, ceil(log2(region.width().toFloat() * region.height() / PREVIEW_PX) / 2).toInt())
+    private val n = previewLevel(region)
     private val rw = (region.width() + (1 shl n) - 1) shr n
     private val rh = (region.height() + (1 shl n) - 1) shr n
     private val cols = (rw + TILE - 1) / TILE
@@ -180,15 +185,16 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
         postScale(1f / (1 shl n), 1f / (1 shl n))
     }
 
-    /** The preview's tiles that change: blurs — about the selection */
-    private val changing = BooleanArray(cols * rows).apply {
-        val b = sel?.takeUnless { casts }?.let { RectF(it.reach.bounds).apply { toRaster.mapRect(this) } }
-        if (b == null) fill(true) else mark(cols, rows, b.left, b.top, b.right, b.bottom)
-    }.let { t -> t.indices.filter { t[it] } }
-
     private var shown by mutableStateOf<Grid?>(null)
+    private val view = MutableStateFlow<Spot?>(null)
+    private class BlurFrame(val grid: Grid, val toLayer: Matrix, val lastLevel: Int) {
+        fun hasLevel(n: Int) = (minOf(n, lastLevel) - grid.at.n) in grid.px.levels.indices
+    }
+    private var overview by mutableStateOf<BlurFrame?>(null)
+    private var blurred by mutableStateOf<BlurFrame?>(null)
+    private val seen = Rect()
 
-    override val shows get() = bakes && shown != null
+    override val shows get() = bakes && (if (casts) shown != null else overview != null && setting().first > 0f)
 
     /** A worker's scratch (see parallel) */
     private inner class Reader {
@@ -197,6 +203,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
         val px = patchTile(src)
         val raw = ByteArray(4 * TILE * TILE)
         val out = ByteArray(4 * TILE * TILE)
+        val levels = mutableListOf(raw, out)
         val r = RectF()
 
         /** The preview's raster [base] from ([x], [y]) into [b] */
@@ -213,7 +220,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     private fun reader(wk: Int) = readers[wk] ?: Reader().also { readers[wk] = it }
 
     private val copy = tilePaint() // workers' only
-    private val plain = tilePaint()
+    private val replace = tilePaint().apply { blendMode = BlendMode.SRC }
     private val tinted = tilePaint()
     private var tint: Pair<Int, Float>? = null // tinted's color and gain
     private val cell = RectF()
@@ -226,57 +233,49 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     /** Shadow's offset, canvas px */
     private fun shift() = if (kind != Effect.Shadow) floatArrayOf(0f, 0f) else angleVector(o.shadowAngle.value).also { it[0] *= o.shadowOffset.value; it[1] *= o.shadowOffset.value }
 
-    /** What the computed preview depends on */
+    /** σ or streak length in canvas px, and the streak angle. */
     private fun setting() = when (kind) {
-        Effect.GaussianBlur -> o.blur.value to 0
-        Effect.MotionBlur -> o.motion.value to o.motionAngle.value
-        Effect.Shadow -> o.shadowBlur.value to 0
-        else -> o.glowBlur.value to 0
-    }
-
-    /** null — nothing to show */
-    private fun previewed(v: Pair<Int, Int>): FilterOn? = when (kind) {
-        Effect.GaussianBlur -> blurSigma(v.first, side).takeIf { it > 0f }?.let { gaussian(it) }
-        Effect.MotionBlur -> streakLength(v.first, side).takeIf { it > 0f }?.let { streak(v.second, it) }
-        else -> castShape(blurSigma(v.first, side), sel)
+        Effect.GaussianBlur -> blurSigma(o.blur.value, side) to 0
+        Effect.MotionBlur -> streakLength(o.motion.value, side) to o.motionAngle.value
+        Effect.Shadow -> castSigma(o.shadowBlur.value, side) to 0
+        else -> castSigma(o.glowBlur.value, side) to 0
     }
 
     /** ✓; null — nothing to change */
     fun stroke(): Stroke? {
         if (!bakes) return null
+        val (spread, angle) = setting()
+        if (!casts && spread <= 0f) return null
         val f: FilterOn
         val reach: Rect
         when (kind) {
             Effect.GaussianBlur -> {
-                val s = blurSigma(o.blur.value, side).takeIf { it > 0f } ?: return null
-                f = gaussian(s)
-                reach = Rect(own).apply { blurReach(s).let { inset(-it, -it) } }
+                f = gaussian(spread)
+                reach = Rect(own).apply { blurReach(spread).let { inset(-it, -it) } }
             }
             Effect.MotionBlur -> {
-                val len = streakLength(o.motion.value, side).takeIf { it > 0f } ?: return null
-                f = streak(o.motionAngle.value, len)
-                reach = Rect(own).apply { (ceil(len / 2).toInt() + 1).let { inset(-it, -it) } }
+                f = streak(angle, spread)
+                reach = Rect(own).apply { (ceil(spread / 2).toInt() + 1).let { inset(-it, -it) } }
             }
             else -> {
                 val g = gain().takeIf { it > 0f } ?: return null
                 val shape = Rect(own).takeIf { sel == null || it.intersect(sel.reach.bounds) } ?: return null
-                val s = blurSigma((if (kind == Effect.Shadow) o.shadowBlur else o.glowBlur).value, side)
                 val d = shift()
-                f = Cast(s, d[0], d[1], color(), g, sel)::filter
-                reach = shape.apply { offset(d[0].roundToInt(), d[1].roundToInt()); blurReach(s).let { inset(-it, -it) } }
+                f = Cast(spread, d[0], d[1], color(), g, sel)::filter
+                reach = shape.apply { offset(d[0].roundToInt(), d[1].roundToInt()); blurReach(spread).let { inset(-it, -it) } }
             }
         }
         return Stroke(layer, file, null, area = sel.takeUnless { casts }, figure = Figure(reach.asPath()), filter = f)
     }
 
-    /** While running: the computed preview for the latest settings, one at a time; the layer's px read once first */
     suspend fun preview() {
-        if (!bakes || region.isEmpty) return
+        if (!bakes || (casts && region.isEmpty)) return
         var base: Array<Bitmap?>? = null
         try {
+            if (!casts) return previewBlurs()
             val b = withContext(Dispatchers.Default) { sampled().also { base = it } }
-            snapshotFlow(::setting).conflate().collect { v ->
-                val g = previewed(v)?.let { f -> withContext(Dispatchers.Default) { made(f(rw, rh, toRaster), b) } }
+            snapshotFlow(::setting).conflate().collect { (sigma, _) ->
+                val g = withContext(Dispatchers.Default) { made(castShape(sigma, sel)(rw, rh, toRaster), b) }
                 val old = shown
                 shown = g
                 old?.recycle()
@@ -286,6 +285,12 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
             shown = null
             g?.recycle()
             base?.forEach { it?.recycle() }
+            val whole = overview
+            overview = null
+            whole?.grid?.recycle()
+            val frame = blurred
+            blurred = null
+            frame?.grid?.recycle()
             readers.forEach { it?.px?.recycle() }
             readers.fill(null)
         }
@@ -316,23 +321,133 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     /** [f]'s tiles that change over [base], with smaller copies: new ones, the old may still be on screen. Off the main thread */
     private fun made(f: Filter, base: Array<Bitmap?>): Grid? {
         val out = arrayOfNulls<Bitmap>(base.size)
-        parallel(changing.size) { wk, i ->
-            val k = changing[i]
+        parallel(out.size) { wk, k ->
             val d = reader(wk)
             out[k] = patchTile(src).also { f.into(it, k % cols * TILE, k / cols * TILE) { b, x, y -> d.draw(base, b, x, y) } }
         }
         return built("", rw, rh, out)?.let { Grid(Spot(region, n), it, region.left.toFloat(), region.top.toFloat()) }
     }
 
-    /** In its layer's offscreen, as the bake: blurs — the selected part replaced; Shadow, Glow — the blurred shape moved, colored and cast. Draw phase */
-    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float) {
+    private suspend fun previewBlurs() = snapshotFlow(::stroke).collectLatest { s ->
+        suspend fun render(v: Spot?, publish: (BlurFrame?) -> Unit) {
+            var next: BlurFrame? = null
+            try {
+                if (s != null) withContext(Dispatchers.Default) { next = blurGrid(s, v) }
+                publish(next)
+                next = null
+            } finally { next?.grid?.recycle() }
+        }
+
+        render(null) { whole ->
+            val old = overview
+            val detail = blurred
+            overview = whole
+            blurred = null
+            old?.grid?.recycle()
+            detail?.grid?.recycle()
+        }
+        val whole = overview ?: return@collectLatest
+        var completed: Spot? = null
+        view.collectLatest { v ->
+            if (v != null && !whole.hasLevel(v.n) && completed != v) render(v) { detail ->
+                val old = blurred
+                blurred = detail
+                completed = v
+                old?.grid?.recycle()
+            }
+        }
+    }
+
+    /** [v] is in canvas px; null covers the affected canvas. Both start with the bake's full-size tiles. */
+    private suspend fun blurGrid(s: Stroke, v: Spot?): BlurFrame? {
+        val ctx = currentCoroutineContext()
+        val grown = s.room(source, cw, ch)
+        val raster = grown?.let { source.copy(x = it.left, y = it.top, w = it.width(), h = it.height(), orient = 0) } ?: source
+        val w = raster.fileW
+        val h = raster.fileH
+        val m = raster.canvasToFile()
+        val back = raster.fileToCanvas()
+        val bounds = Rect().also { RectF(v?.rect ?: Rect(0, 0, cw, ch)).apply { m.mapRect(this) }.round(it) }
+        val selected = sel.fileRect(raster)
+        if (!bounds.intersect(selected)) return null
+        val lastLevel = levelCount(w, h) - 1
+        val n = minOf(v?.n ?: previewLevel(bounds), lastLevel)
+        val side = TILE shl n
+        val tx = bounds.left / side
+        val ty = bounds.top / side
+        val cols = (bounds.right - 1) / side - tx + 1
+        val rows = (bounds.bottom - 1) / side - ty + 1
+        bounds.set(tx * side, ty * side, minOf(w, (tx + cols) * side), minOf(h, (ty + rows) * side))
+        val tiles = arrayOfNulls<Bitmap>(cols * rows)
+        val filter = checkNotNull(s.filter)(w, h, m)
+        val renders = Array(minOf(WORKERS, tiles.size)) { source.renderer(src, srcMask, srcPatch, 1f, m.takeIf { grown != null }) }
+        try {
+            parallel(tiles.size) { wk, k ->
+                val d = reader(wk)
+                val render = renders[wk]
+                while (d.levels.size <= n) d.levels.add(ByteArray(d.raw.size))
+                val tile = patchTile(src)
+                tiles[k] = tile
+                tile.sampleTile(w, h, n, tx + k % cols, ty + k / cols, d.levels) { dst, x, y ->
+                    ctx.ensureActive()
+                    if (sel == null) filter.into(dst, x, y, render)
+                    else {
+                        render(dst, x, y)
+                        if (selected.intersects(x, y, x + TILE, y + TILE)) {
+                            filter.into(d.px, x, y, render)
+                            d.c.setBitmap(dst)
+                            d.c.translate(-x.toFloat(), -y.toFloat())
+                            d.c.replaceSelected(sel, m, back, null) { c -> c.drawBitmap(d.px, x.toFloat(), y.toFloat(), copy) }
+                        }
+                    }
+                }
+            }
+            val unit = 1 shl n
+            val width = (bounds.width() + unit - 1) / unit
+            val height = (bounds.height() + unit - 1) / unit
+            val px = if (v == null && bounds.left == 0 && bounds.top == 0 && bounds.right == w && bounds.bottom == h)
+                checkNotNull(built("", width, height, tiles))
+            else Tiles("", width, height, listOf(tiles))
+            val grid = Grid(Spot(bounds, n), px, bounds.left.toFloat(), bounds.top.toFloat())
+            return BlurFrame(grid, Matrix(back).apply { postConcat(toFile) }, lastLevel)
+        } catch (e: Throwable) {
+            tiles.forEach { it?.recycle() }
+            throw e
+        }
+    }
+
+    private fun drawBlur(c: Canvas, filter: Boolean, n: Int) {
+        val whole = overview ?: return
+        c.save()
+        c.concat(toFile)
+        val visible = c.getClipBounds(seen) && seen.intersect(0, 0, cw, ch)
+        c.restore()
+        if (!visible) { view.value = null; return }
+        fun draw(frame: BlurFrame) {
+            c.save()
+            c.concat(frame.toLayer)
+            c.clipRect(frame.grid.at.rect)
+            frame.grid.draw(c, replace, filter, cell, n)
+            c.restore()
+        }
+        draw(whole)
+        if (whole.hasLevel(n)) { view.value = null; return }
+        val last = view.value
+        if (last == null || last.n != n || !last.rect.contains(seen)) {
+            seen.inset(-seen.width() / 8 - 1, -seen.height() / 8 - 1)
+            view.value = Spot(Rect(seen), n)
+        }
+        blurred?.let { draw(it) }
+    }
+
+    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
+        if (!casts) return drawBlur(c, filter, level)
         val g = shown ?: return
-        if (!casts) return c.replaceSelected(sel, toFile, fromFile, null) { u -> u.save(); u.clipRect(clip); g.draw(u, plain, filter, cell, k); u.restore() }
         val t = color() to gain()
         if (t.second <= 0f) return
         if (t != tint) { tinted.colorFilter = castFilter(t.first, t.second); tint = t }
         val d = shift().also { toFile.mapVectors(it) }
-        c.cast(sel, toFile) { u -> u.save(); u.translate(d[0], d[1]); u.clipRect(clip); g.draw(u, tinted, filter, cell, k); u.restore() }
+        c.cast(sel, toFile) { u -> u.save(); u.translate(d[0], d[1]); u.clipRect(clip); g.draw(u, tinted, filter, cell, level); u.restore() }
     }
 }
 
@@ -409,6 +524,12 @@ private fun GlowPanel(o: EffectOptions, picture: PipetteSource, onPopup: (OpenPo
 @Composable
 private fun RowScope.EffectSlider(label: Int, labels: List<Int>, o: IntOption, suffix: String = "%") =
     AlignedSlider(label, labels, o.value, o.range, suffix, resettable = false) { o.value = it }
+
+@Composable
+private fun RowScope.EffectSlider(label: Int, labels: List<Int>, o: FloatOption) =
+    PanelSlider({ AlignedLabel(label, labels) }, o.value, PERCENT, Modifier.weight(1f), "%", onChange = { o.value = it.toFloat() }) {
+        o.value = (it * 100).roundToInt() / 100f
+    }
 
 /** The knob's dial, shown while [held]: the angle being set */
 @Stable

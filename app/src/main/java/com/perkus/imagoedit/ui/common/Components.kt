@@ -236,7 +236,7 @@ fun SliderField(value: Int, suffix: String, onApply: (Float) -> Unit) =
 
 /** [gradient] replaces the track; it spans the thumb center's travel: the color under the thumb matches */
 @Composable
-fun AppSlider(value: Int, onChange: (Int) -> Unit, range: IntRange, modifier: Modifier = Modifier, enabled: Boolean = true, onFinished: (() -> Unit)? = null, gradient: Brush? = null,
+fun AppSlider(value: Number, onChange: (Int) -> Unit, range: IntRange, modifier: Modifier = Modifier, enabled: Boolean = true, onFinished: (() -> Unit)? = null, gradient: Brush? = null,
               under: Brush? = null) {
     val colors = SliderDefaults.colors(thumbColor = BtnGray, activeTrackColor = BtnGray, inactiveTrackColor = BtnGray)
     val state = remember(range) { SliderState(value.toFloat(), trackRange = range.first.toFloat()..range.last.toFloat()) }

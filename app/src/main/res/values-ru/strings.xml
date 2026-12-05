@@ -158,4 +158,5 @@
     <string name="offset">Смещение</string>
     <string name="import_psd">Импорт PSD</string>
     <string name="psd_import_error">В проекте используются слои с неподдерживаемым разрешением %1$d×%2$d px (%3$.1f Мп). Импорт невозможен.</string>
+    <string name="grain">Зернистость</string>
 </resources>

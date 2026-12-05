@@ -106,7 +106,7 @@ interface CarouselItem {
 }
 
 /** The carousel's: [sliders] — their labels, each over [range] (0 — none). [tone] — the correction by their values / 100 and Shade's color (ARGB) as Tone
-stages; null — not color matrices (Shadows/Highlights: Relight, Sharpness: Sharpen). Invert — |x − 255·v|: max(0, x − g) + max(0, g − x), no gray halfway;
+stages; null — a pixel filter. Invert — |x − 255·v|: max(0, x − g) + max(0, g − x), no gray halfway;
 then Black & white */
 enum class Correction(override val title: Int, override val image: Int, val sliders: List<Int> = listOf(title), val range: IntRange = SIGNED,
     val tone: ((List<Float>, Int) -> List<List<ColorMatrix>>)? = null) : CarouselItem {
@@ -118,6 +118,7 @@ enum class Correction(override val title: Int, override val image: Int, val slid
     BrightnessContrast(R.string.correction_brightness_contrast, R.drawable.correction_brightness_contrast, listOf(R.string.color_brightness, R.string.correction_contrast),
         tone = { (b, c), _ -> listOf(listOf(scaled(1 + b, 0f).apply { postConcat(contrast(c)) })) }),
     Sharpness(R.string.correction_sharpness, R.drawable.correction_sharpness, range = PERCENT),
+    Grain(R.string.grain, R.drawable.correction_grain, range = PERCENT),
     Temperature(R.string.correction_temperature, R.drawable.correction_temperature, tone = { (v), _ -> listOf(matrix { setScale(1 + TEMP * v, 1f, 1 - TEMP * v, 1f) }) }),
     ShadowsHighlights(R.string.correction_shadows_highlights, R.drawable.correction_shadows_highlights,
         listOf(R.string.correction_highlights, R.string.correction_shadows, R.string.correction_whites, R.string.correction_blacks)),
@@ -126,18 +127,20 @@ enum class Correction(override val title: Int, override val image: Int, val slid
     Shade(R.string.correction_shade, R.drawable.correction_shade, listOf(R.string.effect_glow, R.string.intensity), PERCENT, { (g, i), color -> shaded(g, i, color) })
 }
 
-/** Sharpness at [amount] (0..1]: the unsharp mask of the luma, its surroundings σ SHARPEN_SIGMA file px about each px — the detail of that scale up to
-×(1 + SHARPEN_GAIN); hue, chroma, alpha kept, transparent px not counted. A filter of the layer's px; [on] — as an effect's. Native (kernels.c) */
-data class Sharpen(val amount: Float) : Filter {
+/** Sharpness followed by monochrome grain, both in percent and sampled at file resolution. */
+data class DetailFilter(val sharpness: Int, val grain: Int) : Filter {
     val on: FilterOn = { _, _, _ -> this }
 
     override fun into(out: Bitmap, x0: Int, y0: Int, render: (Bitmap, Int, Int) -> Unit) {
-        val m = SHARPEN_REACH
-        val src = out.blankLike(out.width + 2 * m, out.height + 2 * m)
-        try {
-            render(src, x0 - m, y0 - m)
-            Kernels.sharpen(src, out, m, SHARPEN_SIGMA, SHARPEN_GAIN * amount)
-        } finally { src.recycle() }
+        if (sharpness > 0) {
+            val m = SHARPEN_REACH
+            val src = out.blankLike(out.width + 2 * m, out.height + 2 * m)
+            try {
+                render(src, x0 - m, y0 - m)
+                Kernels.sharpen(src, out, m, SHARPEN_SIGMA, SHARPEN_GAIN * (sharpness / MAX_PCT.toFloat()))
+            } finally { src.recycle() }
+        } else render(out, x0, y0)
+        if (grain > 0) Kernels.grain(out, x0, y0, grain)
     }
 }
 
@@ -185,7 +188,7 @@ private val cut = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.
 private val asIs = Tone(emptyList())
 
 /** In a layer's offscreen (file px; [toFile], [fromFile] — canvas px ↔ them) what [sel] selects (none — all of it) erased, then [px] through [tone] (none — as they are)
-added back by its share: the corrections' and blur effects' preview. Main thread */
+added back by its share: the corrections' and blur effects' preview. */
 fun Canvas.replaceSelected(sel: Selection?, toFile: Matrix, fromFile: Matrix, tone: Tone?, px: (Canvas) -> Unit) {
     val f = sel?.feather
     save()

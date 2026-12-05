@@ -86,8 +86,6 @@ import kotlin.math.roundToInt
 
 private const val PCT = 100f // 1.0 = 100%
 private const val MIN_SCALE = 1f / PCT // zoomPct 0 = плашка скрыта
-private const val REST_DETAIL = 0.70710677f // 1/√2: копия растянута или сжата не больше √2× — вдвое меньше чтения на кадр
-private const val ZOOM_DETAIL = 0.5f // при зуме все слои перерисовываются каждый кадр: копия не больше экрана
 class Viewport {
     private var fit = 1f
     private var area = Rect.Zero
@@ -95,7 +93,7 @@ class Viewport {
         private set
     var offset by mutableStateOf(Offset.Zero) // canvas top-left on screen
         private set
-    var zoomPct by mutableIntStateOf(0) // > 0 only while zooming: badge shown, coarser copies drawn
+    var zoomPct by mutableIntStateOf(0) // > 0 only while zooming: badge shown
 
     /** [area] — between the bars; the canvas keeps [margin] from its edges */
     fun fitInto(area: Rect, margin: Float, canvasW: Int, canvasH: Int) {
@@ -153,7 +151,7 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
 
     /** A PlaceState [tool]'s layer drawn with its transform (a text by the tool itself), a TransitionTool's or [overlay]'s (corrections, an effect) with its preview unless
     live strokes are on it; [fill]'s gets its preview */
-    fun DrawScope.drawLayers(offset: Offset, scale: Float, range: IntRange, tool: CanvasTool<*>? = null, detail: Float = 1f, fill: FillTool? = null, overlay: LayerOverlay? = null) {
+    fun DrawScope.drawLayers(offset: Offset, scale: Float, range: IntRange, tool: CanvasTool<*>? = null, canvasPreview: Boolean = false, fill: FillTool? = null, overlay: LayerOverlay? = null) {
         val lv = levels.value
         val shown = layers.value
         val place = tool as? PlaceState<*>
@@ -167,7 +165,7 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
                 val blend = preview.blend(l.id, l.blend).mode
                 if (active is TextState) with(active) { drawLive(scale, canvasW, canvasH) }
                 else drawPlaced(d.img, l.fileW, l.fileH, active?.t ?: l.inPlace, scale, canvasW, canvasH, d.img?.let { lv[it.asAndroidBitmap()] }, alpha, l.orient, d.mask, d.patch,
-                    strokes.takeIf { it.has(l.id) } ?: transition?.takeIf { l.id == it.layer } ?: overlay?.takeIf { l.id == it.layer && it.shows }, l, detail, blend)
+                    strokes.takeIf { it.has(l.id) } ?: transition?.takeIf { l.id == it.layer } ?: overlay?.takeIf { l.id == it.layer && it.shows }, l, canvasPreview, blend)
                 if (fill != null && l.id == fill.layer) with(fill) { drawPreview(alpha, blend, scale, canvasW, canvasH) }
             }
         }
@@ -379,7 +377,7 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
                     if (part != Part.Hot) compositingStrategy = if (vp.zoomPct == 0 && picture.range(part, hot).let { !it.isEmpty() && (part == Part.Below || !picture.blends(it)) })
                         CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
-                .drawBehind { with(picture) { drawLayers(vp.offset, vp.scale, range(part, hot), tool, if (vp.zoomPct > 0) ZOOM_DETAIL else REST_DETAIL, fill, overlay) } })
+                .drawBehind { with(picture) { drawLayers(vp.offset, vp.scale, range(part, hot), tool, canvasPreview = true, fill = fill, overlay = overlay) } })
         }
         // Offscreen: the cut-out stays in it
         if (preview != null) Spacer(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawBehind {

@@ -173,6 +173,47 @@ fun Canvas.drawTiles(tiles: Array<Bitmap?>, cols: Int, unit: Float, paint: Paint
     }
 }
 
+private fun ByteArray.halveInto(out: ByteArray, bpp: Int, dx: Int, dy: Int) {
+    val row = TILE * bpp
+    for (y in 0 until HALF) {
+        val a = 2 * y * row
+        val b = a + row
+        val o = (dy * HALF + y) * row + dx * HALF * bpp
+        for (x in 0 until HALF) for (c in 0 until bpp) {
+            val i = 2 * x * bpp + c
+            out[o + x * bpp + c] = (((this[a + i].toInt() and 0xFF) + (this[a + i + bpp].toInt() and 0xFF) +
+                (this[b + i].toInt() and 0xFF) + (this[b + i + bpp].toInt() and 0xFF) + 2) shr 2).toByte()
+        }
+    }
+}
+
+/** One display tile built from full-size RGBA tiles, with the same rounding and edge padding as edited tiles. One scratch tile per level. */
+internal fun Bitmap.sampleTile(w: Int, h: Int, n: Int, tx: Int, ty: Int, scratch: List<ByteArray>, read: (Bitmap, Int, Int) -> Unit) {
+    fun fill(level: Int, x: Int, y: Int) {
+        val vw = valid(w, level, x * TILE)
+        val vh = valid(h, level, y * TILE)
+        val out = scratch[level]
+        if (level == 0) {
+            read(this, x * TILE, y * TILE)
+            if (n == 0) return clampPad(vw, vh, out)
+            copyPixelsToBuffer(ByteBuffer.wrap(out))
+        } else {
+            val cols = tilesAlong(w, level - 1)
+            val rows = tilesAlong(h, level - 1)
+            for (dy in 0..1) for (dx in 0..1) {
+                val sx = x * 2 + dx
+                val sy = y * 2 + dy
+                if (sx >= cols || sy >= rows) continue
+                fill(level - 1, sx, sy)
+                scratch[level - 1].halveInto(out, 4, dx, dy)
+            }
+        }
+        out.clampPad(vw, vh, 4)
+    }
+    fill(n, tx, ty)
+    if (n > 0) copyPixelsFromBuffer(ByteBuffer.wrap(scratch[n]))
+}
+
 /** 2×2 tiles of the level below averaged byte by byte; none → null. [sub], [out] — TILE_BYTES */
 private fun halve(below: Array<Bitmap?>, cols: Int, rows: Int, cx: Int, cy: Int, vw: Int, vh: Int, sub: ByteArray, out: ByteArray): Bitmap? {
     var like: Bitmap? = null
@@ -182,17 +223,8 @@ private fun halve(below: Array<Bitmap?>, cols: Int, rows: Int, cx: Int, cy: Int,
         val t = below[(cy + dy) * cols + cx + dx] ?: continue
         like = t
         val bpp = t.bpp
-        val row = TILE * bpp
         t.copyPixelsToBuffer(ByteBuffer.wrap(sub))
-        for (y in 0 until HALF) {
-            val a = 2 * y * row
-            val b = a + row
-            val o = (dy * HALF + y) * row + dx * HALF * bpp
-            for (x in 0 until HALF) for (c in 0 until bpp) {
-                val i = 2 * x * bpp + c
-                out[o + x * bpp + c] = (((sub[a + i].toInt() and 0xFF) + (sub[a + i + bpp].toInt() and 0xFF) + (sub[b + i].toInt() and 0xFF) + (sub[b + i + bpp].toInt() and 0xFF) + 2) shr 2).toByte()
-            }
-        }
+        sub.halveInto(out, bpp, dx, dy)
     }
     val t = like ?: return null
     out.clampPad(vw, vh, t.bpp)

@@ -238,9 +238,14 @@ LABELED_SLIDER_W in a row sized by its content */
 @Composable
 fun PanelSlider(label: @Composable () -> Unit, value: Int, range: IntRange, modifier: Modifier, suffix: String = "px", resettable: Boolean = false,
     onFinished: (() -> Unit)? = null, onChange: (Int) -> Unit, onApply: (Int) -> Unit) =
+    PanelSlider(label, value.toFloat(), range, modifier, suffix, resettable, onFinished, onChange) { onApply(it.roundToInt()) }
+
+@Composable
+fun PanelSlider(label: @Composable () -> Unit, value: Float, range: IntRange, modifier: Modifier, suffix: String = "px", resettable: Boolean = false,
+    onFinished: (() -> Unit)? = null, onChange: (Int) -> Unit, onApply: (Float) -> Unit) =
     Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Box(Modifier.resetOnDoubleTap(resettable, onApply)) { label() }
-        PanelField(value.toFloat(), {}, suffix) { onApply(it.roundToInt()) }
+        Box(Modifier.resetOnDoubleTap(resettable) { onApply(it.toFloat()) }) { label() }
+        PanelField(value, {}, suffix, onApply)
         AppSlider(value, onChange, range, Modifier.weight(1f).width(LABELED_SLIDER_W).height(32.dp), onFinished = onFinished)
     }
 

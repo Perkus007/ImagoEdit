@@ -56,9 +56,9 @@ class MaskPaints {
     val clip = Rect()
 }
 
-/** The brush's live strokes of layer [l] (as drawn), inside its offscreen, in its file px; [bmp]…[k] — the layer as drawMasked draws it (a clone redraws it shifted) */
+/** The brush's live strokes of layer [l] (as drawn), inside its offscreen, in its file px; [bmp]…[level] — the layer as drawMasked draws it (a clone redraws it shifted) */
 interface MaskOverlay {
-    fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float)
+    fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int)
 }
 
 /** A tool's preview of layer [layer] in its offscreen while [shows] (read in the draw phase) */
@@ -94,14 +94,14 @@ fun Canvas.keepSelected(sel: Selection, m: Matrix, inside: Boolean) {
 }
 
 /** [bmp] (or a smaller copy; null — none) over [w]×[h] file px × [mask] + [patch] by ADD: mask and patch are disjoint, so filtered coarse levels sum to a whole
-(SRC_OVER leaves a see-through seam at patch tile edges). Levels for [k] px per file px. The single compositing path: preview, merge, crop, export, thumbnails, clone.
+(SRC_OVER leaves a see-through seam at patch tile edges). [level] is the display copy, [k] is screen px per file px. The single compositing path: preview, merge, crop, export, thumbnails, clone.
 [overlay] — for layer [drawn]; [blend] — onto what's drawn below. A software canvas goes in bands over its clip only */
 fun Canvas.drawMasked(bmp: Bitmap?, w: Int, h: Int, mask: LayerMask?, patch: Tiles?, k: Float, alpha: Int, filter: Boolean, p: MaskPaints, overlay: MaskOverlay? = null,
-    drawn: Layer? = null, blend: BlendMode = BlendMode.SRC_OVER) {
+    drawn: Layer? = null, blend: BlendMode = BlendMode.SRC_OVER, level: Int = levelFor(k)) {
     p.image.isFilterBitmap = filter
     p.mask.isFilterBitmap = filter
     p.patch.isFilterBitmap = filter
-    val pn = patch?.let { minOf(levelFor(k), it.levels.lastIndex) } ?: 0
+    val pn = patch?.let { minOf(level, it.levels.lastIndex) } ?: 0
     if (overlay == null && mask == null && (bmp == null || patch == null)) {
         if (bmp != null) {
             p.image.alpha = alpha
@@ -120,7 +120,7 @@ fun Canvas.drawMasked(bmp: Bitmap?, w: Int, h: Int, mask: LayerMask?, patch: Til
     p.patch.xfermode = p.add
     p.layer.alpha = alpha
     p.layer.blendMode = blend
-    val n = mask?.let { minOf(levelFor(k), it.levels.lastIndex) } ?: 0
+    val n = mask?.let { minOf(level, it.levels.lastIndex) } ?: 0
     val band = if (isHardwareAccelerated) h.toFloat() else maxOf(1f, MASK_BAND / k)
     var top = 0f
     var end = h.toFloat()
@@ -137,7 +137,7 @@ fun Canvas.drawMasked(bmp: Bitmap?, w: Int, h: Int, mask: LayerMask?, patch: Til
         if (bmp != null) drawBitmap(bmp, null, p.rect.apply { set(0f, 0f, w.toFloat(), h.toFloat()) }, p.image)
         if (mask != null) drawTiles(mask.levels[n], mask.cols(n), (1 shl n).toFloat(), p.mask, p.rect)
         if (patch != null) drawPatch(patch, pn, top, w.toFloat(), bottom, p)
-        if (drawn != null) overlay?.draw(this, drawn, filter, bmp, mask, patch, k)
+        if (drawn != null) overlay?.draw(this, drawn, filter, bmp, mask, patch, k, level)
         restore()
         top = bottom
     }

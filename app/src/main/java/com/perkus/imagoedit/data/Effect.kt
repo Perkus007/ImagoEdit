@@ -33,13 +33,15 @@ enum class Effect(override val title: Int, override val image: Int) : CarouselIt
 }
 
 /** [pct] of [max]·[side], squared: fine steps at the low end */
-private fun share(pct: Int, side: Float, max: Float) = (pct / MAX_PCT.toFloat()).let { it * it } * max * side
+private fun share(pct: Float, side: Float, max: Float) = (pct / MAX_PCT).let { it * it } * max * side
 
-/** A blur slider's σ, canvas px; [side] — the canvas' mean side √(w·h) */
-fun blurSigma(pct: Int, side: Float) = share(pct, side, BLUR_MAX)
+/** Gaussian blur's σ in canvas px; [side] is √(w·h). */
+fun blurSigma(pct: Float, side: Float) = (pct / MAX_PCT) * BLUR_MAX * side
+
+fun castSigma(pct: Int, side: Float) = share(pct.toFloat(), side, BLUR_MAX)
 
 /** Directional blur's length, canvas px */
-fun streakLength(pct: Int, side: Float) = share(pct, side, STREAK_MAX)
+fun streakLength(pct: Float, side: Float) = share(pct, side, STREAK_MAX)
 
 /** How far a blur of σ [sigma] spreads, px */
 fun blurReach(sigma: Float) = ceil(REACH_SIGMAS * sigma).toInt() + 1

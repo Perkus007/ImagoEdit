@@ -8,7 +8,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 
 - Up to **100 MP** canvases, **16 000 px** per side.
 - Layers with blend modes, selections, drawing, clone stamp, healing brush, eraser, blur brush, text, opacity transition.
-- Image corrections and effects: brightness, contrast, sharpness, saturation, temperature, shadows/highlights, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
+- Image corrections and effects: brightness, contrast, sharpness, grain, saturation, temperature, shadows/highlights, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
 - Export to **PNG, JPEG, WebP, AVIF**
 - **PSD** import and export.
 
@@ -124,7 +124,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - Separate Undo/Redo inside the tool.
 
 ### Corrections and effects
-- **Invert**, **Black & white**, **Saturation**, **Brightness**, **Contrast**, **Sharpness**, **Temperature**, **Shadows/Highlights**, **Color balance**, **Tint**.
+- **Invert**, **Black & white**, **Saturation**, **Brightness**, **Contrast**, **Sharpness**, **Grain**, **Temperature**, **Shadows/Highlights**, **Color balance**, **Tint**.
 - **Replace color**: up to five samples picked with the eyedropper, a new color with its opacity, intensity and tolerance.
   Can replace only the area connected to the picked points.
 - **Gaussian blur** and **Directional blur**
@@ -225,10 +225,12 @@ can be backed up, copied to another device or deleted with a file manager.
 - Landscape only
 
 ## How it works
-- **Import keeps the original**: an imported file is stored byte for byte, with its format, EXIF and
-  ICC profile. EXIF orientation is applied, 16-bit images are converted to 8 bits per channel.
-  A reduced import is resampled at the chosen size; JPEG, PNG and WebP files over 25 MP are
-  decoded in strips without holding the full image in memory
+- **Image import.** At full size, a single-image import keeps the source file byte for byte,
+  including its format, EXIF metadata and ICC profile, unless the decoder returns 16-bit
+  floating-point pixels. The editor displays images in their EXIF orientation. Resized images
+  and images converted from 16-bit floating-point pixels are stored as 8-bit PNG layers.
+  When reducing JPEG, PNG or WebP images over 25 MP, the app decodes the image in strips where
+  region decoding supports the file and its orientation. Otherwise, it decodes the full image.
 - **Lanczos3 resampling**: scaling layers, eraser masks and reduced imports uses a separable
   Lanczos3 filter in native C. Downscaling widens the kernel to prevent aliasing, intermediate
   passes run in floating point inside a ~1 MB row cache (carrying unrounded sums across decoded
@@ -237,12 +239,13 @@ can be backed up, copied to another device or deleted with a file manager.
   both in 256×256 tiles with copy-on-write. Layer pixels stay unchanged, and Undo steps share tiles,
   so a stroke costs only the tiles it touched
 - **Healing brush**: solves the Poisson equation per color channel with a multigrid solver
-- **Smooth canvas**: each layer has downscaled copies for zoomed-out views. The layers below and above
-  the active one are cached as textures, so a stroke redraws only its own layer
+- **Smooth canvas.** The editor builds up to two smaller previews per layer bitmap in the
+  background for zoomed-out views. During a stroke at a fixed zoom, it can reuse offscreen
+  textures for the visible layers above and below the active layer. The upper group gets its
+  own texture only when all its layers use Normal blending.
 - **Safe saving**: project files are written with fsync and an atomic rename. A crash during a save
   leaves the previous version intact
-- **Native encoders**: C code in `app/src/main/cpp`, called through JNI. Errors come back to Kotlin
-  as `IOException`
+- **Native encoders**: C code in `app/src/main/cpp`, called through JNI.
 
 ## Contributing
 Bug reports and pull requests are welcome in [Issues](../../issues). Bug reports in Russian can also go to the

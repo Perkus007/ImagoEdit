@@ -42,4 +42,5 @@
     <string name="fonts_user">Tipos de letra\npersonalizados</string>
     <string name="fonts_favorites">Favoritos</string>
     <string name="fonts_user_hint">Coloque ficheiros de tipos de letra «.ttf», «.otf» ou «.ttc» na pasta «.imagoedit/.fonts». São suportados tipos de letra normais e variáveis.</string>
+    <string name="grain">Grão</string>
 </resources>

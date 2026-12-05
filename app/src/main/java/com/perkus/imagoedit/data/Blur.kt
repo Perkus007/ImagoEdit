@@ -23,25 +23,40 @@ private const val BOXES = 3
 private const val KEEP_ONE = 1 shl 15
 private const val CHANGED = 16 // изменение пикселя (из 255), с которого уменьшенная копия «Пальца» ложится целиком
 
-/** Radii of BOXES box blurs approximating a Gaussian of σ [sigma] */
-private fun boxRadii(sigma: Float): IntArray {
-    val ideal = sqrt(12 * sigma * sigma / BOXES + 1)
-    val wl = floor(ideal).toInt().let { if (it % 2 == 0) it - 1 else it }
-    val m = ((12 * sigma * sigma - BOXES * wl * wl - 4 * BOXES * wl - 3 * BOXES) / (-4f * wl - 4)).roundToInt()
-    return IntArray(BOXES) { (if (it < m) wl else wl + 2) / 2 }
+/** Three boxes of radius r have variance r(r+1). Widen one at a time, interpolating in σ between adjacent kernels. */
+private fun boxRadii(sigma: Float): FloatArray {
+    val variance = sigma * sigma
+    val r = ((sqrt(1f + 4f * variance) - 1f) / 2f).toInt()
+    val base = r.toFloat() * (r + 1)
+    val increment = 2f * (r + 1) / 3f
+    return FloatArray(BOXES) { i ->
+        val lo = base + (BOXES - 1 - i) * increment
+        val hi = lo + increment
+        r + when {
+            variance <= lo -> 0f
+            variance >= hi -> 1f
+            else -> (sigma - sqrt(lo)) / (sqrt(hi) - sqrt(lo))
+        }
+    }
 }
 
 /** RGBA bytes, px [step] B apart along a line, lines [next] B apart; edge px repeated */
-private fun box(src: ByteArray, dst: ByteArray, lines: Int, len: Int, step: Int, next: Int, rb: Int) {
-    val div = 2 * rb + 1
+private fun box(src: ByteArray, dst: ByteArray, lines: Int, len: Int, step: Int, next: Int, radius: Float) {
+    val rb = radius.toInt()
+    val width = 2 * rb + 1
+    val edge = (radius - rb) / (width + 2)
+    val inner = (1f - 2f * edge) / width
     val last = (len - 1) * step
     for (l in 0 until lines) for (c in l * next until l * next + 4) {
         var s = 0
         for (i in -rb..rb) s += src[c + i.coerceIn(0, len - 1) * step].toInt() and 0xFF
+        var left = src[c].toInt() and 0xFF
         var at = c
         for (i in 0 until len) {
-            dst[at] = ((s + rb) / div).toByte()
-            s += (src[c + minOf((i + rb + 1) * step, last)].toInt() and 0xFF) - (src[c + maxOf((i - rb) * step, 0)].toInt() and 0xFF)
+            val right = src[c + minOf((i + rb + 1) * step, last)].toInt() and 0xFF
+            dst[at] = (s * inner + (left + right) * edge + 0.5f).toInt().toByte()
+            left = src[c + maxOf((i - rb) * step, 0)].toInt() and 0xFF
+            s += right - left
             at += step
         }
     }

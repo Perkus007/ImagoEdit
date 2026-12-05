@@ -158,4 +158,5 @@
     <string name="offset">Ығысу</string>
     <string name="import_psd">PSD импорттау</string>
     <string name="psd_import_error">Жобада қолдау көрсетілмейтін %1$d×%2$d px (%3$.1f МП) ажыратымдылықтағы қабаттар бар. Импорттау мүмкін емес.</string>
+    <string name="grain">Түйіршіктілік</string>
 </resources>

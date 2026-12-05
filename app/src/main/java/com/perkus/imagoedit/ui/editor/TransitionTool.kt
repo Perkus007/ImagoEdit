@@ -254,7 +254,7 @@ class TransitionTool(l: Layer, val options: TransitionOptions, cw: Int, ch: Int,
     private var shaded: TransitionStep? = null
 
     /** In its layer's offscreen, as the bake erases: the gradient by DST_OUT within the selection. Draw phase */
-    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float) {
+    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
         val v = held ?: step
         if (v != shaded) { shade.shader = v.shader(); shaded = v }
         c.save()

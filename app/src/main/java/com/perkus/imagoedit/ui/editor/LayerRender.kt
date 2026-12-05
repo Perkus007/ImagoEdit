@@ -36,8 +36,9 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private const val LEVEL_MIN = 64 // длинная сторона самой мелкой копии, px
+private const val MAX_PREVIEW_LEVEL = 2
 
-/** Display copies by [Bitmap] (an added photo's wrapper changes on confirm, its pixels don't): [0] — whole, then 2×, 4×… smaller. HARDWARE; out of memory → the original */
+/** Display copies by [Bitmap] (an added photo's wrapper changes on confirm, its pixels don't): [0] — whole, then 2×, 4× smaller. HARDWARE; out of memory → the original */
 typealias Levels = Map<Bitmap, List<ImageBitmap>>
 
 /** Read in the draw phase. Display only */
@@ -63,7 +64,7 @@ private fun Bitmap.buildLevels(needed: () -> Boolean): List<ImageBitmap>? {
     val out = ArrayList<ImageBitmap>()
     out += (copy(Bitmap.Config.HARDWARE, false) ?: this).asImageBitmap()
     var cur = this
-    while (maxOf(cur.width, cur.height) > LEVEL_MIN && minOf(cur.width, cur.height) > 1) {
+    while (out.lastIndex < MAX_PREVIEW_LEVEL && maxOf(cur.width, cur.height) > LEVEL_MIN && minOf(cur.width, cur.height) > 1) {
         if (!needed()) {
             if (cur !== this) cur.recycle()
             return null
@@ -77,10 +78,9 @@ private fun Bitmap.buildLevels(needed: () -> Boolean): List<ImageBitmap>? {
     return out
 }
 
-/** Smallest copy downscaled ≤ 2× at [k] px per original px */
-private fun pickLevel(img: ImageBitmap, levels: List<ImageBitmap>?, k: Float): ImageBitmap {
+private fun pickLevel(img: ImageBitmap, levels: List<ImageBitmap>?, level: Int): ImageBitmap {
     if (levels.isNullOrEmpty()) return img
-    return levels[minOf(levelFor(k), levels.lastIndex)]
+    return levels[minOf(level, levels.lastIndex)]
 }
 
 /** Bilinear below 2×, squares above. No mipmaps: a large bitmap's are built on the CPU and stall */
@@ -93,17 +93,23 @@ class Drawn(val layer: Layer, val img: ImageBitmap?, val mask: LayerMask?, val p
 
 /** [t] is for the layer AFTER [orient]; clipped to the canvas as baking crops. Through drawMasked: an offscreen only with a mask, a patch over pixels or an [overlay]
 (live strokes, Transition's preview) for layer [drawn]. No AA (the edge follows the pixel grid, as baked) except turned plain pixels: a stair-stepped slanted edge would
-flicker while dragged. [detail] < 1 picks coarser copies: fewer texels to read */
+flicker while dragged. [canvasPreview] uses the editor canvas thresholds for display copies */
 fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransform, s: Float, canvasW: Int, canvasH: Int, levels: List<ImageBitmap>? = null, alpha: Float = 1f, orient: Int = 0,
-    mask: LayerMask? = null, patch: Tiles? = null, overlay: MaskOverlay? = null, drawn: Layer? = null, detail: Float = 1f, blend: BlendMode = BlendMode.SRC_OVER) {
+    mask: LayerMask? = null, patch: Tiles? = null, overlay: MaskOverlay? = null, drawn: Layer? = null, canvasPreview: Boolean = false, blend: BlendMode = BlendMode.SRC_OVER) {
     if (img == null && patch == null && overlay == null) return
     val b = t.box
     // Screen px per file px, from the visible part; sizes after orientation
     val ow = orientW(orient, fw, fh)
     val oh = orientH(orient, fw, fh)
-    val kx = t.w * s / (b.width * ow)
-    val ky = t.h * s / (b.height * oh)
-    val k = maxOf(kx, ky) * detail
+    val kx = s * (t.w / (b.width * ow))
+    val ky = s * (t.h / (b.height * oh))
+    val k = maxOf(kx, ky)
+    val level = when {
+        !canvasPreview -> levelFor(k)
+        k > 0.7f -> 0
+        k > 0.4f -> 1
+        else -> MAX_PREVIEW_LEVEL
+    }
     clipRect(0f, 0f, canvasW * s, canvasH * s) {
         // ContentTransform.matrix's order
         withTransform({
@@ -117,8 +123,8 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
         }) {
             paints.image.isAntiAlias = mask == null && patch == null && !t.axisAligned
             // A smaller copy is stretched over the file's px
-            drawContext.canvas.nativeCanvas.drawMasked(img?.let { pickLevel(it, levels, k).asAndroidBitmap() }, fw, fh, mask, patch, k, (alpha * 255).roundToInt(), filtered(minOf(kx, ky)),
-                paints, overlay, drawn, blend)
+            drawContext.canvas.nativeCanvas.drawMasked(img?.let { pickLevel(it, levels, level).asAndroidBitmap() }, fw, fh, mask, patch, k, (alpha * 255).roundToInt(), filtered(minOf(kx, ky)),
+                paints, overlay, drawn, blend, level)
         }
     }
 }

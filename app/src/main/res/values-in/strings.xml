@@ -158,4 +158,5 @@
     <string name="offset">Pergeseran</string>
     <string name="import_psd">Impor PSD</string>
     <string name="psd_import_error">Proyek berisi lapisan dengan resolusi %1$d×%2$d px (%3$.1f MP) yang tidak didukung. Impor tidak dapat dilakukan.</string>
+    <string name="grain">Butiran</string>
 </resources>

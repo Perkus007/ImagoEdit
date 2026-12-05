@@ -467,9 +467,9 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         return any
     }
 
-    /** As baking applies it; [filter] — the layer's. A clone copies the layer as shown ([bmp] … [k]). A blur lerps: DST_OUT the tiles, then ADD its result × the tiles.
+    /** As baking applies it; [filter] — the layer's. A clone copies the layer as shown ([bmp] … [level]). A blur lerps: DST_OUT the tiles, then ADD its result × the tiles.
     A stroke begun before an earlier one grew [l] (new file) is carried onto it, as the bake carries it */
-    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float) {
+    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
         for (i in shown.indices) {
             val s = shown[i]
             if (s.on.id != l.id) continue
@@ -500,7 +500,7 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
                         save()
                         translate(-from.dx.toFloat(), -from.dy.toFloat())
                         onto?.let { concat(Matrix().apply { it.invert(this) }) }
-                        drawMasked(bmp, l.fileW, l.fileH, mask, patch, k, 255, filter, sourcePaints)
+                        drawMasked(bmp, l.fileW, l.fileH, mask, patch, k, 255, filter, sourcePaints, level = level)
                         restore()
                         true
                     }

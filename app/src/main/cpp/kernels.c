@@ -1,4 +1,4 @@
-// Pixel loops of brush strokes (Stroke.kt Dab: visits), of the Finger smudge (Blur.kt Smear.dab), of Replace color, Shadows/Highlights and Sharpness
+// Pixel loops of brush strokes (Stroke.kt Dab: visits), of the Finger smudge (Blur.kt Smear.dab), of Replace color, Shadows/Highlights, Sharpness and Grain
 // (Correction.kt), of directional blur (Effect.kt Streaked), of the brushes' edge-aware mode (Edges.kt); Kotlin side — Kernels.kt
 #include <android/bitmap.h>
 #include <jni.h>
@@ -715,12 +715,12 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_lightness(JNIEnv* 
     unlock_px(env, src, sp, NULL, NULL, err);
 }
 
-/* Sharpness (Correction.kt Sharpen): an unsharp mask of the luma. A px' surroundings — the Gaussian (σ px) mean of the px about it weighed by alpha: transparent
+/* Sharpness: an unsharp mask of the luma. A px' surroundings — the Gaussian (σ px) mean of the px about it weighed by alpha: transparent
 ones don't count, the layer's edge gets no halo. The px' gamma-encoded luma (detail as the eye sees it) moves off theirs amount×, each channel alike: no color
 fringes; past 0..1 the chroma gives way. Alpha kept */
 #define SHARP_REACH 16 /* most kernel radius, px */
 
-/* Sharpen.into: out's px (i, j) — src's px (i + m, j + m) sharpened; src — out's px with m px (the kernel's radius) about them */
+/* out's px (i, j) — src's px (i + m, j + m) sharpened; src — out's px with m px (the kernel's radius) about them */
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_sharpen(JNIEnv* env, jobject thiz, jobject src, jobject out, jint m, jfloat sigma, jfloat amount) {
     AndroidBitmapInfo si, oi;
     int apart = !(*env)->IsSameObject(env, src, out);
@@ -780,6 +780,36 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_sharpen(JNIEnv* en
     }
     free(rows);
     unlock_px(env, src, sp, out, op, err);
+}
+
+/* Two bytes of the file-coordinate hash give triangular noise, up to ±1/4 of the channel range at 100%. */
+JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_grain(JNIEnv* env, jobject thiz, jobject out, jint x0, jint y0, jint amount) {
+    AndroidBitmapInfo info;
+    uint8_t* pixels = lock_px(env, out, &info);
+    const char* err = !pixels ? "Can't write the bitmap" : amount < 0 || amount > 100 ? "Bad grain amount" : NULL;
+    if (!err && amount > 0) {
+        const int divisor = 4 * 255 * 100;
+        for (uint32_t y = 0; y < info.height; y++) {
+            uint8_t* p = pixels + (size_t) y * info.stride;
+            uint32_t row = ((uint32_t) y0 + y) * 0x9e3779b9u + (uint32_t) x0;
+            for (uint32_t x = 0; x < info.width; x++, p += 4) {
+                int alpha = p[3];
+                if (!alpha) continue;
+                uint32_t h = row + x;
+                h = (h ^ (h >> 16)) * 0x85ebca6bu;
+                h = (h ^ (h >> 13)) * 0xc2b2ae35u;
+                h ^= h >> 16;
+                int noise = (int) (h & 255u) - (int) ((h >> 8) & 255u);
+                int scaled = noise * amount * alpha;
+                int delta = (scaled + (scaled < 0 ? -divisor / 2 : divisor / 2)) / divisor;
+                for (int c = 0; c < 3; c++) {
+                    int value = p[c] + delta;
+                    p[c] = (uint8_t) (value < 0 ? 0 : value > alpha ? alpha : value);
+                }
+            }
+        }
+    }
+    unlock_px(env, out, pixels, NULL, NULL, err);
 }
 
 /* Streaked's src: px (along, across) of a line, clamped into src */
