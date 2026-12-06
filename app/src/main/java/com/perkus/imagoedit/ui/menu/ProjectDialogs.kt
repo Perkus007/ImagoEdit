@@ -44,10 +44,12 @@ import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.DialogButton
+import com.perkus.imagoedit.ui.common.IconBtn
 import com.perkus.imagoedit.ui.common.NumField
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
+import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlin.math.sqrt
 
@@ -88,6 +90,7 @@ fun rememberImagePicker(onPicked: (ContentResolver, Uri, reduce: Boolean) -> Uni
 fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit, busy: Boolean = false, image: Size? = null, onOk: (width: Int, height: Int) -> Unit) {
     val dims = remember { mutableStateListOf(width, height) }
     var link by remember { mutableStateOf<List<Int>?>(listOf(image?.width ?: width, image?.height ?: height)) } // kept ratio; null — free
+    var info by remember { mutableStateOf(false) }
 
     /** Side [i] → [v] within the limits. Free: the other shrinks to keep MAX_PIXELS; linked: it follows the ratio, [v] limited so both fit (no coerceIn:
     an unholdable ratio like 1×16000 must not throw) */
@@ -105,7 +108,7 @@ fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit,
         dims[1 - i] = ((dims[i] * a + b / 2) / b).toInt().coerceIn(MIN_SIDE, minOf(MAX_SIDE, MAX_PIXELS / dims[i]))
     }
 
-    AppDialog(stringResource(title), onDismiss, width = 448.dp, busy = busy) {
+    AppDialog(stringResource(title), onDismiss, width = null, busy = busy, titleEnd = { IconBtn(AppIcons.Info, enabled = !busy) { info = true } }) {
         if (image != null) Text(stringResource(R.string.import_original, image.width, image.height, image.width.toLong() * image.height / 1e6f), fontSize = 16.sp, textAlign = TextAlign.Center)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -123,9 +126,9 @@ fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit,
                 Modifier.clip(SmallShape).background(BtnGray).clickable { link = if (link == null) dims.toList() else null }.padding(4.dp).size(24.dp), Color.White)
             else Text(stringResource(R.string.import_mp, dims[0].toLong() * dims[1] / 1e6f), fontSize = 18.sp)
         }
-        // An import's sizes are within the limits anyway: no maximum line
-        Text((if (image == null) stringResource(R.string.canvas_max, MAX_PIXELS / 1_000_000) + "\n" else "") + stringResource(R.string.canvas_limit, SAFE_PIXELS / 1_000_000),
-            Modifier.fillMaxWidth(), fontSize = 14.sp, textAlign = TextAlign.Center)
         DialogButton(stringResource(R.string.ok), BtnGreen, Modifier.fillMaxWidth()) { onOk(dims[0], dims[1]) }
+    }
+    if (info) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
+        Text(stringResource(R.string.canvas_limit, SAFE_PIXELS / 1_000_000), fontSize = 14.sp, textAlign = TextAlign.Center)
     }
 }

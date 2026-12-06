@@ -15,7 +15,6 @@
     <string name="new_project">New project</string>
     <string name="width">Width</string>
     <string name="height">Height</string>
-    <string name="canvas_max">Up to %1$d MP.</string>
     <string name="canvas_limit">Not every device handles over %1$d MP:\nif yours can\'t, the app may close.\nAutosave is on:\nafter a restart, the project can be restored.</string>
     <string name="bad_size">Image resolution is %1$d×%2$d px. Allowed: from %3$d to %4$d px on each side.</string>
     <string name="too_large_title">Image too large</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Edge-aware</string>
     <string name="edge_limit">Limit</string>
     <string name="style_healing">Healing brush</string>
-    <string name="style_area">Area</string>
-    <string name="style_finger">Finger</string>
     <string name="intensity">Intensity</string>
     <string name="color_hue">Hue</string>
     <string name="color_saturation">Saturation</string>
@@ -160,4 +157,5 @@
     <string name="import_psd">Import PSD</string>
     <string name="psd_import_error">The project contains layers with an unsupported resolution of %1$d×%2$d px (%3$.1f MP). Import is not possible.</string>
     <string name="grain">Grain</string>
+    <string name="bias">Offset</string>
 </resources>

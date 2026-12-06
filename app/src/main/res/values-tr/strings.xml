@@ -15,7 +15,6 @@
     <string name="new_project">Yeni proje</string>
     <string name="width">Genişlik</string>
     <string name="height">Yükseklik</string>
-    <string name="canvas_max">En fazla %1$d MP.</string>
     <string name="canvas_limit">Her cihaz %1$d MP üzerini kaldıramaz:\ncihazınız kaldıramazsa uygulama kapanabilir.\nOtomatik kaydetme açık:\nyeniden başlatmadan sonra proje geri yüklenebilir.</string>
     <string name="bad_size">Görüntü çözünürlüğü %1$d×%2$d px. İzin verilen: her kenar için %3$d ile %4$d px arası.</string>
     <string name="too_large_title">Görüntü çok büyük</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Kenarlara\nduyarlı</string>
     <string name="edge_limit">Sınır</string>
     <string name="style_healing">Düzeltme fırçası</string>
-    <string name="style_area">Alan</string>
-    <string name="style_finger">Parmak</string>
     <string name="intensity">Yoğunluk</string>
     <string name="color_hue">Ton</string>
     <string name="color_saturation">Doygunluk</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">PSD içe aktar</string>
     <string name="psd_import_error">Proje, desteklenmeyen %1$d×%2$d px (%3$.1f MP) çözünürlüğe sahip katmanlar içeriyor. İçe aktarma mümkün değil.</string>
     <string name="grain">Gren</string>
+    <string name="bias">Ofset</string>
 </resources>

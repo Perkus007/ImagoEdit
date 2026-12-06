@@ -92,11 +92,11 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - **Eraser**: the same settings. It writes a mask, the layer's pixels stay unchanged.
 - **Stamp**: clone from a source point that keeps its offset, with a live preview.
 - **Healing brush**: clones texture and blends it into the surrounding color and light.
-- **Blur**: two styles — **Area** blurs under the brush, **Finger** smudges pixels along the stroke.
+- **Blur**: separate controls for adjusting the blur intensity and the distance pixels are shifted along the stroke line. Set the offset to 0% to keep the blur centered in place.
 - Brush size is set in screen units: zoom in for finer strokes.
 - **Edge-aware** mode (Drawing, Eraser, selection Brush): a stroke stays in the area under the brush center and stops at contrasting edges.
   Tolerance and limit are adjustable; your own strokes don't count as edges.
-- Color: hue/saturation/brightness sliders, saved colors, eyedropper with a magnifier.
+- Color: hue/saturation/lightness/opacity sliders, color preservation, eyedropper with a magnifying glass.
 
 ### Move and transform
 - Move, scale and rotate a layer, or only its selected part, with handles.

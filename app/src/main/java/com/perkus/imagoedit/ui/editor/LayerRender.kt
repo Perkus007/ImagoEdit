@@ -36,9 +36,9 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private const val LEVEL_MIN = 64 // длинная сторона самой мелкой копии, px
-private const val MAX_PREVIEW_LEVEL = 2
+internal const val MAX_PREVIEW_LEVEL = 2
 
-/** Display copies by [Bitmap] (an added photo's wrapper changes on confirm, its pixels don't): [0] — whole, then 2×, 4× smaller. HARDWARE; out of memory → the original */
+/** Display copies by [Bitmap]: [0] — whole, then 2×, 4× smaller. Non-sRGB reduced copies also serve the software brush compositor. */
 typealias Levels = Map<Bitmap, List<ImageBitmap>>
 
 /** Read in the draw phase. Display only */
@@ -63,18 +63,20 @@ fun rememberLevels(layers: List<ImageBitmap?>): State<Levels> {
 private fun Bitmap.buildLevels(needed: () -> Boolean): List<ImageBitmap>? {
     val out = ArrayList<ImageBitmap>()
     out += (copy(Bitmap.Config.HARDWARE, false) ?: this).asImageBitmap()
+    val software = colorSpace?.isSrgb == false
     var cur = this
     while (out.lastIndex < MAX_PREVIEW_LEVEL && maxOf(cur.width, cur.height) > LEVEL_MIN && minOf(cur.width, cur.height) > 1) {
         if (!needed()) {
-            if (cur !== this) cur.recycle()
+            if (!software && cur !== this) cur.recycle()
             return null
         }
         val half = cur.halved()
-        if (cur !== this) cur.recycle()
+        if (!software && cur !== this) cur.recycle()
         cur = half
-        out += (cur.copy(Bitmap.Config.HARDWARE, false) ?: break).asImageBitmap()
+        val display = if (software) cur else cur.copy(Bitmap.Config.HARDWARE, false) ?: break
+        out += display.asImageBitmap()
     }
-    if (cur !== this) cur.recycle()
+    if (!software && cur !== this) cur.recycle()
     return out
 }
 
@@ -122,9 +124,12 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
             translate(-fw / 2f, -fh / 2f)
         }) {
             paints.image.isAntiAlias = mask == null && patch == null && !t.axisAligned
+            val bmp = img?.let { pickLevel(it, levels, level).asAndroidBitmap() }
+            val original = if (overlay is BrushTool) img?.asAndroidBitmap() else null
+            val source = original?.takeIf { it.colorSpace?.isSrgb == false }?.let { bmp?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: it }
             // A smaller copy is stretched over the file's px
-            drawContext.canvas.nativeCanvas.drawMasked(img?.let { pickLevel(it, levels, level).asAndroidBitmap() }, fw, fh, mask, patch, k, (alpha * 255).roundToInt(), filtered(minOf(kx, ky)),
-                paints, overlay, drawn, blend, level)
+            drawContext.canvas.nativeCanvas.drawMasked(bmp, fw, fh, mask, patch, k, (alpha * 255).roundToInt(), filtered(minOf(kx, ky)),
+                paints, overlay, drawn, blend, level, source)
         }
     }
 }

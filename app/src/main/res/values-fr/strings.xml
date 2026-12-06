@@ -15,7 +15,6 @@
     <string name="new_project">Nouveau projet</string>
     <string name="width">Largeur</string>
     <string name="height">Hauteur</string>
-    <string name="canvas_max">Jusqu’à %1$d Mpx.</string>
     <string name="canvas_limit">Tous les appareils ne gèrent pas plus de %1$d Mpx\u00A0:\nsi le vôtre n’y arrive pas, l’application peut se fermer.\nLa sauvegarde automatique est activée\u00A0:\naprès un redémarrage, le projet pourra être restauré.</string>
     <string name="bad_size">La résolution de l’image est de %1$d×%2$d px. Autorisé\u00A0: de %3$d à %4$d px par côté.</string>
     <string name="too_large_title">Image trop grande</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Respect des\ncontours</string>
     <string name="edge_limit">Limite</string>
     <string name="style_healing">Pinceau correcteur</string>
-    <string name="style_area">Zone</string>
-    <string name="style_finger">Doigt</string>
     <string name="intensity">Intensité</string>
     <string name="color_hue">Teinte</string>
     <string name="color_saturation">Saturation</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">Importer PSD</string>
     <string name="psd_import_error">Le projet contient des calques avec une résolution non prise en charge de %1$d×%2$d px (%3$.1f MP). L\'importation est impossible.</string>
     <string name="grain">Grain</string>
+    <string name="bias">Décalage</string>
 </resources>

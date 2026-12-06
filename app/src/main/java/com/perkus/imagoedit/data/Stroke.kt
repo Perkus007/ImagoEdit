@@ -33,7 +33,7 @@ class Clone(val dx: Int, val dy: Int, val heal: Boolean)
 
 /** [layer] — Layer.id; [file] — its pixels at the start; [color] null — erases, unless [clone], [blur], [smudge]. [xy] — dab centers and [r] — file px;
 [area] — the selection at the start. [select] — Selection brush: canvas px, [layer] — the active one, joined to the selection. [figure] — Fill/Stroke, Transition (erases): covers in place of dabs.
-[blur] > 0 — Blur Area, σ file px; [smudge] — Blur Finger, Smear.keep; [smeared] — its live smudge, if at the bake's raster; [filter] — an effect or [DetailFilter]
+[blur] — Gaussian σ in file px; [smudge] — pixel displacement in brush diameters; [smeared] — its live smudge, if at the bake's raster; [filter] — an effect or [DetailFilter]
 applied to the layer's px; [recolor], [relight], then [tone] — Correction: the layer's px (filtered) through them. [edges] — each dab cut to its center's
 area of [layer]'s px (EdgePx) by this tolerance (Edges); null — not */
 class Stroke(val layer: Long, val file: String?, val color: Int?, val xy: FloatArray = FloatArray(0), val r: Float = 0f, val hardness: Float = 1f, val flow: Float = 1f,
@@ -78,8 +78,8 @@ class Figure(val path: Path, val side: StrokeSide? = null, val width: Float = 0f
     }
 }
 
-/** The canvas rect layer [l] must cover for the stroke to land whole, its reach taken within canvas and selection: a figure's ∪ its own; painting dabs' (Area blur:
-with the px it reads) — the whole canvas ∪ its own, at once: later strokes don't grow it again. null — it already does */
+/** The canvas rect layer [l] must cover for the stroke to land whole, its reach taken within canvas and selection: a figure's ∪ its own; painting dabs
+include the pixels sampled by Gaussian blur and grow the layer to the whole canvas ∪ its own. null — it already covers the stroke */
 fun Stroke.room(l: Layer, cw: Int, ch: Int): Rect? {
     val reach = figure?.reach() ?: if (!paints) return null else RectF().apply {
         val m = r + 3 * blur
@@ -147,7 +147,7 @@ class Dab(val hardness: Float, val flow: Float) {
 }
 
 /** Tile by tile: dabs (Dab: visits) or the figure into a draft (× soft selection edge), the draft onto the tile with [opacity]: the draft builds up to it, never past.
-Clone — the layer's own px through the draft; healing — toward the healed px (Heal.kt); blur, filter — lerp toward the blurred, smudged (its coverage is hard) or filtered layer,
+Clone — the layer's own px through the draft; healing — toward the healed px (Heal.kt); blur, filter — lerp toward the blurred, smudged or filtered layer,
 recolor, relight, tone — toward the layer (filtered) through them (recolor, relight alone: only tiles with px they change).
 Painting, cloning, blurring → patch (a new tile starts as base × mask, the mask tile becomes cutOut); erasing → patch where it has a tile, else mask.
 [cut] — the px [edges] cut the dabs by. null — nothing reaches the layer; else the new mask and patch */
@@ -175,14 +175,13 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
     val patched = patch?.levels?.get(0)
     val erased = mask?.levels?.get(0)
     val clip = rects?.let { Path().apply { for (k in it.indices step 4) addRect(it[k].toFloat(), it[k + 1].toFloat(), it[k + 2].toFloat(), it[k + 3].toFloat(), Path.Direction.CW) } }
-    val hard = if (smudge != null) 1f else hardness
     val feather = area?.feather
     val keep = keepPaint()
     // Soft dabs go into a mask ms (2⁻ⁿ) px per file px, stretched: their edge falls off over MASK_EDGE..2·MASK_EDGE of its px. Edge-aware ones — at full size,
     // their coverage made once for all tiles
     val aware = cut?.takeIf { edges != null && it.layer.hasImage }
-    val ms = if (aware != null) 1f else run { var s = 1f; while ((1 - hard) * r * s / 2 >= MASK_EDGE) s /= 2; s }
-    val edged = if (aware != null && edges != null) edgeCover(w, h, aware.bmp, aware.renderer(toFile, 1f), xy, r, Dab(hard, flow), edges) else null
+    val ms = if (aware != null) 1f else run { var s = 1f; while ((1 - hardness) * r * s / 2 >= MASK_EDGE) s /= 2; s }
+    val edged = if (aware != null && edges != null) edgeCover(w, h, aware.bmp, aware.renderer(toFile, 1f), xy, r, Dab(hardness, flow), edges) else null
     val stretch = tilePaint().apply { isFilterBitmap = true }
 
     /** One thread's drawing state (see parallel) */
@@ -191,7 +190,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
         private val cc = Canvas()
         private var coarse: Bitmap? = null
         private val mp = MaskPaints()
-        private val dab = Dab(hard, flow)
+        private val dab = Dab(hardness, flow)
         private val figurePaint = Paint().apply { isAntiAlias = true }
         private var scratch: Bitmap? = null
         private val acc by lazy(LazyThreadSafetyMode.NONE) { ByteArray(TILE * TILE) }
@@ -270,16 +269,16 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
     fun worker(i: Int) = workers[i] ?: Worker().also { workers[i] = it }
     val ks = minOf(1f, SMEAR_MAX / r)
     // The live smudge over this very layer isn't made again
-    val smear = smeared?.takeIf { it.mask === mask && it.patch === patch }?.smear ?: smudge?.let { keeps ->
-        Smear(ceil(w * ks).toInt(), ceil(h * ks).toInt(), r * ks, hardness, keeps, base, ks < 1f, l.renderer(base, mask, patch, ks))
+    val smear = smeared?.takeIf { it.mask === mask && it.patch === patch }?.smear ?: smudge?.let { pull ->
+        Smear(ceil(w * ks).toInt(), ceil(h * ks).toInt(), r * ks, hardness, pull, blur * ks, base, ks < 1f, l.renderer(base, mask, patch, ks))
             .also { s -> for (i in 0 until xy.size / 2) s.dab(xy[2 * i] * ks, xy[2 * i + 1] * ks) }
     }
-    val filtered = if (blur > 0f) Blurred(w, h, blur, BLUR_EXACT) else filter?.invoke(w, h, toFile)
+    val filtered = if (smear == null && blur > 0f) Blurred(w, h, blur, BLUR_EXACT) else filter?.invoke(w, h, toFile)
 
     return try {
         val first = worker(0)
         // A figure's or edge-aware dabs' reach may hold tiles they miss: only covered ones become patch tiles
-        if (figure != null || edged != null) {
+        if (figure != null || edged != null && from?.heal != true) {
             val probe = blankMaskTile()
             val blank = blankMaskTile()
             for (k in touched.indices) if (touched[k]) { first.cover(probe, k % cols * TILE, k / cols * TILE); touched[k] = !probe.sameAs(blank) }
@@ -301,10 +300,10 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
                 else rendered(wk, x, y).let { u -> recolor?.swap(u, null) ?: relight?.adjust(u, null, x, y, 1, around) == true }
             }
         }
+        val heal = if (from?.heal == true) (healed(w, h, rects, ms, touched, first::cover, first::render, base) ?: return null) else null
         val toPatch = BooleanArray(touched.size) { touched[it] && (paints || patched?.get(it) != null) }
         val toMask = BooleanArray(touched.size) { touched[it] && base != null && patched?.get(it) == null }
         if (toPatch.none { it } && toMask.none { it }) return null
-        val heal = if (from?.heal == true) (healed(w, h, rects, first::cover, first::render, base) ?: return null) else null
         // Tiles are made on all cores: the smear tiles they read are made first
         if (smear != null) for (k in toPatch.indices) if (toPatch[k]) smear.prepare(k % cols * TILE, k / cols * TILE, ks)
         val a = (opacity * 255).roundToInt()
@@ -350,7 +349,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
                     }
                     else -> v.dabs(it, x0, y0, onPatch)
                 }
-            }.also { heal?.into(it, x0, y0, a, v.raw) }
+            }.also { heal?.into(it, x0, y0, a) }
         }
         val m = if (toMask.none { it }) mask else mask.edited(maskId, w, h, toMask) { wk, old, x0, y0 ->
             if (paints) cutOut else tileDrawn(old, ::blankMaskTile, x0, y0, w, h) { worker(wk).dabs(it, x0, y0, onMask) }

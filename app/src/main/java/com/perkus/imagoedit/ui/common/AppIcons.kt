@@ -120,7 +120,6 @@ object AppIcons {
     val SquareDashedMinus = svg("M5 3a2 2 0 0 0-2 2M19 3a2 2 0 0 1 2 2M21 19a2 2 0 0 1-2 2M5 21a2 2 0 0 1-2-2M9 3h1M9 21h1M14 3h1M14 21h1M3 9v1M21 9v1M3 14v1M21 14v1M8 12h8", strokeWidth = 2f)
     val CornerRadius = svg("M4 20V12a8 8 0 0 1 8-8h8", strokeWidth = 2f)
     val Slider = svg("M14 17H5M19 7h-9M14 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0", strokeWidth = 2f)
-    val Circle = svg("M12 1A11 11 0 1 0 12 23A11 11 0 1 0 12 1", strokeWidth = 2f)
     val Pointer = svg("M22 14a8 8 0 0 1-8 8M18 11v-1a2 2 0 0 0-2-2a2 2 0 0 0-2 2M14 10V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v1M10 9.5V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v10M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15", strokeWidth = 2f)
     val HealingBrush = svg("M14.5 6.5l3.9-3.9a1 1 0 0 1 3 3L17.5 9.5 M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z M10.5 3.5l10 10a4.95 4.95 0 0 1-7 7l-10-10a4.95 4.95 0 0 1 7-7z M6 13.5l7-7M10.5 18l7-7 M10.5 12h.01M13.5 12h.01M12 10.5h.01M12 13.5h.01", strokeWidth = 2f)
     val Locate = svg("M2 12h3M19 12h3M12 2v3M12 19v3M12 5a7 7 0 0 1 0 14a7 7 0 0 1 0 -14", strokeWidth = 2f)

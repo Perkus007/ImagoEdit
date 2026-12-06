@@ -92,7 +92,6 @@ import com.perkus.imagoedit.data.MaskPaints
 import com.perkus.imagoedit.data.Recolor
 import com.perkus.imagoedit.data.PERCENT
 import com.perkus.imagoedit.data.Relight
-import com.perkus.imagoedit.data.SIGNED
 import com.perkus.imagoedit.data.SAMPLES
 import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
@@ -437,7 +436,7 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
     private val cell = RectF()
 
     /** In its layer's offscreen, as the bake: the selected part replaced by it corrected — the computed preview's px or the layer's. Draw phase */
-    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
+    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
         val g = computed.coarse
         val fn = computed.fine
         if (g != null) aim(c, level, g, fn)
@@ -591,7 +590,7 @@ private fun ShadePanel(v: MutableList<Int>, color: ColorOptions, picture: Pipett
 
 @Composable
 private fun RowScope.CorrectionSlider(k: Correction, v: MutableList<Int>, i: Int) =
-    AlignedSlider(k.sliders[i], k.sliders, v[i], k.range, resettable = k.range == SIGNED) { v[i] = it }
+    AlignedSlider(k.sliders[i], k.sliders, v[i], k.range, resettable = k.range.first < 0) { v[i] = it }
 
 /** A row of a two-page panel: the next page comes from below, the previous from above */
 @Composable

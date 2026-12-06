@@ -440,7 +440,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
         blurred?.let { draw(it) }
     }
 
-    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
+    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
         if (!casts) return drawBlur(c, filter, level)
         val g = shown ?: return
         val t = color() to gain()

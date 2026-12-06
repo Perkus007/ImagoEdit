@@ -8,8 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define KEEP_ONE (1 << 15)
-
 /* Coverage a (0..255) under b: SRC_OVER */
 static inline int over(int a, int b) { return a + b - (a * b + 127) / 255; }
 
@@ -106,30 +104,29 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visits(JNIEnv* env
     FREE(xy, p, JNI_ABORT);
 }
 
-/* Smear.dab's px loop: profile — n² weights (256 = 1), acc — the carried color ×256 (RGBA), fp — the block under the brush, takes the smudge;
-q — the kept part of KEEP_ONE; first — only takes the color up */
-JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_smear(JNIEnv* env, jobject thiz, jintArray profile, jintArray acc, jbyteArray fp, jint q, jboolean first) {
-    int n = (*env)->GetArrayLength(env, profile);
+JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_smear(JNIEnv* env, jobject thiz, jintArray profile, jbyteArray source, jbyteArray fp, jint n, jint fx, jint fy) {
     jint* m = HOLD(profile);
-    jint* a = m ? HOLD(acc) : NULL;
-    uint8_t* f = a ? HOLD(fp) : NULL;
+    uint8_t* src = m ? HOLD(source) : NULL;
+    uint8_t* f = src ? HOLD(fp) : NULL;
     if (f) {
-        for (int k = 0; k < n; k++) {
-            int w = m[k];
-            if (!w) continue;
-            jint* ak = a + 4 * k;
-            uint8_t* fk = f + 4 * k;
-            for (int ch = 0; ch < 4; ch++) {
-                int v = fk[ch];
-                if (first) { ak[ch] = v << 8; continue; }
-                int t = (q * ak[ch] + (KEEP_ONE - q) * (v << 8) + KEEP_ONE / 2) >> 15;
-                ak[ch] = t;
-                fk[ch] = (uint8_t) (v + (((t - (v << 8)) * w + (1 << 15)) >> 16));
+        int stride = 4 * (n + 1);
+        int tl = (256 - fx) * (256 - fy), tr = fx * (256 - fy);
+        int bl = (256 - fx) * fy, br = fx * fy;
+        for (int y = 0; y < n; y++) {
+            const uint8_t* s = src + y * stride;
+            for (int x = 0; x < n; x++, s += 4) {
+                int k = y * n + x, w = m[k];
+                if (!w) continue;
+                uint8_t* dst = f + 4 * k;
+                for (int c = 0; c < 4; c++) {
+                    int v = (tl * s[c] + tr * s[4 + c] + bl * s[stride + c] + br * s[stride + 4 + c] + 32768) >> 16;
+                    dst[c] = (uint8_t) (((256 - w) * dst[c] + w * v + 128) >> 8);
+                }
             }
         }
     }
     FREE(fp, f, 0);
-    FREE(acc, a, 0);
+    FREE(source, src, JNI_ABORT);
     FREE(profile, m, JNI_ABORT);
 }
 

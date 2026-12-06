@@ -30,18 +30,20 @@ private val previewPaint = android.graphics.Paint().apply { isAntiAlias = false 
 
 /** name is part of the prefs key */
 enum class BrushParam(val label: Int, val range: IntRange, val suffix: String, val default: Int) {
-    Size(R.string.brush_size, 1..100, "", 20),
+    Size(R.string.brush_size, 1..100, "", 70),
     Hardness(R.string.brush_hardness, 0..100, "%", 100),
     Paint(R.string.brush_paint, 0..100, "%", 100),
     Opacity(R.string.opacity, 0..100, "%", 100),
-    Intensity(R.string.intensity, 0..100, "%", 50)
+    Bias(R.string.bias, 0..100, "%", 50),
+    Blur(R.string.tool_blur, 0..100, "%", 50)
 }
 
 /** [params] — the tool's: only they get rows; the rest stay at their defaults. [edges] — «С учётом краёв» (BrushTool), off where its panel has no EdgesCell;
 [edgeFull] ≤ [edgeWall] — its channel differences: px fully like the sample up to the first, not at all past the second; [hardEdge] — no Limit, the edge is
 a step past Tolerance */
 @Stable
-class BrushOptions(settings: AppSettings, key: String, val params: List<BrushParam>, val hardEdge: Boolean = false) {
+class BrushOptions(settings: AppSettings, key: String, val params: List<BrushParam> = listOf(BrushParam.Size, BrushParam.Hardness, BrushParam.Paint, BrushParam.Opacity),
+    val hardEdge: Boolean = false) {
     private val values = BrushParam.entries.map { IntOption(settings, "$key.${it.name}", if (it in params) it.range else it.default..it.default, it.default) }
     val edges = BoolOption(settings, "$key.edges", false)
     val edgeFull = IntOption(settings, "$key.edgeFull", 0..EDGE_WALL_MAX, 48)

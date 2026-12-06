@@ -15,7 +15,6 @@
     <string name="new_project">新規プロジェクト</string>
     <string name="width">幅</string>
     <string name="height">高さ</string>
-    <string name="canvas_max">最大 %1$d MP。</string>
     <string name="canvas_limit">%1$d MP を超える画像は、すべての端末で扱えるとは限りません。\n扱えない端末では、アプリが終了することがあります。\n自動保存は有効です。\n再起動後にプロジェクトを復元できます。</string>
     <string name="bad_size">画像の解像度は %1$d×%2$d px です。各辺 %3$d〜%4$d px の画像に対応しています。</string>
     <string name="too_large_title">画像が大きすぎます</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">エッジ検出</string>
     <string name="edge_limit">上限</string>
     <string name="style_healing">修復ブラシ</string>
-    <string name="style_area">範囲</string>
-    <string name="style_finger">指先</string>
     <string name="intensity">強さ</string>
     <string name="color_hue">色相</string>
     <string name="color_saturation">彩度</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">PSDをインポート</string>
     <string name="psd_import_error">プロジェクトにサポートされていない解像度（%1$d×%2$d px、%3$.1f MP）のレイヤーが含まれています。インポートできません。</string>
     <string name="grain">粒子</string>
+    <string name="bias">オフセット</string>
 </resources>

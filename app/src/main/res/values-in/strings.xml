@@ -15,7 +15,6 @@
     <string name="new_project">Proyek baru</string>
     <string name="width">Lebar</string>
     <string name="height">Tinggi</string>
-    <string name="canvas_max">Hingga %1$d MP.</string>
     <string name="canvas_limit">Tidak semua perangkat sanggup menangani lebih dari %1$d MP:\njika perangkat Anda tidak sanggup, aplikasi bisa tertutup.\nSimpan otomatis aktif:\nsetelah dimulai ulang, proyek dapat dipulihkan.</string>
     <string name="bad_size">Resolusi gambar %1$d×%2$d px. Yang diizinkan: %3$d hingga %4$d px per sisi.</string>
     <string name="too_large_title">Gambar terlalu besar</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Deteksi\ntepi</string>
     <string name="edge_limit">Batas</string>
     <string name="style_healing">Kuas pemulih</string>
-    <string name="style_area">Area</string>
-    <string name="style_finger">Jari</string>
     <string name="intensity">Intensitas</string>
     <string name="color_hue">Rona</string>
     <string name="color_saturation">Saturasi</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">Impor PSD</string>
     <string name="psd_import_error">Proyek berisi lapisan dengan resolusi %1$d×%2$d px (%3$.1f MP) yang tidak didukung. Impor tidak dapat dilakukan.</string>
     <string name="grain">Butiran</string>
+    <string name="bias">Pergeseran</string>
 </resources>

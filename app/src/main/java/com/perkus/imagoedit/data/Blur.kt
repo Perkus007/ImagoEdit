@@ -20,7 +20,6 @@ const val SMEAR_MAX = 128f // радиус «Пальца» при запека�
 const val SMEAR_STEP = 2f // шаг дабов «Пальца», px его растра: крупнее — видны круги
 private const val STEP_SLACK = 0.99f // доля SMEAR_STEP, ближе которой даб пропускается: даб ровно через шаг не теряется на округлении float
 private const val BOXES = 3
-private const val KEEP_ONE = 1 shl 15
 private const val CHANGED = 16 // изменение пикселя (из 255), с которого уменьшенная копия «Пальца» ложится целиком
 
 /** Three boxes of radius r have variance r(r+1). Widen one at a time, interpolating in σ between adjacent kernels. */
@@ -145,11 +144,14 @@ class Blurred(private val w: Int, private val h: Int, private val sigma: Float, 
     }
 }
 
-/** Finger style smudge over a [w]×[h] raster in TILE tiles of premultiplied RGBA, made on first touch by [render]. Each dab keeps [keep] of the carried color:
-the px under the brush move by 2r·keep/(1 − keep) whatever the step. Dabs closer than SMEAR_STEP are skipped. [origins] — needed for into with k < 1.
+/** Finger samples the layer as it was before the stroke, with Gaussian [sigma] in raster px. The sample point trails the brush by up to [pull] diameters.
 After the dabs [render] may run on another thread (prepare): it must have its own canvas */
-class Smear(w: Int, h: Int, r: Float, val hardness: Float, val keep: Float, like: Bitmap?, origins: Boolean = false, render: (Bitmap, Int, Int) -> Unit) {
-    private val px = Rendered(w, h, like, origins, render)
+class Smear(w: Int, h: Int, r: Float, hardness: Float, val pull: Float, sigma: Float, like: Bitmap?, reduced: Boolean, render: (Bitmap, Int, Int) -> Unit) {
+    private val blur = if (sigma > 0f) Blurred(w, h, sigma, BLUR_EXACT) else null
+    private val px = Rendered(w, h, like, true) { out, x, y ->
+        if (blur == null) render(out, x, y) else blur.into(out, x, y, render)
+    }
+    private val original = if (reduced && blur != null) Rendered(w, h, like, false, render) else px
     val dirty get() = px.dirty
     private val ri = ceil(r).toInt()
     private val n = 2 * ri + 1
@@ -157,23 +159,39 @@ class Smear(w: Int, h: Int, r: Float, val hardness: Float, val keep: Float, like
         val d = hypot((it % n - ri).toFloat(), (it / n - ri).toFloat()) / r
         if (d >= 1f) 0 else if (d <= hardness) 256 else ((1 - d) / (1 - hardness) * 256).roundToInt()
     }
-    private val acc = IntArray(4 * n * n) // carried color, channel × 256
+    private val sample = ByteArray(4 * (n + 1) * (n + 1))
     private val fp = ByteArray(4 * n * n)
     private val raw = ByteArray(4 * TILE * TILE)
-    private val q = (keep * KEEP_ONE).roundToInt()
-    private var first = true
-    private var lastX = 0f
+    private val previewOriginal by lazy(LazyThreadSafetyMode.NONE) { ByteArray(raw.size) }
+    private val previewAlpha by lazy(LazyThreadSafetyMode.NONE) { ByteArray(TILE * TILE) }
+    private val reach = 2 * r * pull
+    private var lagX = 0f
+    private var lagY = 0f
+    private var lastX = Float.NaN
     private var lastY = 0f
 
     fun dab(x: Float, y: Float) {
-        if (!first && hypot(x - lastX, y - lastY) < SMEAR_STEP * STEP_SLACK) return
+        if (lastX.isNaN()) {
+            lastX = x
+            lastY = y
+            return
+        }
+        val dx = x - lastX
+        val dy = y - lastY
+        val step = hypot(dx, dy)
+        if (step < SMEAR_STEP * STEP_SLACK) return
+        val keep = reach / (reach + step)
+        lagX = (lagX + dx) * keep
+        lagY = (lagY + dy) * keep
         lastX = x
         lastY = y
         val ox = floor(x).toInt() - ri
         val oy = floor(y).toInt() - ri
+        val sx = floor(-lagX).toInt()
+        val sy = floor(-lagY).toInt()
+        px.copy(ox + sx, oy + sy, n + 1, n + 1, sample, false, drawn = true)
         px.copy(ox, oy, n, n, fp, false)
-        Kernels.smear(profile, acc, fp, q, first)
-        first = false
+        Kernels.smear(profile, sample, fp, n, ((-lagX - sx) * 256).roundToInt(), ((-lagY - sy) * 256).roundToInt())
         px.copy(ox, oy, n, n, fp, true)
     }
 
@@ -190,10 +208,9 @@ class Smear(w: Int, h: Int, r: Float, val hardness: Float, val keep: Float, like
         val o = stretched(out, x0, y0, k, true)
         out.copyPixelsToBuffer(ByteBuffer.wrap(buf))
         for (p in 0 until 4 * TILE * TILE step 4) {
-            var d = 0
-            for (i in p until p + 4) d = maxOf(d, abs((s[i].toInt() and 0xFF) - (o[i].toInt() and 0xFF)))
+            val d = change(s, o, p)
             if (d == 0) continue
-            val t = minOf(d, CHANGED) / CHANGED.toFloat()
+            val t = d / CHANGED.toFloat()
             for (i in p until p + 4) {
                 val v = buf[i].toInt() and 0xFF
                 buf[i] = (v + ((s[i].toInt() and 0xFF) - v) * t).roundToInt().toByte()
@@ -202,8 +219,33 @@ class Smear(w: Int, h: Int, r: Float, val hardness: Float, val keep: Float, like
         out.copyPixelsFromBuffer(ByteBuffer.wrap(buf))
     }
 
+    fun previewInto(out: Bitmap, x0: Int, y0: Int, coverage: Bitmap, mixed: Bitmap) {
+        into(out, x0, y0)
+        val before = previewOriginal
+        original.copy(x0, y0, TILE, TILE, before, false, drawn = true)
+        val alpha = previewAlpha
+        val buffer = ByteBuffer.wrap(alpha)
+        coverage.copyPixelsToBuffer(buffer)
+        for (i in alpha.indices) {
+            val a = alpha[i].toInt() and 0xFF
+            if (a != 0) alpha[i] = ((a * change(raw, before, 4 * i) + CHANGED / 2) / CHANGED).toByte()
+        }
+        buffer.position(0)
+        mixed.copyPixelsFromBuffer(buffer)
+    }
+
+    private fun change(result: ByteArray, original: ByteArray, p: Int): Int {
+        var d = 0
+        for (i in p until p + 4) d = maxOf(d, abs((result[i].toInt() and 0xFF) - (original[i].toInt() and 0xFF)))
+        return minOf(d, CHANGED)
+    }
+
     /** Makes every tile [into] reads for tile ([x0], [y0]) */
-    fun prepare(x0: Int, y0: Int, k: Float = 1f) = px.make(block(x0, y0, k))
+    fun prepare(x0: Int, y0: Int, k: Float = 1f) {
+        val bounds = block(x0, y0, k)
+        px.make(bounds)
+        if (original !== px) original.make(bounds)
+    }
 
     /** Raster px [into] reads for tile ([x0], [y0]); k < 1 — one px of margin: no seams between stretched tiles */
     private fun block(x0: Int, y0: Int, k: Float) = if (k == 1f) Rect(x0, y0, x0 + TILE, y0 + TILE)
@@ -213,7 +255,8 @@ class Smear(w: Int, h: Int, r: Float, val hardness: Float, val keep: Float, like
     private fun stretched(kind: Bitmap, x0: Int, y0: Int, k: Float, drawn: Boolean): ByteArray {
         val b = block(x0, y0, k)
         val buf = ByteArray(4 * b.width() * b.height())
-        px.copy(b.left, b.top, b.width(), b.height(), buf, false, drawn)
+        val raster = if (drawn) original else px
+        raster.copy(b.left, b.top, b.width(), b.height(), buf, false, drawn)
         val small = kind.blankLike(b.width(), b.height()).apply { copyPixelsFromBuffer(ByteBuffer.wrap(buf)) }
         val big = kind.blankLike(TILE, TILE)
         Canvas(big).drawBitmap(small, null, RectF(b.left / k - x0, b.top / k - y0, b.right / k - x0, b.bottom / k - y0), Paint(Paint.FILTER_BITMAP_FLAG))
@@ -221,7 +264,10 @@ class Smear(w: Int, h: Int, r: Float, val hardness: Float, val keep: Float, like
         return ByteArray(4 * TILE * TILE).also { big.copyPixelsToBuffer(ByteBuffer.wrap(it)); big.recycle() }
     }
 
-    fun recycle() = px.recycle()
+    fun recycle() {
+        if (original !== px) original.recycle()
+        px.recycle()
+    }
 }
 
 /** A live Finger smudge at the bake's raster, made over the layer's [mask] and [patch]: the bake takes it as is while the layer is still so */

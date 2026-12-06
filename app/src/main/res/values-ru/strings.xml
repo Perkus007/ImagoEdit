@@ -15,7 +15,6 @@
     <string name="new_project">Новый проект</string>
     <string name="width">Ширина</string>
     <string name="height">Высота</string>
-    <string name="canvas_max">Не больше %1$d Мп.</string>
     <string name="canvas_limit">Больше %1$d Мп поддерживают не все устройства:\nесли ваше не справится, приложение может закрыться.\nРаботает автосохранение:\nпосле перезапуска проект можно будет восстановить.</string>
     <string name="bad_size">Разрешение изображения %1$d×%2$d px. Допустимо от %3$d до %4$d px по каждой стороне.</string>
     <string name="too_large_title">Слишком большое изображение</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">С учётом\nкраёв</string>
     <string name="edge_limit">Предел</string>
     <string name="style_healing">Восстанавливающая кисть</string>
-    <string name="style_area">Область</string>
-    <string name="style_finger">Палец</string>
     <string name="intensity">Интенсивность</string>
     <string name="color_hue">Тон цвета</string>
     <string name="color_saturation">Насыщенность</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">Импорт PSD</string>
     <string name="psd_import_error">В проекте используются слои с неподдерживаемым разрешением %1$d×%2$d px (%3$.1f Мп). Импорт невозможен.</string>
     <string name="grain">Зернистость</string>
+    <string name="bias">Смещение</string>
 </resources>

@@ -108,11 +108,11 @@ enum class Tool(val icon: ImageVector, val title: Int) {
 @Stable
 class ToolOptions(settings: AppSettings) {
     val selection = SelectionOptions(settings)
-    val drawing = BrushOptions(settings, "drawing.brush", BrushParam.entries - BrushParam.Intensity)
+    val drawing = BrushOptions(settings, "drawing.brush")
     val color = ColorOptions(settings, "color")
     val stamp = StampOptions(settings)
-    val eraser = BrushOptions(settings, "eraser.brush", BrushParam.entries - BrushParam.Intensity)
-    val blur = BlurOptions(settings)
+    val eraser = BrushOptions(settings, "eraser.brush")
+    val blur = BrushOptions(settings, "blur.finger", listOf(BrushParam.Size, BrushParam.Hardness, BrushParam.Bias, BrushParam.Blur))
     val text = TextOptions(settings)
     val transform = TransformOptions(settings)
     val fill = FillOptions(settings)
@@ -178,7 +178,7 @@ fun ToolsPanel(tool: EnumOption<Tool>, options: ToolOptions, picture: PipetteSou
                     BrushBtn(options.eraser, popup, onPopup)
                     EdgesCell(options.eraser, popup, onPopup)
                 }
-                Tool.Blur -> BlurPanel(options.blur, popup, onPopup)
+                Tool.Blur -> BrushBtn(options.blur, popup, onPopup)
             }
         }
         // More below: drawn while the panel scrolls down, read in the draw phase

@@ -117,7 +117,7 @@ enum class Correction(override val title: Int, override val image: Int, val slid
     Saturation(R.string.color_saturation, R.drawable.correction_saturation, tone = { (v), _ -> listOf(matrix { setSaturation(1 + v) }) }),
     BrightnessContrast(R.string.correction_brightness_contrast, R.drawable.correction_brightness_contrast, listOf(R.string.color_brightness, R.string.correction_contrast),
         tone = { (b, c), _ -> listOf(listOf(scaled(1 + b, 0f).apply { postConcat(contrast(c)) })) }),
-    Sharpness(R.string.correction_sharpness, R.drawable.correction_sharpness, range = PERCENT),
+    Sharpness(R.string.correction_sharpness, R.drawable.correction_sharpness, range = -50..MAX_PCT),
     Grain(R.string.grain, R.drawable.correction_grain, range = PERCENT),
     Temperature(R.string.correction_temperature, R.drawable.correction_temperature, tone = { (v), _ -> listOf(matrix { setScale(1 + TEMP * v, 1f, 1 - TEMP * v, 1f) }) }),
     ShadowsHighlights(R.string.correction_shadows_highlights, R.drawable.correction_shadows_highlights,
@@ -132,12 +132,14 @@ data class DetailFilter(val sharpness: Int, val grain: Int) : Filter {
     val on: FilterOn = { _, _, _ -> this }
 
     override fun into(out: Bitmap, x0: Int, y0: Int, render: (Bitmap, Int, Int) -> Unit) {
-        if (sharpness > 0) {
+        if (sharpness != 0) {
             val m = SHARPEN_REACH
             val src = out.blankLike(out.width + 2 * m, out.height + 2 * m)
             try {
                 render(src, x0 - m, y0 - m)
-                Kernels.sharpen(src, out, m, SHARPEN_SIGMA, SHARPEN_GAIN * (sharpness / MAX_PCT.toFloat()))
+                val fraction = sharpness / MAX_PCT.toFloat()
+                val amount = if (sharpness > 0) SHARPEN_GAIN * fraction else fraction
+                Kernels.sharpen(src, out, m, SHARPEN_SIGMA, amount)
             } finally { src.recycle() }
         } else render(out, x0, y0)
         if (grain > 0) Kernels.grain(out, x0, y0, grain)

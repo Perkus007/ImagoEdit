@@ -15,7 +15,6 @@
     <string name="new_project">Nowy projekt</string>
     <string name="width">Szerokość</string>
     <string name="height">Wysokość</string>
-    <string name="canvas_max">Do %1$d Mpx.</string>
     <string name="canvas_limit">Nie każde urządzenie obsłuży więcej niż %1$d Mpx:\njeśli twoje sobie nie poradzi, aplikacja może się zamknąć.\nAutozapis jest włączony:\npo ponownym uruchomieniu projekt można przywrócić.</string>
     <string name="bad_size">Rozdzielczość obrazu wynosi %1$d×%2$d px. Dozwolone: od %3$d do %4$d px na każdy bok.</string>
     <string name="too_large_title">Obraz jest za duży</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Wykrywanie\nkrawędzi</string>
     <string name="edge_limit">Limit</string>
     <string name="style_healing">Pędzel korygujący</string>
-    <string name="style_area">Obszar</string>
-    <string name="style_finger">Palec</string>
     <string name="intensity">Intensywność</string>
     <string name="color_hue">Barwa</string>
     <string name="color_saturation">Nasycenie</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">Importuj PSD</string>
     <string name="psd_import_error">Projekt zawiera warstwy o nieobsługiwanej rozdzielczości %1$d×%2$d px (%3$.1f MP). Import nie jest możliwy.</string>
     <string name="grain">Ziarno</string>
+    <string name="bias">Przesunięcie</string>
 </resources>

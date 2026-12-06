@@ -15,7 +15,6 @@
     <string name="new_project">नया प्रोजेक्ट</string>
     <string name="width">चौड़ाई</string>
     <string name="height">ऊँचाई</string>
-    <string name="canvas_max">अधिकतम %1$d MP।</string>
     <string name="canvas_limit">हर डिवाइस %1$d MP से ज़्यादा नहीं संभाल पाता:\nअगर आपका डिवाइस नहीं संभाल पाता, तो ऐप बंद हो सकता है।\nऑटो-सेव चालू है:\nरीस्टार्ट के बाद प्रोजेक्ट वापस लाया जा सकता है।</string>
     <string name="bad_size">इमेज का रिज़ॉल्यूशन %1$d×%2$d px है। हर साइड %3$d से %4$d px के बीच होनी चाहिए।</string>
     <string name="too_large_title">इमेज बहुत बड़ी है</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">किनारा\nपहचान</string>
     <string name="edge_limit">सीमा</string>
     <string name="style_healing">हीलिंग ब्रश</string>
-    <string name="style_area">क्षेत्र</string>
-    <string name="style_finger">उंगली</string>
     <string name="intensity">तीव्रता</string>
     <string name="color_hue">रंगत</string>
     <string name="color_saturation">संतृप्ति</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">PSD इंपोर्ट करें</string>
     <string name="psd_import_error">प्रोजेक्ट में %1$d×%2$d px (%3$.1f MP) के असमर्थित रिज़ॉल्यूशन वाली लेयर हैं। इंपोर्ट करना संभव नहीं है।</string>
     <string name="grain">ग्रेन</string>
+    <string name="bias">विस्थापन</string>
 </resources>

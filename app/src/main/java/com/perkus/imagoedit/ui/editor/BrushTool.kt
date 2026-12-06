@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import androidx.compose.runtime.Stable
@@ -42,7 +43,10 @@ import com.perkus.imagoedit.data.Smeared
 import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.TILE
 import com.perkus.imagoedit.data.Tiles
+import com.perkus.imagoedit.data.blankLike
+import com.perkus.imagoedit.data.blankMaskTile
 import com.perkus.imagoedit.data.canvasToFile
+import com.perkus.imagoedit.data.clampPad
 import com.perkus.imagoedit.data.drawMasked
 import com.perkus.imagoedit.data.drawTiles
 import com.perkus.imagoedit.data.fileH
@@ -50,10 +54,13 @@ import com.perkus.imagoedit.data.fileToCanvas
 import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.keepPaint
+import com.perkus.imagoedit.data.levelFor
 import com.perkus.imagoedit.data.patchTile
 import com.perkus.imagoedit.data.renderer
 import com.perkus.imagoedit.data.saveClipLayer
 import com.perkus.imagoedit.data.tilePaint
+import com.perkus.imagoedit.data.tilesAlong
+import com.perkus.imagoedit.data.toFile
 import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -66,10 +73,8 @@ private const val MAX_PIECES = 32
 private val RING_W = 1.dp
 private val MARK_ARM = 8.dp
 private val MARK_W = 2.dp
-private const val MAX_BLUR = 20f // σ «Области» при Интенсивности 100%, dp; по квадрату
-private const val LIVE_SIGMA = 2f // наименьший σ уменьшенной копии живой «Области», px
-private const val LIVE_GRID = 4f // px экрана на px этой копии: крупнее после растяжения видна гранями — σ копии растёт до BLUR_EXACT
-private const val SMEAR_PUSH = 1f // сдвиг пикселей «Пальцем» при Интенсивности 100%, диаметров; по квадрату
+private const val MAX_BLUR = 20f // максимальная σ размытия, dp; по квадрату
+private const val SMEAR_PUSH = 1f // сдвиг пикселей при «Смещении» 100%, диаметров; по квадрату
 
 // DIFFERENCE: visible on any color
 private val ringPaint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = false; color = Color.WHITE; blendMode = BlendMode.DIFFERENCE }
@@ -87,17 +92,42 @@ fun DrawScope.drawCross(x: Float, y: Float) {
     drawContext.canvas.nativeCanvas.drawPath(ringPath, ringPaint)
 }
 
-/** Blur stroke's live result on its Live's tile grid ([cols] wide, [n] tiles) of the layer [render] draws: Area — [area] (σ [sigma] file px), Finger — [smear];
-[smeared] — it for the bake, if at the bake's raster */
-private class LiveBlur(val sigma: Float, val area: Blurred?, val smear: Smear?, val render: (Bitmap, Int, Int) -> Unit, private val like: Bitmap?, private val cols: Int, n: Int,
-    val smeared: Smeared?) {
-    val px = arrayOfNulls<Bitmap>(n)
+/** Blur preview on [Live]'s [w]×[h] raster, σ [sigma] file px. [smeared] can be reused by the bake. */
+private class LiveBlur(val sigma: Float, private val gaussian: Blurred?, val smear: Smear?, private val render: (Bitmap, Int, Int) -> Unit,
+    private val like: Bitmap?, private val w: Int, private val h: Int,
+    val smeared: Smeared?, reducedSmear: Boolean) {
+    private val cols = tilesAlong(w, 0)
+    val px = arrayOfNulls<Bitmap>(cols * tilesAlong(h, 0))
+    val mixedCoverage = if (reducedSmear) arrayOfNulls<Bitmap>(px.size) else null
+    private val coverageDirty = if (reducedSmear) BooleanArray(px.size) else null
+    private val padding by lazy(LazyThreadSafetyMode.NONE) { ByteArray(4 * TILE * TILE) }
 
-    fun tile(k: Int) = px[k] ?: patchTile(like).also { px[k] = it }
+    private fun tile(k: Int) = px[k] ?: patchTile(like).also { px[k] = it }
 
-    fun upload() {
+    fun covered(k: Int) {
+        coverageDirty?.set(k, true)
+        if (gaussian == null || px[k] != null) return
+        val x = k % cols * TILE
+        val y = k / cols * TILE
+        val out = tile(k)
+        gaussian.into(out, x, y, render)
+        if (x + TILE > w || y + TILE > h) out.clampPad(minOf(TILE, w - x), minOf(TILE, h - y), padding)
+    }
+
+    fun upload(tiles: Array<Bitmap?>) {
         val s = smear ?: return
-        for (k in px.indices) if (s.dirty[k]) s.into(tile(k), k % cols * TILE, k / cols * TILE)
+        val masks = mixedCoverage
+        for (k in px.indices) {
+            val coverage = tiles[k] ?: continue
+            if (!s.dirty[k] && px[k] != null && coverageDirty?.get(k) != true) continue
+            val x = k % cols * TILE
+            val y = k / cols * TILE
+            if (masks != null) {
+                val mixed = masks[k] ?: blankMaskTile().apply { setHasMipMap(true) }.also { masks[k] = it }
+                s.previewInto(tile(k), x, y, coverage, mixed)
+            } else s.into(tile(k), x, y)
+            coverageDirty?.set(k, false)
+        }
     }
 
     fun recycle() { smear?.recycle() }
@@ -110,11 +140,33 @@ private class Visited {
     val out = ByteArray(TILE * TILE)
 }
 
+private class PreviewTile(val bitmap: Bitmap) {
+    var dirty = true
+}
+
+private class ColorPreview(val layer: Layer, val source: Bitmap, val level: Int, val filter: Boolean, val canvasW: Int, val canvasH: Int) {
+    private val unit = 1 shl minOf(level, MAX_PREVIEW_LEVEL)
+    private val rasterW = minOf(source.width, (layer.fileW / unit).coerceAtLeast(1))
+    private val rasterH = minOf(source.height, (layer.fileH / unit).coerceAtLeast(1))
+    val px = layer.fileW.toFloat() / rasterW
+    val py = layer.fileH.toFloat() / rasterH
+    val raster = layer.toFile(Rect(0, 0, canvasW, canvasH)).let { inFile ->
+        Rect(
+            floor(minOf(0f, inFile.left) / px).toInt(),
+            floor(minOf(0f, inFile.top) / py).toInt(),
+            rasterW + ceil(maxOf(0f, inFile.right - layer.fileW) / px).toInt(),
+            rasterH + ceil(maxOf(0f, inFile.bottom - layer.fileH) / py).toInt()
+        )
+    }
+    val tiles = HashMap<Pair<Int, Int>, PreviewTile>()
+    val canvas = Canvas()
+}
+
 /** A stroke's live ALPHA_8 coverage in layer [on]'s file px (as aimed), [k] tile px per file px, tile 0 at tile px ([ox], [oy]): the grid covers the canvas, past the layer too;
 [color] null — erases, unless [clone] or [blur]; [clip], [feather] — the selection, file px; [toFile] — canvas px → file px; [select] — the Selection brush's.
 [edges] — cuts the dabs by layer [from]'s px: [on]'s, the Selection brush's — the active one's. Edge-aware or not solid Dab's [tiles] come from their [visits] */
 private class Live(val on: Layer, val from: Long, val color: Int?, val clone: Clone?, val k: Float, val ox: Int, val oy: Int, val cols: Int, val rows: Int, val opacity: Float,
-    val clip: Path?, val feather: Feather?, val toFile: Matrix, val select: Region.Op?, val blur: LiveBlur?, val edges: Edges?) {
+    val clip: Path?, val feather: Feather?, val toFile: Matrix, val select: Region.Op?, val blur: LiveBlur?, val edges: Edges?, val damage: RectF?) {
     val tiles = arrayOfNulls<Bitmap>(cols * rows)
     val visits = arrayOfNulls<Visited>(cols * rows)
     private val stale = BooleanArray(cols * rows) // visits not in their tiles yet: put once a frame, not a dab
@@ -122,16 +174,33 @@ private class Live(val on: Layer, val from: Long, val color: Int?, val clone: Cl
 
     fun visited(k: Int) { stale[k] = true }
 
-    /** [tiles] get their [visits]. Draw phase */
+    /** Flush coverage and preview together, including the last dabs before handing the stroke to the bake. */
     fun upload() {
         for (k in stale.indices) if (stale[k]) {
             stale[k] = false
             tiles[k]?.copyPixelsFromBuffer(ByteBuffer.wrap(visits[k]!!.out))
         }
+        blur?.upload(tiles)
     }
 
     /** Grid tiles [t] onto [c], file px */
     fun draw(c: Canvas, t: Array<Bitmap?>, paint: Paint, r: RectF, blank: Paint? = null) = c.drawTiles(t, cols, 1f / k, paint, r, blank, ox / k, oy / k)
+
+    fun onto(l: Layer) = if (on.file == l.file) null else on.fileToCanvas().apply { postConcat(l.canvasToFile()) }
+
+    fun reaches(area: RectF, l: Layer, local: RectF): Boolean {
+        local.set(area)
+        onto(l)?.let { to -> Matrix().apply { to.invert(this) }.mapRect(local) }
+        val halo = 1f / k
+        local.inset(-halo, -halo)
+        if (!local.intersect(bounds)) return false
+        val x0 = floor((local.left * k - ox) / TILE).toInt().coerceAtLeast(0)
+        val x1 = floor((local.right * k - ox) / TILE).toInt().coerceAtMost(cols - 1)
+        val y0 = floor((local.top * k - oy) / TILE).toInt().coerceAtLeast(0)
+        val y1 = floor((local.bottom * k - oy) / TILE).toInt().coerceAtMost(rows - 1)
+        for (y in y0..y1) for (x in x0..x1) if (tiles[y * cols + x] != null) return true
+        return false
+    }
 }
 
 /** Drawing, Eraser, Stamp and Blur on the active layer ([aim]), and the Selection brush over the canvas; screen px. Dabs start past touch slop or on lift: a pinch leaves nothing.
@@ -217,6 +286,9 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
     private val addPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
     private val resultPaint = tilePaint()
     private val sourcePaints = MaskPaints()
+    private val previewPaints = MaskPaints()
+    private val replacePreview = tilePaint().apply { blendMode = BlendMode.SRC }
+    private var colorPreview: ColorPreview? = null
     private val invertPaint = tilePaint().apply { isFilterBitmap = false; color = Color.WHITE; blendMode = BlendMode.DIFFERENCE } // whole px, as the selection will be
     private val rect = RectF()
 
@@ -224,7 +296,7 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         Tool.Drawing -> o.drawing
         Tool.Stamp -> o.stamp.brush
         Tool.Selection -> o.selection.brush
-        Tool.Blur -> o.blur.brush
+        Tool.Blur -> o.blur
         Tool.Eraser -> o.eraser
     }
 
@@ -250,9 +322,11 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         val selects = tool == Tool.Selection
         if (l == null || !l.visible || tool != Tool.Drawing && !selects && !l.hasImage) return
         val b = brush
-        val finger = tool == Tool.Blur && o.blur.style.value == BlurStyle.Finger
-        val intensity = b[BrushParam.Intensity].value / 100f
-        if (tool == Tool.Blur && intensity == 0f) return
+        val blurs = tool == Tool.Blur
+        val bias = if (blurs) b[BrushParam.Bias].value / 100f else 0f
+        val blurAmount = if (blurs) b[BrushParam.Blur].value / 100f else 0f
+        if (blurs && bias == 0f && blurAmount == 0f) return
+        val pull = bias * bias * SMEAR_PUSH
         val back = Matrix().also { fileM.invert(it) }
         val clone = if (!stamp) null else {
             val d = shift ?: ((source ?: return) - at).let { Offset(it.x.roundToInt().toFloat(), it.y.roundToInt().toFloat()) }
@@ -269,48 +343,50 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         ringR = radius(density)
         r = toFile.mapRadius(ringR)
         // Smudge: dabs ≤ SMEAR_STEP apart in the bake's raster (the finest)
-        val spacing = maxOf(2 * SPACING, MIN_STEP / r).let { if (finger) minOf(it, SMEAR_STEP / minOf(r, SMEAR_MAX)) else it }
+        val spacing = maxOf(2 * SPACING, MIN_STEP / r).let { if (pull > 0f) minOf(it, SMEAR_STEP / minOf(r, SMEAR_MAX)) else it }
         step = spacing * r
         val hard = b[BrushParam.Hardness].value / 100f
         val flow = b[BrushParam.Paint].value / 100f
-        val edge = if (finger) 1f else hard // the smudge has the profile itself
-        if (dab.let { it == null || it.hardness != edge || it.flow != flow }) dab = Dab(edge, flow)
+        if (dab.let { it == null || it.hardness != hard || it.flow != flow }) dab = Dab(hard, flow)
         prevX = Float.NaN
         prevY = Float.NaN
         val aware = cut?.takeIf { b.edges.value && it.layer.hasImage }
-        // Edge-aware: at full size, as the bake makes them
-        val k = if (aware != null) 1f else minOf(1f, scale, if (finger) SMEAR_MAX / r else 1f)
+        val k = when {
+            aware != null -> 1f
+            pull > 0f -> minOf(1f, SMEAR_MAX / r)
+            blurs -> 1f / (1 shl levelFor(scale)) // same power-of-two reductions as Blurred
+            else -> minOf(1f, scale)
+        }
         // The canvas too, in file px: a stroke past the layer grows it (Stroke.room)
         val grid = RectF(0f, 0f, canvasW.toFloat(), canvasH.toFloat()).apply { back.mapRect(this); union(0f, 0f, l.fileW.toFloat(), l.fileH.toFloat()) }
         val ox = floor(grid.left * k).toInt()
         val oy = floor(grid.top * k).toInt()
         val lw = ceil(grid.right * k).toInt() - ox
         val lh = ceil(grid.bottom * k).toInt() - oy
-        val cols = (lw + TILE - 1) / TILE
-        val rows = (lh + TILE - 1) / TILE
+        val cols = tilesAlong(lw, 0)
+        val rows = tilesAlong(lh, 0)
         val lb = layerBmp
         val lm = layerMask
         val lp = layerPatch
-        val blur = if (tool != Tool.Blur) null else {
+        val blur = if (blurs) {
             // Its own canvas: the bake may go on with a handed smudge
             val render = l.renderer(lb, lm, lp, k, ox = ox, oy = oy)
-            // keep q moves px by 2r·q/(1 − q) = push diameters
-            val push = intensity * intensity * SMEAR_PUSH
-            val smear = if (finger) Smear(lw, lh, r * k, hard, push / (1 + push), lb, k < 1f, render) else null
-            val sigma = MAX_BLUR * intensity * intensity * density // screen px
-            val fileSigma = toFile.mapRadius(sigma)
-            // Copy px about LIVE_GRID screen px; a wide σ capped at BLUR_EXACT, as the bake's
-            val area = if (finger) null else Blurred(lw, lh, fileSigma * k, (sigma / LIVE_GRID).coerceIn(LIVE_SIGMA, BLUR_EXACT))
+            val fileSigma = toFile.mapRadius(MAX_BLUR * blurAmount * blurAmount * density)
+            val smear = if (pull > 0f) Smear(lw, lh, r * k, hard, pull, fileSigma * k, lb, k < 1f, render) else null
+            val gaussian = if (smear == null) Blurred(lw, lh, fileSigma * k, BLUR_EXACT) else null
             // At the bake's raster (Stroke.bake: ks, from file px 0) the bake takes the smudge as is
-            LiveBlur(fileSigma, area, smear, render, lb, cols, cols * rows, smear?.takeIf { k == minOf(1f, SMEAR_MAX / r) && ox == 0 && oy == 0 }?.let { Smeared(it, lm, lp) })
-        }
+            val smeared = smear?.takeIf { k == minOf(1f, SMEAR_MAX / r) && ox == 0 && oy == 0 }?.let { Smeared(it, lm, lp) }
+            LiveBlur(fileSigma, gaussian, smear, render, lb, lw, lh, smeared, reducedSmear = smear != null && k < 1f)
+        } else null
         // Over the px the bake reads: an Eraser's layer doesn't grow (Stroke.room), past it its edge px repeat. The Selection brush's: on the canvas
         val edges = aware?.let {
             val t = b.edgeTolerance
             if (tool == Tool.Eraser) Edges(0, 0, l.fileW, l.fileH, k, t, it.bmp, it.renderer(back, k)) else Edges(ox, oy, lw, lh, k, t, it.bmp, it.renderer(back, k, ox, oy))
         }
-        cur = Live(l, if (selects) cut?.layer?.id ?: 0 else l.id, if (tool == Tool.Drawing) o.color.value.toArgb() else null, clone, k, ox, oy, cols, rows, b[BrushParam.Opacity].value / 100f, clip,
-            sel?.feather, back, if (selects) o.selection.mode.value.op else null, blur, edges)
+        val opacity = b[BrushParam.Opacity].value / 100f
+        val damage = if (opacity > 0f && flow > 0f && lb?.colorSpace?.isSrgb == false) RectF() else null
+        cur = Live(l, if (selects) cut?.layer?.id ?: 0 else l.id, if (tool == Tool.Drawing) o.color.value.toArgb() else null, clone, k, ox, oy, cols, rows, opacity, clip,
+            sel?.feather, back, if (selects) o.selection.mode.value.op else null, blur, edges, damage)
         curArea = sel
         count = 0
         pt[0] = p.x
@@ -355,8 +431,9 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         val s = cur ?: return
         val d = dab ?: return
         val lb = s.blur
-        if (count == 0 && lb?.smear != null) return cancel()
+        if (count == 0 && lb?.smear != null && lb.sigma == 0f) return cancel()
         if (count == 0) put(startX, startY) else walk(lastX, lastY)
+        s.upload()
         cur = null
         ring = Offset.Unspecified
         if (s.clone != null) {
@@ -364,9 +441,8 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
             mark = touch + curShift
         }
         version++
-        val smear = lb?.smear
-        onStroke(Stroke(s.from, s.on.file, s.color, xy.copyOf(2 * count), r, smear?.hardness ?: d.hardness, d.flow, s.opacity, curArea, s.clone, s.select,
-            blur = if (lb != null && smear == null) lb.sigma else 0f, smudge = smear?.keep, smeared = lb?.smeared, edges = s.edges?.tolerance)) { drop(s) }
+        onStroke(Stroke(s.from, s.on.file, s.color, xy.copyOf(2 * count), r, d.hardness, d.flow, s.opacity, curArea, s.clone, s.select,
+            blur = lb?.sigma ?: 0f, smudge = lb?.smear?.pull, smeared = lb?.smeared, edges = s.edges?.tolerance)) { drop(s) }
     }
 
     fun cancel() {
@@ -411,6 +487,7 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         xy[2 * count + 1] = y
         count++
         s.bounds.union(x - r, y - r, x + r, y + r)
+        s.damage?.union(x - r, y - r, x + r, y + r)
         val d = dab ?: return
         val lx = x * s.k
         val ly = y * s.k
@@ -436,7 +513,7 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
                 d.visit(lx, ly, prevX, prevY, lr, bx, by, TILE, TILE, TILE, v.acc, v.cur, v.out, e)
                 s.visited(k)
             }
-            if (b != null && b.area != null && b.px[k] == null) b.area.into(b.tile(k), tx * TILE, ty * TILE, b.render)
+            b?.covered(k)
         }
         prevX = lx
         prevY = ly
@@ -446,6 +523,7 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
     /** ARGB tiles aren't recycled: the last frame may still draw them */
     private fun drop(s: Live) {
         shown.remove(s)
+        if (colorPreview?.layer?.id == s.on.id) colorPreview = null
         for (t in s.tiles) if (t != null) { t.eraseColor(Color.TRANSPARENT); spare += t }
         s.blur?.recycle()
         s.edges?.recycle()
@@ -469,12 +547,97 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
 
     /** As baking applies it; [filter] — the layer's. A clone copies the layer as shown ([bmp] … [level]). A blur lerps: DST_OUT the tiles, then ADD its result × the tiles.
     A stroke begun before an earlier one grew [l] (new file) is carried onto it, as the bake carries it */
-    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
+    override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
+        cur?.takeIf { it.on.id == l.id }?.upload()
+        if (source != null && shown.any { it.on.id == l.id && it.damage != null && (it.color != null || it.blur != null) }) {
+            drawColorPreview(c, l, filter, source, mask, patch, level)
+        } else {
+            drawStrokes(c, l, filter, bmp, mask, patch, k, level)
+        }
+    }
+
+    /** Blend in the layer's color space before the canvas converts the preview to the display's. */
+    private fun drawColorPreview(c: Canvas, l: Layer, filter: Boolean, source: Bitmap, mask: LayerMask?, patch: Tiles?, level: Int) {
+        val preview = colorPreview?.takeIf {
+            it.layer == l && it.source === source && it.level == level && it.filter == filter && it.canvasW == canvasW && it.canvasH == canvasH
+        } ?: ColorPreview(l, source, level, filter, canvasW, canvasH).also { colorPreview = it }
+        val canvas = preview.canvas
+        val px = preview.px
+        val py = preview.py
+        val sx = px * TILE
+        val sy = py * TILE
+        val k = 1f / minOf(px, py)
+        val bounds = RectF()
+        val changed = RectF()
+        for (s in shown) {
+            val damage = s.damage ?: continue
+            if (s.on.id != l.id) continue
+            val onto = s.onto(l)
+            val reach = RectF(s.bounds)
+            val halo = 1f / s.k
+            reach.inset(-halo, -halo)
+            onto?.mapRect(reach)
+            bounds.union(reach)
+            if (!damage.isEmpty) {
+                damage.inset(-halo, -halo)
+                onto?.mapRect(damage)
+                changed.union(damage)
+                damage.setEmpty()
+            }
+        }
+        if (!changed.isEmpty) {
+            changed.inset(-px, -py)
+            changed.forPreviewTiles(sx, sy) { x, y -> preview.tiles[x to y]?.dirty = true }
+        }
+        if (!bounds.intersect(RectF(c.clipBounds))) return
+        val cell = RectF()
+        val padded = RectF()
+        val local = RectF()
+        val tilePixels = Rect()
+        replacePreview.isFilterBitmap = filter
+        c.save()
+        c.clipRect(bounds)
+        bounds.forPreviewTiles(sx, sy) { x, y ->
+            tilePixels.set(x * TILE, y * TILE, (x + 1) * TILE, (y + 1) * TILE)
+            if (!tilePixels.intersect(preview.raster)) return@forPreviewTiles
+            cell.set(tilePixels.left * px, tilePixels.top * py, tilePixels.right * px, tilePixels.bottom * py)
+            // The sampling border belongs only between tiles. At the raster edge the bitmap clamps to its last pixel.
+            tilePixels.inset(-1, -1)
+            tilePixels.intersect(preview.raster)
+            padded.set(tilePixels.left * px, tilePixels.top * py, tilePixels.right * px, tilePixels.bottom * py)
+            val key = x to y
+            val tile = preview.tiles[key] ?: run {
+                if (shown.none { it.on.id == l.id && it.damage != null && it.reaches(padded, l, local) }) return@forPreviewTiles
+                PreviewTile(source.blankLike(tilePixels.width(), tilePixels.height())).also { preview.tiles[key] = it }
+            }
+            if (tile.dirty) {
+                tile.bitmap.eraseColor(Color.TRANSPARENT)
+                canvas.setBitmap(tile.bitmap)
+                canvas.translate(-tilePixels.left.toFloat(), -tilePixels.top.toFloat())
+                canvas.scale(1f / px, 1f / py)
+                canvas.drawMasked(source, l.fileW, l.fileH, mask, patch, k, 255, filter, previewPaints, level = level)
+                drawStrokes(canvas, l, filter, source, mask, patch, k, level)
+                tile.dirty = false
+            }
+            c.save()
+            c.clipRect(cell)
+            c.drawBitmap(tile.bitmap, null, padded, replacePreview)
+            c.restore()
+        }
+        c.restore()
+    }
+
+    private inline fun RectF.forPreviewTiles(sx: Float, sy: Float, visit: (x: Int, y: Int) -> Unit) {
+        for (y in floor(top / sy).toInt() until ceil(bottom / sy).toInt()) {
+            for (x in floor(left / sx).toInt() until ceil(right / sx).toInt()) visit(x, y)
+        }
+    }
+
+    private fun drawStrokes(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int) {
         for (i in shown.indices) {
             val s = shown[i]
             if (s.on.id != l.id) continue
-            s.upload()
-            val onto = if (s.on.file == l.file) null else s.on.fileToCanvas().apply { postConcat(l.canvasToFile()) }
+            val onto = s.onto(l)
             val ink = s.color
             val from = s.clone
             val lb = s.blur
@@ -486,11 +649,11 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
             s.clip?.let { c.clipPath(it) }
             when {
                 lb != null -> {
-                    lb.upload()
                     c.clipRect(s.bounds)
-                    c.layered(s, paint, filter)
+                    val cover = lb.mixedCoverage ?: s.tiles
+                    c.layered(s, paint, filter, tiles = cover)
                     addPaint.alpha = paint.alpha
-                    c.layered(s, addPaint, filter) { resultPaint.isFilterBitmap = filter; s.draw(this, lb.px, resultPaint, rect); true }
+                    c.layered(s, addPaint, filter, tiles = cover) { resultPaint.isFilterBitmap = filter; s.draw(this, lb.px, resultPaint, rect); true }
                 }
                 s.feather == null && from == null -> s.draw(c, s.tiles, paint, rect)
                 from == null -> c.layered(s, paint, filter, ink ?: Color.BLACK)
@@ -510,16 +673,21 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         }
     }
 
-    /** A layer put by [paint]: [s]'s tiles × soft edge in [color], or × what [source] draws (returns true) */
-    private inline fun Canvas.layered(s: Live, paint: Paint, filter: Boolean, color: Int = Color.BLACK, source: Canvas.() -> Boolean = { false }) {
+    /** A layer put by [paint]: [tiles] × soft edge in [color], or × what [source] draws (returns true) */
+    private inline fun Canvas.layered(s: Live, paint: Paint, filter: Boolean, color: Int = Color.BLACK, tiles: Array<Bitmap?> = s.tiles,
+        source: Canvas.() -> Boolean = { false }) {
         saveClipLayer(paint)
-        if (source()) {
+        val sourced = source()
+        if (sourced && isHardwareAccelerated) {
             keepTiles.isFilterBitmap = filter
-            s.draw(this, s.tiles, keepTiles, rect, clearPaint)
+            s.draw(this, tiles, keepTiles, rect, clearPaint)
         } else {
+            // Software DST_IN needs an alpha source over the entire clip.
+            if (sourced) saveClipLayer(keepTiles)
             coverPaint.color = color
             coverPaint.isFilterBitmap = filter
-            s.draw(this, s.tiles, coverPaint, rect)
+            s.draw(this, tiles, coverPaint, rect)
+            if (sourced) restore()
         }
         s.feather?.let { concat(s.toFile); it.draw(this, featherPaint) }
         restore()

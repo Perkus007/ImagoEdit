@@ -15,7 +15,6 @@
     <string name="new_project">Жаңа жоба</string>
     <string name="width">Ені</string>
     <string name="height">Биіктігі</string>
-    <string name="canvas_max">Ең көбі %1$d Мп.</string>
     <string name="canvas_limit">%1$d Мп-ден асатын өлшемді барлық құрылғы көтере бермейді:\nегер сіздікі көтермесе, қолданба жабылып қалуы мүмкін.\nАвтосақтау қосулы:\nқайта іске қосқаннан кейін жобаны қалпына келтіруге болады.</string>
     <string name="bad_size">Сурет ажыратымдылығы — %1$d×%2$d px. Рұқсат етілген өлшем: әр жағы %3$d – %4$d px.</string>
     <string name="too_large_title">Сурет тым үлкен</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Жиектерді\nескеру</string>
     <string name="edge_limit">Шек</string>
     <string name="style_healing">Қалпына келтіретін қылқалам</string>
-    <string name="style_area">Аймақ</string>
-    <string name="style_finger">Саусақ</string>
     <string name="intensity">Қарқындылық</string>
     <string name="color_hue">Түс тоны</string>
     <string name="color_saturation">Қанықтық</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">PSD импорттау</string>
     <string name="psd_import_error">Жобада қолдау көрсетілмейтін %1$d×%2$d px (%3$.1f МП) ажыратымдылықтағы қабаттар бар. Импорттау мүмкін емес.</string>
     <string name="grain">Түйіршіктілік</string>
+    <string name="bias">Ығысу</string>
 </resources>

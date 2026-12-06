@@ -4,43 +4,29 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.core.graphics.createBitmap
 import java.nio.ByteBuffer
-import kotlin.math.abs
+import java.nio.ByteOrder
+import java.nio.IntBuffer
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
-private const val SWEEPS = 2 // проходы Гаусса — Зейделя до и после грубого уровня V-цикла
-private const val COARSEST_SWEEPS = 50 // на самом грубом уровне: решается почти точно
-private const val MAX_CYCLES = 30
-private const val SETTLED = 0.02f // V-цикл сдвинул клетки меньше (из 255) — сошлось
-private const val FULL = 255 * 255 // покрытие × непрозрачность целиком
+internal class Healed(private val box: Rect, private val rows: IntBuffer, private val mask: ByteBuffer, private val px: ByteBuffer) {
+    fun into(t: Bitmap, x0: Int, y0: Int, opacity: Int) =
+        Kernels.healInto(t, x0 - box.left, y0 - box.top, opacity, rows, mask, px)
+}
 
-/** A healing stroke's coverage [cover] ([stride] B a row) and healed px [px] (premultiplied RGBA) over [box], file px */
-internal class Healed(private val box: Rect, private val cover: ByteArray, private val stride: Int, private val px: ByteArray) {
-    /** Patch tile [t] at ([x0], [y0]) toward the healed px by coverage × [opacity] (0..255); [raw] — the calling thread's TILE² px */
-    fun into(t: Bitmap, x0: Int, y0: Int, opacity: Int, raw: ByteArray) {
-        val left = maxOf(x0, box.left)
-        val top = maxOf(y0, box.top)
-        val right = minOf(x0 + TILE, box.right)
-        val bottom = minOf(y0 + TILE, box.bottom)
-        if (left >= right || top >= bottom) return
-        t.copyPixelsToBuffer(ByteBuffer.wrap(raw))
-        val bw = box.width()
-        for (y in top until bottom) for (x in left until right) {
-            val k = (cover[(y - box.top) * stride + x - box.left].toInt() and 0xFF) * opacity
-            if (k == 0) continue
-            val ti = ((y - y0) * TILE + x - x0) * 4
-            val hi = ((y - box.top) * bw + x - box.left) * 4
-            for (c in 0..3) raw[ti + c] = (((raw[ti + c].toInt() and 0xFF) * (FULL - k) + (px[hi + c].toInt() and 0xFF) * k + FULL / 2) / FULL).toByte()
-        }
-        t.copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+private class CoverageRow(val left: Int, val alpha: ByteArray) {
+    fun covers(x: Int): Boolean {
+        val i = x - left
+        return i in alpha.indices && alpha[i].toInt() != 0
     }
 }
 
 /** Off the main thread. Poisson cloning: in the covered area Ω — the source plus a membrane harmonic in Ω, meeting the layer on Ω's rim: the source's texture takes
-the surroundings' tone with no seam (the layer's edge is no rim). Covers nothing → null. Channels are solved one by one */
-internal fun Stroke.healed(w: Int, h: Int, rects: IntArray?, cover: (Bitmap, Int, Int) -> Unit, render: (Bitmap, Int, Int) -> Unit, base: Bitmap?): Healed? {
+the surroundings' tone with no seam (the layer's edge is no rim). Keeps only covered tiles in [touched]. Channels are solved one by one */
+internal fun Stroke.healed(w: Int, h: Int, rects: IntArray?, maskScale: Float, touched: BooleanArray, cover: (Bitmap, Int, Int) -> Unit,
+    render: (Bitmap, Int, Int) -> Unit, base: Bitmap?): Healed? {
     val c = clone ?: return null
+    if (touched.none { it }) return null
     var left = Float.MAX_VALUE
     var top = Float.MAX_VALUE
     var right = -Float.MAX_VALUE
@@ -61,190 +47,134 @@ internal fun Stroke.healed(w: Int, h: Int, rects: IntArray?, cover: (Bitmap, Int
     }
     val bw = box.width()
     val bh = box.height()
-    val n = bw * bh
-    val a = createBitmap(bw, bh, Bitmap.Config.ALPHA_8)
-    val stride = a.rowBytes
-    val cov = ByteArray(stride * bh)
-    try {
-        cover(a, box.left, box.top)
-        a.copyPixelsToBuffer(ByteBuffer.wrap(cov))
-    } finally { a.recycle() }
-    val inside = BooleanArray(n)
-    var any = false
-    for (y in 0 until bh) for (x in 0 until bw) if (cov[y * stride + x].toInt() != 0) { inside[y * bw + x] = true; any = true }
-    if (!any) return null
-
-    // The source over the box; the layer on Ω's rim
-    val px = ByteArray(4 * n)
-    var rim = IntArray(1024)
-    var near = IntArray(1024)
-    var m = 0
+    val bands = (bh + TILE - 1) / TILE
+    val bandLeft = IntArray(bands) { bw }
+    val bandEnd = IntArray(bands)
+    // Include the support of the bilinear stretch used by Stroke.cover for large soft tips.
+    val reach = r + 1f / maskScale + 1f
+    for (i in xy.indices step 2) {
+        val x = xy[i] - box.left
+        val y = xy[i + 1] - box.top
+        val l = floor(x - reach).toInt().coerceAtLeast(0)
+        val e = ceil(x + reach).toInt().coerceAtMost(bw)
+        if (l >= e) continue
+        val first = floor(y - reach).toInt().coerceIn(0, bh)
+        val end = ceil(y + reach).toInt().coerceIn(0, bh)
+        if (first >= end) continue
+        for (b in first / TILE..(end - 1) / TILE) {
+            bandLeft[b] = minOf(bandLeft[b], l)
+            bandEnd[b] = maxOf(bandEnd[b], e)
+        }
+    }
+    val covered = arrayOfNulls<CoverageRow>(bh)
+    val lefts = IntArray(bh) { bw }
+    val ends = IntArray(bh)
+    var scratch = ByteArray(0)
+    for (b in 0 until bands) {
+        val bx = bandLeft[b]
+        val by = b * TILE
+        val width = bandEnd[b] - bx
+        if (width <= 0) continue
+        val height = minOf(TILE, bh - by)
+        val a = createBitmap(width, height, Bitmap.Config.ALPHA_8)
+        val stride = a.rowBytes
+        try {
+            if (scratch.size < stride * height) scratch = ByteArray(stride * height)
+            cover(a, box.left + bx, box.top + by)
+            a.copyPixelsToBuffer(ByteBuffer.wrap(scratch))
+        } finally { a.recycle() }
+        for (dy in 0 until height) {
+            val start = dy * stride
+            var x = 0
+            while (x < width && scratch[start + x].toInt() == 0) x++
+            if (x == width) continue
+            var end = width
+            while (scratch[start + end - 1].toInt() == 0) end--
+            val y = by + dy
+            covered[y] = CoverageRow(bx + x, scratch.copyOfRange(start + x, start + end))
+            for (row in maxOf(0, y - 1)..minOf(bh - 1, y + 1)) {
+                lefts[row] = minOf(lefts[row], maxOf(0, bx + x - 1))
+                ends[row] = maxOf(ends[row], minOf(bw, bx + end + 1))
+            }
+        }
+    }
+    val cols = tilesAlong(w, 0)
+    for (k in touched.indices) if (touched[k]) {
+        val x = k % cols * TILE - box.left
+        val y = k / cols * TILE - box.top
+        touched[k] = (maxOf(0, y) until minOf(bh, y + TILE)).any { row ->
+            val span = covered[row] ?: return@any false
+            val start = maxOf(0, x - span.left)
+            val end = minOf(span.alpha.size, x + TILE - span.left)
+            (start until end).any { span.alpha[it].toInt() != 0 }
+        }
+    }
+    if (touched.none { it }) return null
+    // Each packed row holds the stroke and its four-neighbour rim.
+    val rows = ByteBuffer.allocateDirect((bh + 1) * 2 * Int.SIZE_BYTES).order(ByteOrder.nativeOrder()).asIntBuffer()
+    var cells = 0
+    for (y in 0 until bh) {
+        rows.put(cells).put(lefts[y])
+        cells += (ends[y] - lefts[y]).coerceAtLeast(0)
+    }
+    rows.put(cells).put(0).rewind()
+    val mask = ByteBuffer.allocateDirect(cells)
+    for (y in 0 until bh) covered[y]?.let { row ->
+        mask.position(rows[2 * y] + row.left - lefts[y])
+        mask.put(row.alpha)
+    }
+    val px = ByteBuffer.allocateDirect(Math.multiplyExact(cells, 4))
+    var rim = IntArray(2048)
+    var used = 0
     val tile = patchTile(base)
     val raw = ByteArray(TILE * TILE * 4)
+    val buf = ByteBuffer.wrap(raw)
     try {
-        for (by in 0 until bh step TILE) for (bx in 0 until bw step TILE) {
-            val tw = minOf(TILE, bw - bx)
-            val th = minOf(TILE, bh - by)
-            render(tile, box.left + bx + c.dx, box.top + by + c.dy)
-            tile.copyPixelsToBuffer(ByteBuffer.wrap(raw))
-            for (y in 0 until th) System.arraycopy(raw, y * TILE * 4, px, ((by + y) * bw + bx) * 4, tw * 4)
-            var drawn = false
-            for (y in by until by + th) for (x in bx until bx + tw) {
-                val i = y * bw + x
-                if (inside[i] || !(x > 0 && inside[i - 1] || x < bw - 1 && inside[i + 1] || y > 0 && inside[i - bw] || y < bh - 1 && inside[i + bw])) continue
-                if (!drawn) {
-                    render(tile, box.left + bx, box.top + by)
-                    tile.copyPixelsToBuffer(ByteBuffer.wrap(raw))
-                    drawn = true
+        for (by in 0 until bh step TILE) {
+            val bottomRow = minOf(by + TILE, bh)
+            var first = bw
+            var end = 0
+            for (y in by until bottomRow) {
+                first = minOf(first, lefts[y])
+                end = maxOf(end, ends[y])
+            }
+            for (bx in first / TILE * TILE until end step TILE) {
+                render(tile, box.left + bx + c.dx, box.top + by + c.dy)
+                buf.rewind()
+                tile.copyPixelsToBuffer(buf)
+                for (y in by until bottomRow) {
+                    val x = maxOf(bx, lefts[y])
+                    val stop = minOf(bx + TILE, ends[y])
+                    if (x >= stop) continue
+                    px.position((rows[2 * y] + x - lefts[y]) * 4)
+                    px.put(raw, ((y - by) * TILE + x - bx) * 4, (stop - x) * 4)
                 }
-                if (m == rim.size) { rim = rim.copyOf(2 * m); near = near.copyOf(2 * m) }
-                val j = ((y - by) * TILE + x - bx) * 4
-                rim[m] = i
-                near[m] = (raw[j].toInt() and 0xFF) or ((raw[j + 1].toInt() and 0xFF) shl 8) or ((raw[j + 2].toInt() and 0xFF) shl 16) or ((raw[j + 3].toInt() and 0xFF) shl 24)
-                m++
+                var drawn = false
+                for (y in by until bottomRow) {
+                    val row = covered[y]
+                    val up = covered.getOrNull(y - 1)
+                    val down = covered.getOrNull(y + 1)
+                    for (x in maxOf(bx, lefts[y]) until minOf(bx + TILE, ends[y])) {
+                        if (row?.covers(x) == true || !(row?.covers(x - 1) == true || row?.covers(x + 1) == true ||
+                                up?.covers(x) == true || down?.covers(x) == true)) continue
+                        if (!drawn) {
+                            render(tile, box.left + bx, box.top + by)
+                            buf.rewind()
+                            tile.copyPixelsToBuffer(buf)
+                            drawn = true
+                        }
+                        if (used == rim.size) rim = rim.copyOf(Math.multiplyExact(used, 2))
+                        val j = ((y - by) * TILE + x - bx) * 4
+                        rim[used++] = rows[2 * y] + x - lefts[y]
+                        rim[used++] = (raw[j].toInt() and 255) or ((raw[j + 1].toInt() and 255) shl 8) or
+                            ((raw[j + 2].toInt() and 255) shl 16) or ((raw[j + 3].toInt() and 255) shl 24)
+                    }
+                }
             }
         }
     } finally { tile.recycle() }
-
-    val g = Grid(bw, bh, inside, null)
-    for (ch in 0..3) {
-        var sum = 0f
-        var off = false
-        for (j in 0 until m) {
-            val i = rim[j]
-            val d = ((near[j] ushr (8 * ch)) and 0xFF) - (px[4 * i + ch].toInt() and 0xFF)
-            g.v[i] = d.toFloat()
-            sum += d
-            if (d != 0) off = true
-        }
-        if (!off) continue
-        val mean = sum / m
-        for (i in 0 until n) if (inside[i]) g.v[i] = mean
-        g.solve()
-        for (i in 0 until n) if (inside[i]) {
-            val k = 4 * i + ch
-            px[k] = ((px[k].toInt() and 0xFF) + g.v[i]).roundToInt().coerceIn(0, 255).toByte()
-        }
-    }
-    // Premultiplied: no color past alpha
-    for (i in 0 until n) if (inside[i]) {
-        val al = px[4 * i + 3].toInt() and 0xFF
-        for (k in 4 * i until 4 * i + 3) if ((px[k].toInt() and 0xFF) > al) px[k] = al.toByte()
-    }
-    return Healed(box, cov, stride, px)
-}
-
-/** A multigrid level: unknown where [inside], held elsewhere. Level 0 holds the boundary; a coarser one solves the finer one's error ([b] — its residual).
-A coarser cell is inside only where all its 2×2 are: each level keeps a held rim */
-private class Grid(val w: Int, val h: Int, val inside: BooleanArray, val b: FloatArray?) {
-    val v = FloatArray(w * h)
-    private val coarse = coarser()
-
-    private fun coarser(): Grid? {
-        if (w <= 1 && h <= 1) return null
-        val cw = (w + 1) / 2
-        val ch = (h + 1) / 2
-        val sub = BooleanArray(cw * ch)
-        var any = false
-        for (y in 0 until ch) for (x in 0 until cw) {
-            var all = true
-            for (dy in 0..1) for (dx in 0..1) {
-                val fx = 2 * x + dx
-                val fy = 2 * y + dy
-                if (fx < w && fy < h && !inside[fy * w + fx]) all = false
-            }
-            if (all) { sub[y * cw + x] = true; any = true }
-        }
-        return if (any) Grid(cw, ch, sub, FloatArray(cw * ch)) else null
-    }
-
-    /** V-cycles until one moves no cell by SETTLED */
-    fun solve() {
-        repeat(MAX_CYCLES) { if (cycle() < SETTLED) return }
-    }
-
-    /** Returns the most a cell moved */
-    private fun cycle(): Float {
-        val c = coarse
-        var moved = 0f
-        if (c == null) {
-            repeat(COARSEST_SWEEPS) { moved = smooth() }
-            return moved
-        }
-        repeat(SWEEPS) { smooth() }
-        restrict(c)
-        c.cycle()
-        moved = prolong(c)
-        repeat(SWEEPS) { moved = maxOf(moved, smooth()) }
-        return moved
-    }
-
-    private fun around(i: Int, x: Int, y: Int): Float {
-        var s = 0f
-        if (x > 0) s += v[i - 1]
-        if (x < w - 1) s += v[i + 1]
-        if (y > 0) s += v[i - w]
-        if (y < h - 1) s += v[i + w]
-        return s
-    }
-
-    private fun degree(x: Int, y: Int) = (if (x > 0) 1 else 0) + (if (x < w - 1) 1 else 0) + (if (y > 0) 1 else 0) + (if (y < h - 1) 1 else 0)
-
-    /** Red-black Gauss–Seidel; returns the most a cell moved */
-    private fun smooth(): Float {
-        val rhs = b
-        var most = 0f
-        for (color in 0..1) for (y in 0 until h) {
-            var x = (y + color) and 1
-            while (x < w) {
-                val i = y * w + x
-                val k = degree(x, y)
-                if (inside[i] && k > 0) {
-                    val e = (around(i, x, y) - (if (rhs == null) 0f else rhs[i])) / k
-                    val d = abs(e - v[i])
-                    if (d > most) most = d
-                    v[i] = e
-                }
-                x += 2
-            }
-        }
-        return most
-    }
-
-    /** The residual into [c]'s right side; its values zeroed */
-    private fun restrict(c: Grid) {
-        val cb = c.b ?: return
-        val rhs = b
-        cb.fill(0f)
-        c.v.fill(0f)
-        for (y in 0 until h) {
-            val row = (y shr 1) * c.w
-            for (x in 0 until w) {
-                val i = y * w + x
-                if (!inside[i]) continue
-                val ci = row + (x shr 1)
-                if (c.inside[ci]) cb[ci] += (if (rhs == null) 0f else rhs[i]) - around(i, x, y) + degree(x, y) * v[i]
-            }
-        }
-    }
-
-    /** [c]'s correction added bilinearly; returns the most added */
-    private fun prolong(c: Grid): Float {
-        val cv = c.v
-        var most = 0f
-        for (y in 0 until h) {
-            val cy = y shr 1
-            val ny = (if ((y and 1) == 0) cy - 1 else cy + 1).coerceIn(0, c.h - 1)
-            for (x in 0 until w) {
-                val i = y * w + x
-                if (!inside[i]) continue
-                val cx = x shr 1
-                val nx = (if ((x and 1) == 0) cx - 1 else cx + 1).coerceIn(0, c.w - 1)
-                val e = 0.5625f * cv[cy * c.w + cx] + 0.1875f * (cv[cy * c.w + nx] + cv[ny * c.w + cx]) + 0.0625f * cv[ny * c.w + nx]
-                v[i] += e
-                if (abs(e) > most) most = abs(e)
-            }
-        }
-        return most
-    }
+    mask.rewind()
+    px.rewind()
+    Kernels.heal(bw, bh, rows, mask, px, rim, used)
+    return Healed(box, rows, mask, px)
 }

@@ -15,7 +15,6 @@
     <string name="new_project">新建项目</string>
     <string name="width">宽度</string>
     <string name="height">高度</string>
-    <string name="canvas_max">最大 %1$d MP。</string>
     <string name="canvas_limit">并非所有设备都能处理超过 %1$d MP 的图像：\n如果您的设备无法处理，应用可能会关闭。\n自动保存已开启：\n重启后可以恢复项目。</string>
     <string name="bad_size">图像分辨率为 %1$d×%2$d px。每边允许 %3$d 至 %4$d px。</string>
     <string name="too_large_title">图像过大</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">边缘感知</string>
     <string name="edge_limit">上限</string>
     <string name="style_healing">修复画笔</string>
-    <string name="style_area">区域</string>
-    <string name="style_finger">手指</string>
     <string name="intensity">强度</string>
     <string name="color_hue">色相</string>
     <string name="color_saturation">饱和度</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">导入 PSD</string>
     <string name="psd_import_error">该项目包含分辨率不受支持的图层（%1$d×%2$d px，%3$.1f MP）。无法导入。</string>
     <string name="grain">颗粒</string>
+    <string name="bias">偏移</string>
 </resources>

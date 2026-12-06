@@ -15,7 +15,6 @@
     <string name="new_project">Neues Projekt</string>
     <string name="width">Breite</string>
     <string name="height">Höhe</string>
-    <string name="canvas_max">Bis zu %1$d MP.</string>
     <string name="canvas_limit">Nicht jedes Gerät kommt mit mehr als %1$d MP zurecht:\nwenn deins es nicht schafft, kann sich die App schließen.\nAutomatisches Speichern ist aktiv:\nnach einem Neustart lässt sich das Projekt wiederherstellen.</string>
     <string name="bad_size">Die Bildauflösung beträgt %1$d×%2$d px. Zulässig sind %3$d bis %4$d px pro Seite.</string>
     <string name="too_large_title">Bild zu groß</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Kanten\nbeachten</string>
     <string name="edge_limit">Grenze</string>
     <string name="style_healing">Reparaturpinsel</string>
-    <string name="style_area">Bereich</string>
-    <string name="style_finger">Finger</string>
     <string name="intensity">Stärke</string>
     <string name="color_hue">Farbton</string>
     <string name="color_saturation">Sättigung</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">PSD importieren</string>
     <string name="psd_import_error">Das Projekt enthält Ebenen mit einer nicht unterstützten Auflösung von %1$d×%2$d px (%3$.1f MP). Der Import ist nicht möglich.</string>
     <string name="grain">Körnung</string>
+    <string name="bias">Versatz</string>
 </resources>

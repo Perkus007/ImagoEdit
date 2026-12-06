@@ -2,6 +2,8 @@ package com.perkus.imagoedit.data
 
 import android.graphics.Bitmap
 import androidx.annotation.Keep
+import java.nio.ByteBuffer
+import java.nio.IntBuffer
 
 /** Native pixel loops */
 @Keep
@@ -24,8 +26,12 @@ internal object Kernels {
     /** Every dab of [xy] (× [s]) reaching a block, in order: [acc] gets the coverage, [cur] is scratch */
     external fun visits(xy: FloatArray, s: Float, r: Float, bx: Int, by: Int, bw: Int, bh: Int, stride: Int, lut: IntArray, acc: ByteArray, cur: ByteArray)
 
-    /** Smear.dab's px loop over [profile] (256 = 1): [acc] carries the color, [fp] takes the smudge; [first] — only takes the color up */
-    external fun smear(profile: IntArray, acc: IntArray, fp: ByteArray, q: Int, first: Boolean)
+    /** Smear.dab: blend the (n+1)² source into the n² dab by [profile], sampled at ([fx], [fy]) in 1/256 px. */
+    external fun smear(profile: IntArray, source: ByteArray, fp: ByteArray, n: Int, fx: Int, fy: Int)
+
+    external fun heal(w: Int, h: Int, rows: IntBuffer, mask: ByteBuffer, pixels: ByteBuffer, rim: IntArray, used: Int)
+
+    external fun healInto(tile: Bitmap, x: Int, y: Int, opacity: Int, rows: IntBuffer, mask: ByteBuffer, pixels: ByteBuffer)
 
     /** Recolor.swap: [src]'s px (ARGB_8888) into [dst] (as large; null — only tells; may be src), only where [only] (null — all; a byte per px) isn't 0;
     [from] — 1..SAMPLES samples. true — some px change */

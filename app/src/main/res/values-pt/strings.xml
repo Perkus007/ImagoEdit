@@ -15,7 +15,6 @@
     <string name="new_project">Novo projeto</string>
     <string name="width">Largura</string>
     <string name="height">Altura</string>
-    <string name="canvas_max">Até %1$d MP.</string>
     <string name="canvas_limit">Nem todo dispositivo suporta mais de %1$d MP:\nse o seu não suportar, o app pode fechar.\nO salvamento automático está ativado:\napós reiniciar, o projeto poderá ser recuperado.</string>
     <string name="bad_size">A resolução da imagem é %1$d×%2$d px. Permitido: de %3$d a %4$d px em cada lado.</string>
     <string name="too_large_title">Imagem grande demais</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Respeitar\nbordas</string>
     <string name="edge_limit">Limite</string>
     <string name="style_healing">Pincel de recuperação</string>
-    <string name="style_area">Área</string>
-    <string name="style_finger">Dedo</string>
     <string name="intensity">Intensidade</string>
     <string name="color_hue">Matiz</string>
     <string name="color_saturation">Saturação</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">Importar PSD</string>
     <string name="psd_import_error">O projeto contém camadas com uma resolução não suportada de %1$d×%2$d px (%3$.1f MP). Não é possível importar.</string>
     <string name="grain">Granulado</string>
+    <string name="bias">Deslocamento</string>
 </resources>

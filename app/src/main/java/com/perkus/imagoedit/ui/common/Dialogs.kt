@@ -83,7 +83,8 @@ fun DialogCard(title: String?, modifier: Modifier = Modifier, titleEnd: (@Compos
     Surface(modifier, shape = CardShape, border = borderColor?.let { BorderStroke(1.5.dp, it) }) {
         Column(Modifier.padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(title, if (titleEnd != null) Modifier.weight(1f, fill = false) else Modifier,
+                    fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 titleEnd?.invoke()
             }
             content()
@@ -162,8 +163,9 @@ fun CenteredDialog(onDismiss: () -> Unit, busy: Boolean = false, content: @Compo
 
 /** [width] null — wraps content; fillMaxWidth buttons stretch to the widest element */
 @Composable
-fun AppDialog(title: String?, onDismiss: () -> Unit, width: Dp? = DIALOG_W, borderColor: Color? = null, busy: Boolean = false, content: @Composable ColumnScope.() -> Unit) =
-    CenteredDialog(onDismiss, busy) { DialogCard(title, if (width != null) Modifier.width(width) else Modifier.width(IntrinsicSize.Max), borderColor = borderColor, content = content) }
+fun AppDialog(title: String?, onDismiss: () -> Unit, width: Dp? = DIALOG_W, borderColor: Color? = null, busy: Boolean = false,
+    titleEnd: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
+    CenteredDialog(onDismiss, busy) { DialogCard(title, if (width != null) Modifier.width(width) else Modifier.width(IntrinsicSize.Max), titleEnd, borderColor, content) }
 
 /** Up to 5 lines, then scrolls. [newLines] — Enter types a new line, only OK finishes */
 @Composable

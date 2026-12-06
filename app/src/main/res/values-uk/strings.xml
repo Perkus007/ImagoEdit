@@ -15,7 +15,6 @@
     <string name="new_project">Новий проєкт</string>
     <string name="width">Ширина</string>
     <string name="height">Висота</string>
-    <string name="canvas_max">Не більше %1$d Мп.</string>
     <string name="canvas_limit">Понад %1$d Мп підтримують не всі пристрої:\nякщо ваш не впорається, застосунок може закритися.\nПрацює автозбереження:\nпісля перезапуску проєкт можна буде відновити.</string>
     <string name="bad_size">Роздільна здатність зображення %1$d×%2$d px. Допустимо від %3$d до %4$d px для кожної сторони.</string>
     <string name="too_large_title">Завелике зображення</string>
@@ -85,8 +84,6 @@
     <string name="brush_edges">Зважаючи\nна краї</string>
     <string name="edge_limit">Межа</string>
     <string name="style_healing">Відновлювальний пензель</string>
-    <string name="style_area">Область</string>
-    <string name="style_finger">Палець</string>
     <string name="intensity">Інтенсивність</string>
     <string name="color_hue">Тон кольору</string>
     <string name="color_saturation">Насиченість</string>
@@ -159,4 +156,5 @@
     <string name="import_psd">Імпорт PSD</string>
     <string name="psd_import_error">У проекті використовуються шари з роздільною здатністю %1$d×%2$d px (%3$.1f Мп). Імпорт неможливий.</string>
     <string name="grain">Зернистість</string>
+    <string name="bias">Зміщення</string>
 </resources>
