@@ -14,20 +14,27 @@ internal object Kernels {
     external fun lanczos(src: Bitmap, dst: Bitmap, left: Double, top: Double, dx: Double, dy: Double, dstY: Int, rows: Int,
         srcY: Int = 0, srcHeight: Int = src.height, sums: FloatArray? = null)
 
-    /** Dab.visit: one dab into a block; [lut] — flow·tip by squared distance / r², [out] (null — none) gets the coverage where the dab reaches;
-    [mask] (null — none) — its Edges cut, [mw]×[mh] px from ([mx], [my]) */
-    external fun visit(x: Float, y: Float, px: Float, py: Float, r: Float, bx: Int, by: Int, bw: Int, bh: Int, stride: Int, lut: IntArray, acc: ByteArray, cur: ByteArray, out: ByteArray?,
+    /** One dab into a square tile. [mask] is its optional edge-aware cut. */
+    external fun visit(x: Float, y: Float, px: Float, py: Float, r: Float, bx: Int, by: Int, side: Int, drawing: Boolean, lut: IntArray, state: ShortArray, out: ByteArray,
         mask: ByteArray?, mx: Int, my: Int, mw: Int, mh: Int)
 
     /** Edges.cut: [out] (a byte per px of [src]) gets the dab at ([x], [y]), radius [r], cut to its center's area — px fully like it up to [tolerance], not at all
     from [limit] — holes in it of up to [hole] px filled; [src] — premultiplied RGBA of the [w]×[h] raster px from ([x0], [y0]) */
-    external fun edges(src: ByteArray, x0: Int, y0: Int, w: Int, h: Int, x: Float, y: Float, r: Float, tolerance: Int, limit: Int, hole: Int, out: ByteArray)
+    external fun edges(src: ByteArray, x0: Int, y0: Int, w: Int, h: Int, x: Float, y: Float, r: Float, antialias: Boolean, tolerance: Int, limit: Int, hole: Int, out: ByteArray)
 
-    /** Every dab of [xy] (× [s]) reaching a block, in order: [acc] gets the coverage, [cur] is scratch */
-    external fun visits(xy: FloatArray, s: Float, r: Float, bx: Int, by: Int, bw: Int, bh: Int, stride: Int, lut: IntArray, acc: ByteArray, cur: ByteArray)
+    /** [ranges] up to [rangeEnd] holds start/end pairs of dab indices in [xy], ends exclusive. */
+    external fun visits(xy: FloatArray, ranges: IntArray, rangeEnd: Int, s: Float, r: Float, bx: Int, by: Int, bw: Int, bh: Int, stride: Int,
+        drawing: Boolean, lut: IntArray, state: ShortArray, out: ByteArray)
 
-    /** Smear.dab: blend the (n+1)² source into the n² dab by [profile], sampled at ([fx], [fy]) in 1/256 px. */
-    external fun smear(profile: IntArray, source: ByteArray, fp: ByteArray, n: Int, fx: Int, fy: Int)
+    /** Average 2×2 pixels of [src] into quadrant ([dx], [dy]) of [dst]. Separate square buffers, [bpp] is 1 or 4. */
+    external fun halveInto(src: ByteArray, dst: ByteArray, side: Int, bpp: Int, dx: Int, dy: Int)
+
+    external fun gaussianBlur(bitmap: Bitmap, sigmaX: Float, sigmaY: Float)
+
+    external fun glowAlphaMoments(bitmap: Bitmap)
+
+    external fun glowBlur(src: Bitmap, out: Bitmap, inside: Bitmap?, x0: Int, y0: Int, left: Int, top: Int, width: Int, height: Int,
+        sigma: Float, gain: Float, contour: Boolean): Boolean
 
     external fun heal(w: Int, h: Int, rows: IntBuffer, mask: ByteBuffer, pixels: ByteBuffer, rim: IntArray, used: Int)
 

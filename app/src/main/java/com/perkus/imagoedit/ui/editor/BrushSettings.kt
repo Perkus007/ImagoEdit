@@ -20,6 +20,8 @@ import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.BoolOption
 import com.perkus.imagoedit.data.IntOption
+import com.perkus.imagoedit.data.dabCore
+import com.perkus.imagoedit.data.dabSpacing
 import com.perkus.imagoedit.data.tip
 import com.perkus.imagoedit.ui.common.AppIcons
 
@@ -34,7 +36,6 @@ enum class BrushParam(val label: Int, val range: IntRange, val suffix: String, v
     Hardness(R.string.brush_hardness, 0..100, "%", 100),
     Paint(R.string.brush_paint, 0..100, "%", 100),
     Opacity(R.string.opacity, 0..100, "%", 100),
-    Bias(R.string.bias, 0..100, "%", 50),
     Blur(R.string.tool_blur, 0..100, "%", 50)
 }
 
@@ -53,21 +54,26 @@ class BrushOptions(settings: AppSettings, key: String, val params: List<BrushPar
 }
 
 @Composable
-fun BrushSettings(b: BrushOptions, params: List<BrushParam> = b.params) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+fun BrushSettings(b: BrushOptions, params: List<BrushParam> = b.params, drawing: Boolean = false) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
     // Read in the draw phase: sliders don't recompose
     Box(Modifier.fillMaxWidth().height(PREVIEW_H).drawBehind {
         val r = size.height / 2 * b[BrushParam.Size].value / BrushParam.Size.range.last
         val hard = b[BrushParam.Hardness].value / 100f
-        val a = b[BrushParam.Paint].value / 100f * b[BrushParam.Opacity].value / 100f
-        previewPaint.shader = RadialGradient(center.x, center.y, r, IntArray(PREVIEW_STOPS) { Color.Black.copy(alpha = a * tip(it / (PREVIEW_STOPS - 1f), hard)).toArgb() }, null,
-            Shader.TileMode.CLAMP)
+        val flow = b[BrushParam.Paint].value / 100f
+        val a = flow * b[BrushParam.Opacity].value / 100f
+        val core = dabCore(hard, flow, if (drawing) dabSpacing(r, drawing = true) else 0f)
+        val colors = IntArray(PREVIEW_STOPS) {
+            Color.Black.copy(alpha = a * tip(it / (PREVIEW_STOPS - 1f), core, drawing, hard)).toArgb()
+        }
+        previewPaint.shader = RadialGradient(center.x, center.y, r, colors, null, Shader.TileMode.CLAMP)
         drawContext.canvas.nativeCanvas.drawCircle(center.x, center.y, r, previewPaint)
     })
     params.forEach { ParamRow(stringResource(it.label), b[it], it.suffix) }
 }
 
 @Composable
-fun BrushBtn(b: BrushOptions, open: ToolPopup?, onOpen: (OpenPopup) -> Unit, params: List<BrushParam> = b.params) = PopupBtn(ToolPopup.Brush, AppIcons.Slider, open, onOpen) { BrushSettings(b, params) }
+fun BrushBtn(b: BrushOptions, open: ToolPopup?, onOpen: (OpenPopup) -> Unit, params: List<BrushParam> = b.params, drawing: Boolean = false) =
+    PopupBtn(ToolPopup.Brush, AppIcons.Slider, open, onOpen) { BrushSettings(b, params, drawing) }
 
 /** «С учётом краёв» switch; on — below it the button of its Tolerance and Limit (one pushes the other past it), a hard edge's — Tolerance alone */
 @Composable

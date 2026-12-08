@@ -693,6 +693,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val i = e.layers.indexOfFirst { it.id == drawn.layer }
         val l = e.layers.getOrNull(i) ?: return baked()
+        if (drawn.onNewLayer) {
+            val layer = Layer(w = e.width, h = e.height)
+            return bakeOff({
+                drawn.bake(layer, null, null, null, store.stagedName(MASK), store.stagedName(PATCH), null)?.second
+            }) { patch ->
+                val above = editing?.takeIf { it.id == e.id }?.layers?.indexOfFirst { it.id == l.id } ?: -1
+                if (patch != null && above >= 0) {
+                    tiles[patch.id] = patch
+                    putLayer(above + 1, layer.copy(patch = patch.id), null, insert = true)
+                }
+                true
+            }
+        }
         var f = drawn.file
         while (f != l.file) f = regrown[f]?.second ?: return baked()
         val at = l.paintable(e.width, e.height)

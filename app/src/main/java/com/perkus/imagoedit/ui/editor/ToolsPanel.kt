@@ -112,7 +112,7 @@ class ToolOptions(settings: AppSettings) {
     val color = ColorOptions(settings, "color")
     val stamp = StampOptions(settings)
     val eraser = BrushOptions(settings, "eraser.brush")
-    val blur = BrushOptions(settings, "blur.finger", listOf(BrushParam.Size, BrushParam.Hardness, BrushParam.Bias, BrushParam.Blur))
+    val blur = BrushOptions(settings, "blur.finger", listOf(BrushParam.Size, BrushParam.Hardness, BrushParam.Blur)) // Legacy preference prefix
     val text = TextOptions(settings)
     val transform = TransformOptions(settings)
     val fill = FillOptions(settings)
@@ -169,7 +169,7 @@ fun ToolsPanel(tool: EnumOption<Tool>, options: ToolOptions, picture: PipetteSou
             when (current) {
                 Tool.Selection -> SelectionPanel(options.selection, select, popup, onPopup)
                 Tool.Drawing -> {
-                    BrushBtn(options.drawing, popup, onPopup)
+                    BrushBtn(options.drawing, popup, onPopup, drawing = true)
                     ColorBtn(options.color, ColorOpacity(options.drawing[BrushParam.Opacity]), picture, onPopup)
                     EdgesCell(options.drawing, popup, onPopup)
                 }

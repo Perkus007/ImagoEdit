@@ -19,7 +19,7 @@ class EdgePx(val layer: Layer, val bmp: Bitmap?, val mask: LayerMask?, val patch
 [tolerance] (channel difference, 0..255), not at all from its last (past it, if they're equal). Those px — of the [w]×[h] raster ([s] px per file px) from raster px ([ox], [oy]) [render]
 draws (from raster px less those), a tile at a time on first use, of [like]'s kind; past it its edge px repeat. One thread at a time */
 class Edges(private val ox: Int, private val oy: Int, w: Int, h: Int, s: Float, val tolerance: IntRange, like: Bitmap?, render: (Bitmap, Int, Int) -> Unit) {
-    private val px = Rendered(w, h, like, false, render)
+    private val px = Rendered(w, h, like, render)
     private val hole = (EDGE_HOLE * s * s).roundToInt()
     private var block = ByteArray(0)
     var mask = ByteArray(0) // the last cut dab's reach: [mw]×[mh] raster px from ([x0], [y0])
@@ -34,7 +34,7 @@ class Edges(private val ox: Int, private val oy: Int, w: Int, h: Int, s: Float, 
         private set
 
     /** [mask] for the dab at ([x], [y]), radius [r], raster px */
-    fun cut(x: Float, y: Float, r: Float) {
+    fun cut(x: Float, y: Float, r: Float, antialias: Boolean) {
         x0 = floor(x - r).toInt()
         y0 = floor(y - r).toInt()
         mw = floor(x + r).toInt() - x0 + 1
@@ -43,8 +43,8 @@ class Edges(private val ox: Int, private val oy: Int, w: Int, h: Int, s: Float, 
             mask = ByteArray(mw * mh)
             block = ByteArray(4 * mw * mh)
         }
-        px.copy(x0 - ox, y0 - oy, mw, mh, block, false)
-        Kernels.edges(block, x0, y0, mw, mh, x, y, r, tolerance.first, tolerance.last, hole, mask)
+        px.copy(x0 - ox, y0 - oy, mw, mh, block)
+        Kernels.edges(block, x0, y0, mw, mh, x, y, r, antialias, tolerance.first, tolerance.last, hole, mask)
     }
 
     fun recycle() = px.recycle()
@@ -56,8 +56,7 @@ internal fun edgeCover(w: Int, h: Int, like: Bitmap?, render: (Bitmap, Int, Int)
     val e = Edges(0, 0, w, h, 1f, tolerance, like, render)
     val cols = tilesAlong(w, 0)
     val rows = tilesAlong(h, 0)
-    val acc = arrayOfNulls<ByteArray>(cols * rows)
-    val cur = arrayOfNulls<ByteArray>(acc.size)
+    val tiles = arrayOfNulls<DabTile>(cols * rows)
     try {
         var px = Float.NaN
         var py = Float.NaN
@@ -69,26 +68,17 @@ internal fun edgeCover(w: Int, h: Int, like: Bitmap?, render: (Bitmap, Int, Int)
             val r0 = floor((y - r) / TILE).toInt().coerceAtLeast(0)
             val r1 = floor((y + r) / TILE).toInt().coerceAtMost(rows - 1)
             if (c0 <= c1 && r0 <= r1) {
-                e.cut(x, y, r)
+                e.cut(x, y, r, dab.drawing)
                 for (ty in r0..r1) for (tx in c0..c1) {
                     val k = ty * cols + tx
-                    dab.visit(x, y, px, py, r, tx * TILE, ty * TILE, TILE, TILE, TILE, acc[k] ?: ByteArray(TILE * TILE).also { acc[k] = it },
-                        cur[k] ?: ByteArray(TILE * TILE).also { cur[k] = it }, null, e)
+                    dab.visit(x, y, px, py, r, tx * TILE, ty * TILE, tiles[k] ?: DabTile().also { tiles[k] = it }, e)
                 }
             }
             px = x
             py = y
         }
     } finally { e.recycle() }
-    return Tiles("", w, h, listOf(Array(acc.size) { k ->
-        acc[k]?.let { a ->
-            val c = cur[k]!!
-            for (j in a.indices) {
-                val u = a[j].toInt() and 0xFF
-                val v = c[j].toInt() and 0xFF
-                a[j] = (u + v - (u * v + 127) / 255).toByte() // SRC_OVER: the visit going on is done
-            }
-            blankMaskTile().apply { copyPixelsFromBuffer(ByteBuffer.wrap(a)) }
-        }
+    return Tiles("", w, h, listOf(Array(tiles.size) { k ->
+        tiles[k]?.let { blankMaskTile().apply { copyPixelsFromBuffer(ByteBuffer.wrap(it.alpha)) } }
     }))
 }

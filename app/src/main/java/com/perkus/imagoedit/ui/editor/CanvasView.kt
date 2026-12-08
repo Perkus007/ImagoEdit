@@ -166,7 +166,7 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
                 if (active is TextState) with(active) { drawLive(scale, canvasW, canvasH) }
                 else drawPlaced(d.img, l.fileW, l.fileH, active?.t ?: l.inPlace, scale, canvasW, canvasH, d.img?.let { lv[it.asAndroidBitmap()] }, alpha, l.orient, d.mask, d.patch,
                     strokes.takeIf { it.has(l.id) } ?: transition?.takeIf { l.id == it.layer } ?: overlay?.takeIf { l.id == it.layer && it.shows }, l, canvasPreview, blend)
-                if (fill != null && l.id == fill.layer) with(fill) { drawPreview(alpha, blend, scale, canvasW, canvasH) }
+                if (fill != null && l.id == fill.layer) with(fill) { drawPreview(alpha, blend, offset, scale, vp.zoomPct > 0) }
             }
         }
     }

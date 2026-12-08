@@ -123,9 +123,11 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     LaunchedEffect(target) { layersScroll.reveal(target) }
 
     val added = remember(pending) { pending?.bitmap?.asImageBitmap() }
+    val fillLayer = fill?.layer
+    val revealFill = fill?.onNewLayer == false
 
     // Visible layers with masks and patches (empty ones too: one may take a stroke), the added image and text at their future places, a cut's source with its rest
-    val drawn = remember(layers, project.layers, added, pending, text) {
+    val drawn = remember(layers, project.layers, added, pending, text, fillLayer, revealFill) {
         val stack = layers.zip(project.layers).toMutableList()
         if (pending != null && added != null) {
             pending.cut?.rest?.first?.let { rest -> stack[pending.index - 1] = stack[pending.index - 1].let { (b, l) -> b.takeIf { rest.file != null } to rest.copy(visible = l.visible) } }
@@ -133,7 +135,11 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         }
         text?.let { stack.add(it.layer, null to Layer(id = it.id)) }
         stack.mapNotNull { (b, l) ->
-            if (l.visible) Drawn(l.paintable(project.width, project.height), b, vm.mask(l), vm.patch(l)) else null
+            when {
+                l.visible || (l.id == fillLayer && revealFill) -> Drawn(l.paintable(project.width, project.height), b, vm.mask(l), vm.patch(l))
+                l.id == fillLayer -> Drawn(Layer(id = l.id), null, null, null)
+                else -> null
+            }
         }
     }
 
@@ -186,10 +192,9 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         transform = null
     }
 
-    /** Shown if hidden, as Move. Without a selection the stroke follows the layer's pixels: scanned first; an empty layer has none (0×0: not scannable) */
+    /** Without a selection the stroke follows the layer's pixels: scanned first; an empty layer has none (0×0: not scannable). */
     fun openFill() {
         val l = targetLayer ?: return
-        if (!l.visible) vm.toggleVisible(target)
         val sel = project.selection
         if (sel != null || !l.hasImage) fill = FillTool(l, options.fill, project.width, project.height, sel)
         else vm.layerPixels(target) { fill = FillTool(l, options.fill, project.width, project.height, null, it) }
@@ -396,7 +401,13 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
                 }
             }
             // Likewise until baked as a brush stroke
-            fill?.let { s -> FillOverlay(s, picture, popup?.kind, { popup = it }, { fill = null }) { bake(s.stroke()) { fill = null } } }
+            fill?.let { s ->
+                FillOverlay(s, picture, popup?.kind, { popup = it }, { fill = null }) {
+                    val st = s.stroke()
+                    if (st?.onNewLayer == false && targetLayer?.takeIf { it.id == s.layer && !it.visible } != null) vm.toggleVisible(target)
+                    bake(st) { fill = null }
+                }
+            }
             transition?.let { s -> TransitionOverlay(s, { popup = it }, { transition = null }) { bake(s.stroke()) { transition = null } } }
             // A tile's panel takes the carousel's place, closed by a tap on the canvas: zoom stays available; a tap with the carousel shown bakes, open under the
             // indicator until then

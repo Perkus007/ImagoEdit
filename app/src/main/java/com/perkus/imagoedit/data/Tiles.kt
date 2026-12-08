@@ -24,7 +24,6 @@ import java.util.zip.Inflater
 import kotlin.math.floor
 
 const val TILE = 256 // px файла слоя: единица заливки в GPU, записи и шага Undo
-private const val HALF = TILE / 2
 private const val TILE_BYTES = TILE * TILE * 4
 
 /** Threads tiles are made on: one per core */
@@ -92,39 +91,27 @@ internal fun Bitmap.clampPad(vw: Int, vh: Int, raw: ByteArray) {
     copyPixelsFromBuffer(ByteBuffer.wrap(raw))
 }
 
-/** A [w]×[h] raster of premultiplied RGBA bytes in TILE tiles of [like]'s kind, each drawn by [render] (from raster px; the calling thread's) on first use;
-[origins] — each also kept as drawn */
-internal class Rendered(private val w: Int, private val h: Int, private val like: Bitmap?, origins: Boolean, private val render: (Bitmap, Int, Int) -> Unit) {
-    val cols = (w + TILE - 1) / TILE
+/** A [w]×[h] raster of premultiplied RGBA bytes in TILE tiles of [like]'s kind, each drawn by [render] on first use. */
+internal class Rendered(private val w: Int, private val h: Int, private val like: Bitmap?, private val render: (Bitmap, Int, Int) -> Unit) {
+    private val cols = (w + TILE - 1) / TILE
     private val tiles = arrayOfNulls<ByteArray>(cols * ((h + TILE - 1) / TILE))
-    private val origin = if (origins) arrayOfNulls<ByteArray>(tiles.size) else null
-    val dirty = BooleanArray(tiles.size) // written back
     private var scratch: Bitmap? = null
 
-    /** Reads a [bw]×[bh] block at ([ox], [oy]) into [buf], edge px repeated past the raster ([drawn] — as first drawn, if kept), or writes it back ([back], inside only) */
-    fun copy(ox: Int, oy: Int, bw: Int, bh: Int, buf: ByteArray, back: Boolean, drawn: Boolean = false) {
-        val of = if (drawn) origin ?: tiles else tiles
+    /** Reads a [bw]×[bh] block at ([ox], [oy]) into [buf], edge px repeated past the raster. */
+    fun copy(ox: Int, oy: Int, bw: Int, bh: Int, buf: ByteArray) {
         for (j in 0 until bh) {
-            val y = oy + j
-            if (back && y !in 0 until h) continue
-            val ty = y.coerceIn(0, h - 1)
+            val ty = (oy + j).coerceIn(0, h - 1)
             var i = 0
             while (i < bw) {
                 val x = ox + i
                 val inside = x in 0 until w
                 val cx = x.coerceIn(0, w - 1)
                 val run = if (inside) minOf(bw - i, w - x, TILE - x % TILE) else if (x < 0) minOf(bw - i, -x) else bw - i
-                if (inside || !back) {
-                    val k = ty / TILE * cols + cx / TILE
-                    val at = 4 * (ty % TILE * TILE + cx % TILE)
-                    val o = 4 * (j * bw + i)
-                    tile(k)
-                    when {
-                        back -> { System.arraycopy(buf, o, tiles[k]!!, at, 4 * run); dirty[k] = true }
-                        inside -> System.arraycopy(of[k]!!, at, buf, o, 4 * run)
-                        else -> { System.arraycopy(of[k]!!, at, buf, o, 4); buf.spread(o, 4, 4 * run) }
-                    }
-                }
+                val t = tile(ty / TILE * cols + cx / TILE)
+                val at = 4 * (ty % TILE * TILE + cx % TILE)
+                val o = 4 * (j * bw + i)
+                System.arraycopy(t, at, buf, o, if (inside) 4 * run else 4)
+                if (!inside) buf.spread(o, 4, 4 * run)
                 i += run
             }
         }
@@ -135,13 +122,6 @@ internal class Rendered(private val w: Int, private val h: Int, private val like
         render(b, k % cols * TILE, k / cols * TILE)
         b.copyPixelsToBuffer(ByteBuffer.wrap(t))
         tiles[k] = t
-        origin?.set(k, t.copyOf())
-    }
-
-    /** Draws every tile holding raster px [r], clamped into the raster */
-    fun make(r: Rect) {
-        for (ty in r.top.coerceIn(0, h - 1) / TILE..(r.bottom - 1).coerceIn(0, h - 1) / TILE)
-            for (tx in r.left.coerceIn(0, w - 1) / TILE..(r.right - 1).coerceIn(0, w - 1) / TILE) tile(ty * cols + tx)
     }
 
     fun recycle() { scratch?.recycle() }
@@ -159,30 +139,30 @@ class Tiles(val id: String, val w: Int, val h: Int, val levels: List<Array<Bitma
 /** Paint() anti-aliases since API 31: shared tile edges would show a grid */
 fun tilePaint() = Paint().apply { isAntiAlias = false }
 
+private val tileClip = ThreadLocal.withInitial { Rect() }
+
 /** [unit] px per tile px, tile 0 at ([x0], [y0]); [blank] — paints a missing tile's rect, null — skipped */
 fun Canvas.drawTiles(tiles: Array<Bitmap?>, cols: Int, unit: Float, paint: Paint, r: RectF, blank: Paint? = null, x0: Float = 0f, y0: Float = 0f) {
+    if (tiles.isEmpty()) return
+    val clip = tileClip.get()
+    if (!getClipBounds(clip)) return
     val side = TILE * unit
-    for (k in tiles.indices) {
-        val t = tiles[k]
-        if (t == null && blank == null) continue
-        val c = k % cols
-        val row = k / cols
-        r.set(x0 + c * side, y0 + row * side, x0 + (c + 1) * side, y0 + (row + 1) * side)
-        if (quickReject(r.left, r.top, r.right, r.bottom)) continue
-        if (t != null) drawBitmap(t, null, r, paint) else if (blank != null) drawRect(r, blank)
-    }
-}
-
-private fun ByteArray.halveInto(out: ByteArray, bpp: Int, dx: Int, dy: Int) {
-    val row = TILE * bpp
-    for (y in 0 until HALF) {
-        val a = 2 * y * row
-        val b = a + row
-        val o = (dy * HALF + y) * row + dx * HALF * bpp
-        for (x in 0 until HALF) for (c in 0 until bpp) {
-            val i = 2 * x * bpp + c
-            out[o + x * bpp + c] = (((this[a + i].toInt() and 0xFF) + (this[a + i + bpp].toInt() and 0xFF) +
-                (this[b + i].toInt() and 0xFF) + (this[b + i + bpp].toInt() and 0xFF) + 2) shr 2).toByte()
+    // Canvas rounds local clip bounds to integers.
+    val firstCol = floor((clip.left - 1f - x0) / side).toInt().coerceAtLeast(0)
+    val lastCol = floor((clip.right + 1f - x0) / side).toInt().coerceAtMost(cols - 1)
+    if (firstCol > lastCol) return
+    val firstRow = floor((clip.top - 1f - y0) / side).toInt().coerceAtLeast(0)
+    val lastRow = floor((clip.bottom + 1f - y0) / side).toInt().coerceAtMost(tiles.lastIndex / cols)
+    for (row in firstRow..lastRow) {
+        val base = row * cols
+        val top = y0 + row * side
+        val bottom = y0 + (row + 1) * side
+        for (col in firstCol..minOf(lastCol, tiles.lastIndex - base)) {
+            val t = tiles[base + col]
+            if (t == null && blank == null) continue
+            r.set(x0 + col * side, top, x0 + (col + 1) * side, bottom)
+            if (quickReject(r.left, r.top, r.right, r.bottom)) continue
+            if (t != null) drawBitmap(t, null, r, paint) else if (blank != null) drawRect(r, blank)
         }
     }
 }
@@ -205,7 +185,7 @@ internal fun Bitmap.sampleTile(w: Int, h: Int, n: Int, tx: Int, ty: Int, scratch
                 val sy = y * 2 + dy
                 if (sx >= cols || sy >= rows) continue
                 fill(level - 1, sx, sy)
-                scratch[level - 1].halveInto(out, 4, dx, dy)
+                Kernels.halveInto(scratch[level - 1], out, TILE, 4, dx, dy)
             }
         }
         out.clampPad(vw, vh, 4)
@@ -224,7 +204,7 @@ private fun halve(below: Array<Bitmap?>, cols: Int, rows: Int, cx: Int, cy: Int,
         like = t
         val bpp = t.bpp
         t.copyPixelsToBuffer(ByteBuffer.wrap(sub))
-        sub.halveInto(out, bpp, dx, dy)
+        Kernels.halveInto(sub, out, TILE, bpp, dx, dy)
     }
     val t = like ?: return null
     out.clampPad(vw, vh, t.bpp)

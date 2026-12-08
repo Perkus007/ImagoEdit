@@ -1,4 +1,4 @@
-// Pixel loops of brush strokes (Stroke.kt Dab: visits), of the Finger smudge (Blur.kt Smear.dab), of Replace color, Shadows/Highlights, Sharpness and Grain
+// Pixel loops of brush strokes (Stroke.kt Dab: visits), of Replace color, Shadows/Highlights, Sharpness and Grain
 // (Correction.kt), of directional blur (Effect.kt Streaked), of the brushes' edge-aware mode (Edges.kt); Kotlin side — Kernels.kt
 #include <android/bitmap.h>
 #include <jni.h>
@@ -21,11 +21,88 @@ static inline int span(float x, float y, float r2, float cy, int* lo, int* hi) {
     return 1;
 }
 
-/* Dab.visit: the dab at (x, y), radius r, into the bw×bh block at (bx, by) (stride B a row). cur — each px's visit going on, acc — its done ones;
-the dab before at (px, py) (NaN — none) tells a visit going on from a new one. lut[0..n] — flow·tip by squared distance / r². out (NULL — none) gets acc over cur.
-m (NULL — none) — the dab's Edges cut, mw×mh px from (mx, my), 0 past them: scales lut */
-static void visit(float x, float y, float px, float py, float r, int bx, int by, int bw, int bh, int stride, const jint* lut, int n,
-                  uint8_t* acc, uint8_t* cur, uint8_t* out, const uint8_t* m, int mx, int my, int mw, int mh) {
+/* Inclusive range of pixel squares intersecting the disk on a row centered dy from it. */
+static inline int ink_span(float x, float dy, float r2, int* lo, int* hi) {
+    float near = fmaxf(0.f, fabsf(dy) - 0.5f);
+    float d = r2 - near * near;
+    if (d <= 0.f) return 0;
+    float half = sqrtf(d);
+    *lo = (int) floorf(x - half);
+    *hi = (int) ceilf(x + half) - 1;
+    return 1;
+}
+
+static inline float ink_tip(const jint* lut, int n, float index) {
+    if (index >= n) return lut[n];
+    int j = (int) index;
+    return lut[j] + (index - j) * (lut[j + 1] - lut[j]);
+}
+
+/* Interior pixels sample the profile directly. At the perimeter, integrate only the part of the pixel inside the disk. */
+static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh, int stride, const jint* lut, int n,
+                      uint16_t* state, uint8_t* out, const uint8_t* mask, int mx, int my, int mw, int mh) {
+    float r2 = r * r, scale = n / r2;
+    float inner = r - 0.707107f, inner2 = r >= 2.f ? inner * inner : -1.f;
+    int hard = lut[n] == lut[0];
+    int top = (int) floorf(y - r), bottom = (int) ceilf(y + r);
+    if (top < by) top = by;
+    if (bottom > by + bh) bottom = by + bh;
+    for (int row = top; row < bottom; row++) {
+        if (mask && (row < my || row >= my + mh)) continue;
+        float dy = (row - y) + 0.5f, dy2 = dy * dy;
+        int lo, hi;
+        if (!ink_span(x, dy, r2, &lo, &hi)) continue;
+        if (lo < bx) lo = bx;
+        if (hi >= bx + bw) hi = bx + bw - 1;
+        if (mask && lo < mx) lo = mx;
+        if (mask && hi >= mx + mw) hi = mx + mw - 1;
+        if (lo > hi) continue;
+        const uint8_t* mr = mask ? mask + (size_t) (row - my) * mw : NULL;
+        float low = fmaxf(-r, dy - 0.5f), height = (fminf(r, dy + 0.5f) - low) * 0.25f;
+        float chord[4], sub_y2[4];
+        for (int s = 0; s < 4; s++) {
+            float sy = low + (s + 0.5f) * height;
+            sub_y2[s] = sy * sy;
+            chord[s] = sqrtf(fmaxf(0.f, r2 - sub_y2[s]));
+        }
+        int i = (row - by) * stride + lo - bx;
+        for (int col = lo; col <= hi; col++, i++) {
+            if (state[i] == UINT16_MAX || (mr && !mr[col - mx])) continue;
+            float dx = (col - x) + 0.5f, d2 = dx * dx + dy2;
+            float amount;
+            if (d2 <= inner2) {
+                amount = hard ? lut[0] : ink_tip(lut, n, d2 * scale);
+            } else {
+                amount = 0.f;
+                for (int s = 0; s < 4; s++) {
+                    float a = fmaxf(dx - 0.5f, -chord[s]), b = fminf(dx + 0.5f, chord[s]);
+                    if (b <= a) continue;
+                    float tip = lut[0];
+                    if (!hard) {
+                        float mid = (a + b) * 0.5f, off = (b - a) * 0.28867513f;
+                        float u = mid - off, v = mid + off;
+                        tip = 0.5f * (ink_tip(lut, n, (u * u + sub_y2[s]) * scale) +
+                                      ink_tip(lut, n, (v * v + sub_y2[s]) * scale));
+                    }
+                    amount += (b - a) * tip;
+                }
+                amount *= height;
+            }
+            if (mr) amount *= mr[col - mx] / 255.f;
+            uint32_t src = (uint32_t) (amount + 0.5f), dst = state[i];
+            dst += (src * (65535u - dst) + 32767u) / 65535u;
+            state[i] = (uint16_t) dst;
+            out[i] = (uint8_t) ((dst + 128u) / 257u);
+        }
+    }
+}
+
+static void visit(float x, float y, float px, float py, float r, int bx, int by, int bw, int bh, int stride, int drawing, const jint* lut, int n,
+                  uint16_t* state, uint8_t* out, const uint8_t* m, int mx, int my, int mw, int mh) {
+    if (drawing) {
+        paint_dab(x, y, r, bx, by, bw, bh, stride, lut, n, state, out, m, mx, my, mw, mh);
+        return;
+    }
     float r2 = r * r, k = n / r2;
     int top = (int) floorf(y - r), bottom = (int) ceilf(y + r);
     if (top < by) top = by;
@@ -42,15 +119,15 @@ static void visit(float x, float y, float px, float py, float r, int bx, int by,
         for (int col = lo; col <= hi; col++, i++) {
             float dx = col + 0.5f - x;
             int j = (int) ((dx * dx + dy2) * k);
-            int v = lut[j < n ? j : n], c = cur[i];
+            int v = lut[j < n ? j : n], acc = state[i] >> 8, c = state[i] & 255;
             if (m) v = mr && col >= mx && col < mx + mw ? (v * mr[col - mx] + 127) / 255 : 0;
             if (col < plo || col > phi) { // a new visit: the last one is done
-                if (c) acc[i] = (uint8_t) over(acc[i], c);
+                acc = over(acc, c);
                 c = 0;
             }
             if (v > c) c = v;
-            cur[i] = (uint8_t) c;
-            if (out) out[i] = (uint8_t) over(acc[i], c);
+            state[i] = (uint16_t) ((acc << 8) | c);
+            if (out) out[i] = (uint8_t) over(acc, c);
         }
     }
 }
@@ -60,74 +137,81 @@ static void visit(float x, float y, float px, float py, float r, int bx, int by,
 #define FREE(a, p, mode) if (p) (*env)->ReleasePrimitiveArrayCritical(env, a, p, mode)
 
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visit(JNIEnv* env, jobject thiz, jfloat x, jfloat y, jfloat px, jfloat py, jfloat r,
-    jint bx, jint by, jint bw, jint bh, jint stride, jintArray lut, jbyteArray acc, jbyteArray cur, jbyteArray out, jbyteArray mask, jint mx, jint my, jint mw, jint mh) {
-    if (mask && (mw < 0 || mh < 0 || (size_t) (*env)->GetArrayLength(env, mask) < (size_t) mw * (size_t) mh)) {
+    jint bx, jint by, jint side, jboolean drawing, jintArray lut, jshortArray state, jbyteArray out, jbyteArray mask, jint mx, jint my, jint mw, jint mh) {
+    if (mask && (mw <= 0 || mh <= 0 || (*env)->GetArrayLength(env, mask) / mw < mh)) {
         (*env)->ThrowNew(env, (*env)->FindClass(env, "java/io/IOException"), "Bad mask");
         return;
     }
     int n = (*env)->GetArrayLength(env, lut) - 1;
     jint* l = HOLD(lut);
-    uint8_t* a = l ? HOLD(acc) : NULL;
-    uint8_t* c = a ? HOLD(cur) : NULL;
-    uint8_t* o = c && out ? HOLD(out) : NULL;
-    uint8_t* m = c && (!out || o) && mask ? HOLD(mask) : NULL;
-    if (c && (!out || o) && (!mask || m)) visit(x, y, px, py, r, bx, by, bw, bh, stride, l, n, a, c, o, m, mx, my, mw, mh);
+    uint16_t* a = l ? HOLD(state) : NULL;
+    uint8_t* o = a ? HOLD(out) : NULL;
+    uint8_t* m = o && mask ? HOLD(mask) : NULL;
+    if (o && (!mask || m)) visit(x, y, px, py, r, bx, by, side, side, side, drawing, l, n, a, o, m, mx, my, mw, mh);
     FREE(mask, m, JNI_ABORT);
     FREE(out, o, 0);
-    FREE(cur, c, 0);
-    FREE(acc, a, 0);
+    FREE(state, a, 0);
     FREE(lut, l, JNI_ABORT);
 }
 
-/* Every dab of xy (× s) reaching the block, in order; acc gets the coverage, clear past the block. acc, cur: as long, cleared here */
-JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visits(JNIEnv* env, jobject thiz, jfloatArray xy, jfloat s, jfloat r,
-    jint bx, jint by, jint bw, jint bh, jint stride, jintArray lut, jbyteArray acc, jbyteArray cur) {
-    int n = (*env)->GetArrayLength(env, lut) - 1, dabs = (*env)->GetArrayLength(env, xy) / 2;
-    size_t size = (size_t) (*env)->GetArrayLength(env, acc);
+/* Dabs reaching the block from the given ranges, in order. */
+JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visits(JNIEnv* env, jobject thiz, jfloatArray xy, jintArray ranges, jint rangeEnd,
+    jfloat s, jfloat r, jint bx, jint by, jint bw, jint bh, jint stride, jboolean drawing, jintArray lut, jshortArray state, jbyteArray out) {
+    int n = (*env)->GetArrayLength(env, lut) - 1;
+    size_t size = (size_t) (*env)->GetArrayLength(env, out);
     float* p = HOLD(xy);
-    jint* l = p ? HOLD(lut) : NULL;
-    uint8_t* a = l ? HOLD(acc) : NULL;
-    uint8_t* c = a ? HOLD(cur) : NULL;
-    if (c) {
-        memset(a, 0, size);
-        memset(c, 0, size);
-        for (int i = 0; i < dabs; i++) {
-            float x = p[2 * i] * s, y = p[2 * i + 1] * s;
-            if (x + r > bx && y + r > by && x - r < bx + bw && y - r < by + bh)
-                visit(x, y, i ? p[2 * i - 2] * s : NAN, i ? p[2 * i - 1] * s : NAN, r, bx, by, bw, bh, stride, l, n, a, c, NULL, NULL, 0, 0, 0, 0);
-        }
-        for (size_t i = 0; i < size; i++) a[i] = (uint8_t) over(a[i], c[i]);
-    }
-    FREE(cur, c, 0);
-    FREE(acc, a, 0);
-    FREE(lut, l, JNI_ABORT);
-    FREE(xy, p, JNI_ABORT);
-}
-
-JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_smear(JNIEnv* env, jobject thiz, jintArray profile, jbyteArray source, jbyteArray fp, jint n, jint fx, jint fy) {
-    jint* m = HOLD(profile);
-    uint8_t* src = m ? HOLD(source) : NULL;
-    uint8_t* f = src ? HOLD(fp) : NULL;
-    if (f) {
-        int stride = 4 * (n + 1);
-        int tl = (256 - fx) * (256 - fy), tr = fx * (256 - fy);
-        int bl = (256 - fx) * fy, br = fx * fy;
-        for (int y = 0; y < n; y++) {
-            const uint8_t* s = src + y * stride;
-            for (int x = 0; x < n; x++, s += 4) {
-                int k = y * n + x, w = m[k];
-                if (!w) continue;
-                uint8_t* dst = f + 4 * k;
-                for (int c = 0; c < 4; c++) {
-                    int v = (tl * s[c] + tr * s[4 + c] + bl * s[stride + c] + br * s[stride + 4 + c] + 32768) >> 16;
-                    dst[c] = (uint8_t) (((256 - w) * dst[c] + w * v + 128) >> 8);
-                }
+    jint* bounds = p ? HOLD(ranges) : NULL;
+    jint* l = bounds ? HOLD(lut) : NULL;
+    uint16_t* a = l ? HOLD(state) : NULL;
+    uint8_t* o = a ? HOLD(out) : NULL;
+    if (o) {
+        memset(a, 0, size * sizeof(*a));
+        memset(o, 0, size);
+        for (int j = 0; j < rangeEnd; j += 2) {
+            for (int i = bounds[j]; i < bounds[j + 1]; i++) {
+                float x = p[2 * i] * s, y = p[2 * i + 1] * s;
+                if (x + r > bx && y + r > by && x - r < bx + bw && y - r < by + bh)
+                    visit(x, y, i ? p[2 * i - 2] * s : NAN, i ? p[2 * i - 1] * s : NAN, r, bx, by, bw, bh, stride, drawing, l, n,
+                          a, drawing ? o : NULL, NULL, 0, 0, 0, 0);
             }
         }
     }
-    FREE(fp, f, 0);
-    FREE(source, src, JNI_ABORT);
-    FREE(profile, m, JNI_ABORT);
+    if (o && !drawing) {
+        for (size_t i = 0; i < size; i++) o[i] = (uint8_t) over(a[i] >> 8, a[i] & 255);
+    }
+    FREE(out, o, 0);
+    FREE(state, a, JNI_ABORT);
+    FREE(lut, l, JNI_ABORT);
+    FREE(ranges, bounds, JNI_ABORT);
+    FREE(xy, p, JNI_ABORT);
+}
+
+static inline void halve_into(const uint8_t* restrict src, uint8_t* restrict dst, int side, int bpp, int dx, int dy) {
+    int half = side / 2, row = side * bpp;
+    for (int y = 0; y < half; y++) {
+        const uint8_t* top = src + 2 * y * row;
+        const uint8_t* bottom = top + row;
+        uint8_t* out = dst + (dy * half + y) * row + dx * half * bpp;
+        for (int x = 0; x < half; x++) {
+            for (int c = 0; c < bpp; c++)
+                out[c] = (uint8_t) ((top[c] + top[c + bpp] + bottom[c] + bottom[c + bpp] + 2) >> 2);
+            top += 2 * bpp;
+            bottom += 2 * bpp;
+            out += bpp;
+        }
+    }
+}
+
+JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_halveInto(JNIEnv* env, jobject thiz, jbyteArray src, jbyteArray dst,
+    jint side, jint bpp, jint dx, jint dy) {
+    uint8_t* in = HOLD(src);
+    uint8_t* out = in ? HOLD(dst) : NULL;
+    if (out) {
+        if (bpp == 1) halve_into(in, out, side, 1, dx, dy);
+        else halve_into(in, out, side, 4, dx, dy);
+    }
+    FREE(dst, out, 0);
+    FREE(src, in, JNI_ABORT);
 }
 
 /* Replace color, in Oklab (perceptually even). Px within the threshold's distance of a sample are replaced fully, a soft rim past it partly. Each sample on
@@ -809,6 +893,23 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_grain(JNIEnv* env,
     unlock_px(env, out, pixels, NULL, NULL, err);
 }
 
+/* Blur alpha and alpha squared together as premultiplied RGBA. */
+JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_glowAlphaMoments(JNIEnv* env, jobject thiz, jobject bitmap) {
+    AndroidBitmapInfo info;
+    uint8_t* pixels = lock_px(env, bitmap, &info);
+    if (pixels) {
+        for (uint32_t y = 0; y < info.height; y++) {
+            uint32_t* row = (uint32_t*) (pixels + (size_t) y * info.stride);
+            for (uint32_t x = 0; x < info.width; x++) {
+                uint32_t alpha = row[x] >> 24;
+                uint32_t squared = alpha * alpha / 255u;
+                row[x] = (alpha << 24) | squared * 0x010101u;
+            }
+        }
+    }
+    unlock_px(env, bitmap, pixels, NULL, NULL, pixels ? NULL : "Can't write the glow bitmap");
+}
+
 /* Streaked's src: px (along, across) of a line, clamped into src */
 typedef struct {
     const uint8_t* px;
@@ -964,7 +1065,7 @@ circle (x, y), r that Dab.visit holds, joined to it through px with some, 4-conn
 8-connected px held less than fully, off the circle's edge, at most `hole` of them (specks, a dotted line inside an area) — are held fully: a wall crossing the
 dab touches its edge. Each px' likeness is found once; the joined px and the gaps reaching the edge by scanline floods, only the rest — enclosed — px by px */
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_edges(JNIEnv* env, jobject thiz, jbyteArray src, jint x0, jint y0, jint w, jint h, jfloat x, jfloat y,
-    jfloat r, jint tolerance, jint limit, jint hole, jbyteArray out) {
+    jfloat r, jboolean antialias, jint tolerance, jint limit, jint hole, jbyteArray out) {
     size_t n = w > 0 && h > 0 ? (size_t) w * (size_t) h : 0, cap = 1024;
     const char* err = !n || n > INT_MAX || (size_t) (*env)->GetArrayLength(env, src) / 4 < n || (size_t) (*env)->GetArrayLength(env, out) < n ? "Bad edges" : NULL;
     int* lo = !err ? malloc(2 * (size_t) h * sizeof(int)) : NULL;
@@ -978,7 +1079,9 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_edges(JNIEnv* env,
         float r2 = r * r;
         memset(o, 0, n);
         for (int j = 0; j < h; j++) {
-            if (!span(x, y, r2, (float) (y0 + j) + 0.5f, &lo[j], &hi[j])) {
+            float row = (float) (y0 + j);
+            int covered = antialias ? ink_span(x, (row - y) + 0.5f, r2, &lo[j], &hi[j]) : span(x, y, r2, row + 0.5f, &lo[j], &hi[j]);
+            if (!covered) {
                 lo[j] = 1;
                 hi[j] = 0;
                 continue;

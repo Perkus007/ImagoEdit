@@ -75,14 +75,28 @@ fun streak(deg: Int, length: Float): FilterOn = { w, h, m ->
     Streaked(w, h, d[0] / k, d[1] / k, length * k)
 }
 
-/** Shadow, glow: the layer's alpha where [sel] selects (none — all of it), blurred by σ [sigma] canvas px, in place; only the alpha counts */
-fun castShape(sigma: Float, sel: Selection?): FilterOn = { w, h, m ->
-    val b = Blurred(w, h, sigma * m.scale(), BLUR_EXACT)
-    Filter { out, x0, y0, render ->
-        b.into(out, x0, y0) { px, x, y ->
-            render(px, x, y)
-            if (sel != null) Canvas(px).run { translate(-x.toFloat(), -y.toFloat()); keepSelected(sel, m, true) }
+/** Shadow and glow blur the selected layer alpha. Inner glow also blurs its second moment. */
+internal class CastShape(w: Int, h: Int, private val m: Matrix, sigma: Float, private val sel: Selection?, val inner: Boolean) {
+    val contour = inner && sel != null
+    private val spread = sigma * m.scale()
+    // Transparent surroundings at the raster edge, aligned to the blur's downsampling grid.
+    private val pad = if (inner && spread > 0f) ((blurReach(spread) + TILE - 1) / TILE) * TILE else 0
+    private val blurred = Blurred(w + 2 * pad, h + 2 * pad, spread, BLUR_EXACT)
+
+    fun into(out: Bitmap, inside: Bitmap?, x0: Int, y0: Int, glowGain: Float?, render: (Bitmap, Int, Int) -> Unit): Boolean {
+        val selected: (Bitmap, Int, Int) -> Unit = { px, x, y ->
+            val left = x - pad
+            val top = y - pad
+            render(px, left, top)
+            if (sel != null) Canvas(px).run {
+                translate(-left.toFloat(), -top.toFloat())
+                keepSelected(sel, m, true)
+            }
+            if (inner) Kernels.glowAlphaMoments(px)
         }
+        if (glowGain != null) return blurred.glowInto(out, inside, x0 + pad, y0 + pad, glowGain, contour, selected)
+        blurred.into(out, x0 + pad, y0 + pad, selected)
+        return false
     }
 }
 
@@ -95,8 +109,9 @@ fun castFilter(color: Int, gain: Float) = ColorMatrixColorFilter(floatArrayOf(
 
 private val behind = Paint().apply { blendMode = BlendMode.DST_OVER }
 
-/** [e] drawn onto the px on this canvas (raster px; [m] — canvas px → them): behind them where [sel] selects (none — everywhere), over them elsewhere */
-fun Canvas.cast(sel: Selection?, m: Matrix, e: (Canvas) -> Unit) {
+/** Casts [e] onto the layer, using [m] to map the selection to raster px. */
+fun Canvas.cast(sel: Selection?, m: Matrix, contour: Boolean, e: (Canvas) -> Unit) {
+    if (contour) return e(this)
     saveClipLayer(behind)
     e(this)
     if (sel != null) keepSelected(sel, m, true)
@@ -108,25 +123,34 @@ fun Canvas.cast(sel: Selection?, m: Matrix, e: (Canvas) -> Unit) {
     restore()
 }
 
-/** Shadow, glow baked: castShape moved by ([dx], [dy]) canvas px (whole raster px) in [color] at [gain]× its alpha, cast onto the layer's px */
-class Cast(private val sigma: Float, private val dx: Float, private val dy: Float, color: Int, gain: Float, private val sel: Selection?) {
-    private val paint = Paint().apply { colorFilter = castFilter(color, gain) } // only read: threads share it
+/** Bakes shadow or glow, with the cast shape moved by ([dx], [dy]) canvas px and tinted by [color] at [gain]× its alpha. */
+class Cast(private val sigma: Float, private val dx: Float, private val dy: Float, color: Int, gain: Float, private val sel: Selection?, inner: Boolean, glow: Boolean) {
+    private val glowGain = gain.takeIf { glow }
+    private val paint = Paint().apply { colorFilter = castFilter(color, if (glow) 1f else gain) } // only read: threads share it
+    private val twoSided = inner && sigma > 0f
+    private val insidePaint = if (twoSided && sel == null) Paint(paint).apply { blendMode = BlendMode.SRC_ATOP } else null
 
     fun filter(w: Int, h: Int, m: Matrix): Filter {
-        val shape = castShape(sigma, sel)(w, h, m)
+        val shape = CastShape(w, h, m, sigma, sel, twoSided)
         val d = m.vector(dx, dy)
         val ix = d[0].roundToInt()
         val iy = d[1].roundToInt()
         return Filter { out, x0, y0, render ->
             val e = out.blankLike(out.width, out.height)
+            var inside: Bitmap? = null
             try {
-                shape.into(e, x0 - ix, y0 - iy, render)
+                val b = if (insidePaint != null) out.blankLike(out.width, out.height).also { inside = it } else null
+                val covered = shape.into(e, b, x0 - ix, y0 - iy, glowGain, render)
                 render(out, x0, y0)
                 Canvas(out).run {
                     translate(-x0.toFloat(), -y0.toFloat())
-                    cast(sel, m) { it.drawBitmap(e, x0.toFloat(), y0.toFloat(), paint) }
+                    if (covered && b != null) drawBitmap(b, x0.toFloat(), y0.toFloat(), insidePaint)
+                    cast(sel, m, shape.contour) { it.drawBitmap(e, x0.toFloat(), y0.toFloat(), paint) }
                 }
-            } finally { e.recycle() }
+            } finally {
+                inside?.recycle()
+                e.recycle()
+            }
         }
     }
 }

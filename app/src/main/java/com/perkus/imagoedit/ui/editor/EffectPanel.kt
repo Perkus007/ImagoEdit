@@ -47,10 +47,11 @@ import androidx.compose.ui.unit.dp
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.ANGLES
 import com.perkus.imagoedit.data.AppSettings
+import com.perkus.imagoedit.data.BoolOption
 import com.perkus.imagoedit.data.Cast
+import com.perkus.imagoedit.data.CastShape
 import com.perkus.imagoedit.data.Effect
 import com.perkus.imagoedit.data.Figure
-import com.perkus.imagoedit.data.Filter
 import com.perkus.imagoedit.data.FilterOn
 import com.perkus.imagoedit.data.FloatOption
 import com.perkus.imagoedit.data.IntOption
@@ -75,7 +76,6 @@ import com.perkus.imagoedit.data.built
 import com.perkus.imagoedit.data.canvasToFile
 import com.perkus.imagoedit.data.cast
 import com.perkus.imagoedit.data.castFilter
-import com.perkus.imagoedit.data.castShape
 import com.perkus.imagoedit.data.castSigma
 import com.perkus.imagoedit.data.composite
 import com.perkus.imagoedit.data.drawTiles
@@ -96,6 +96,7 @@ import com.perkus.imagoedit.data.sampleTile
 import com.perkus.imagoedit.data.streak
 import com.perkus.imagoedit.data.streakLength
 import com.perkus.imagoedit.data.tilePaint
+import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.Bounds
 import com.perkus.imagoedit.ui.common.trackBounds
 import com.perkus.imagoedit.ui.theme.BtnGray
@@ -147,6 +148,7 @@ class EffectOptions(settings: AppSettings) {
     val glowBlur = IntOption(settings, "effect.glow.blur", PERCENT, 25)
     val glowIntensity = IntOption(settings, "effect.glow.intensity", PERCENT, 50)
     val glowColor = ColorOptions(settings, "effect.glow.color", GLOW_COLOR)
+    val glowInside = BoolOption(settings, "effect.glow.inside", false)
 }
 
 /** Blurs preview the bake's raster, with a whole-area frame and visible detail tiles. Shadow and Glow preview the selected shape and cast it while drawing. */
@@ -163,6 +165,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     private val side = sqrt(cw.toFloat() * ch)
     private val toFile = l.canvasToFile()
     private val casts = kind == Effect.Shadow || kind == Effect.Glow
+    private val glowInside get() = kind == Effect.Glow && o.glowInside.value
 
     /** File px sampled for Shadow and Glow. */
     private val region = if (!casts) Rect() else Rect(own).run {
@@ -185,7 +188,10 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
         postScale(1f / (1 shl n), 1f / (1 shl n))
     }
 
-    private var shown by mutableStateOf<Grid?>(null)
+    private class CastFrame(val main: Grid, val inner: Grid?, val contour: Boolean) {
+        fun recycle() { main.recycle(); inner?.recycle() }
+    }
+    private var shown by mutableStateOf<CastFrame?>(null)
     private val view = MutableStateFlow<Spot?>(null)
     private class BlurFrame(val grid: Grid, val toLayer: Matrix, val lastLevel: Int) {
         fun hasLevel(n: Int) = (minOf(n, lastLevel) - grid.at.n) in grid.px.levels.indices
@@ -222,6 +228,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     private val copy = tilePaint() // workers' only
     private val replace = tilePaint().apply { blendMode = BlendMode.SRC }
     private val tinted = tilePaint()
+    private val tintedInside = tilePaint().apply { blendMode = BlendMode.SRC_ATOP }
     private var tint: Pair<Int, Float>? = null // tinted's color and gain
     private val cell = RectF()
     private val clip = RectF(region)
@@ -261,7 +268,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
                 val g = gain().takeIf { it > 0f } ?: return null
                 val shape = Rect(own).takeIf { sel == null || it.intersect(sel.reach.bounds) } ?: return null
                 val d = shift()
-                f = Cast(spread, d[0], d[1], color(), g, sel)::filter
+                f = Cast(spread, d[0], d[1], color(), g, sel, glowInside, kind == Effect.Glow)::filter
                 reach = shape.apply { offset(d[0].roundToInt(), d[1].roundToInt()); blurReach(spread).let { inset(-it, -it) } }
             }
         }
@@ -271,16 +278,30 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     suspend fun preview() {
         if (!bakes || (casts && region.isEmpty)) return
         var base: Array<Bitmap?>? = null
+        var next: CastFrame? = null
         try {
             if (!casts) return previewBlurs()
             val b = withContext(Dispatchers.Default) { sampled().also { base = it } }
-            snapshotFlow(::setting).conflate().collect { (sigma, _) ->
-                val g = withContext(Dispatchers.Default) { made(castShape(sigma, sel)(rw, rh, toRaster), b) }
+            var previous: Pair<Pair<Float, Boolean>, CastShape>? = null
+            snapshotFlow {
+                val sigma = setting().first
+                val glowGain = if (kind == Effect.Glow) gain() else null
+                (sigma to (glowInside && sigma > 0f)) to glowGain
+            }.conflate().collect { (settings, glowGain) ->
+                withContext(Dispatchers.Default) {
+                    val (sigma, inside) = settings
+                    val shape = previous?.takeIf { it.first == settings }?.second ?: CastShape(rw, rh, toRaster, sigma, sel, inside).also {
+                        previous = settings to it
+                    }
+                    next = made(shape, glowGain, b)
+                }
                 val old = shown
-                shown = g
+                shown = next
+                next = null
                 old?.recycle()
             }
         } finally {
+            next?.recycle()
             val g = shown
             shown = null
             g?.recycle()
@@ -318,14 +339,32 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
         return tiles
     }
 
-    /** [f]'s tiles that change over [base], with smaller copies: new ones, the old may still be on screen. Off the main thread */
-    private fun made(f: Filter, base: Array<Bitmap?>): Grid? {
+    /** Cast masks and their smaller copies, built off the main thread. */
+    private fun made(shape: CastShape, glowGain: Float?, base: Array<Bitmap?>): CastFrame {
         val out = arrayOfNulls<Bitmap>(base.size)
-        parallel(out.size) { wk, k ->
-            val d = reader(wk)
-            out[k] = patchTile(src).also { f.into(it, k % cols * TILE, k / cols * TILE) { b, x, y -> d.draw(base, b, x, y) } }
+        val interior = if (shape.inner && !shape.contour) arrayOfNulls<Bitmap>(base.size) else null
+        fun grid(tiles: Array<Bitmap?>) = built("", rw, rh, tiles)?.let { Grid(Spot(region, n), it, region.left.toFloat(), region.top.toFloat()) }
+        var main: Grid? = null
+        try {
+            parallel(out.size) { wk, k ->
+                val d = reader(wk)
+                val x = k % cols * TILE
+                val y = k / cols * TILE
+                val b = patchTile(src)
+                out[k] = b
+                val insideTile = d.px.takeIf { interior != null }
+                val covered = shape.into(b, insideTile, x, y, glowGain) { px, left, top -> d.draw(base, px, left, top) }
+                if (interior != null && covered) {
+                    interior[k] = d.px.copy(Bitmap.Config.ARGB_8888, true) ?: throw OutOfMemoryError()
+                }
+            }
+            main = checkNotNull(grid(out))
+            return CastFrame(main, interior?.let(::grid), shape.contour)
+        } catch (e: Throwable) {
+            if (main != null) main.recycle() else out.forEach { it?.recycle() }
+            interior?.forEach { it?.recycle() }
+            throw e
         }
-        return built("", rw, rh, out)?.let { Grid(Spot(region, n), it, region.left.toFloat(), region.top.toFloat()) }
     }
 
     private suspend fun previewBlurs() = snapshotFlow(::stroke).collectLatest { s ->
@@ -443,11 +482,23 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
         if (!casts) return drawBlur(c, filter, level)
         val g = shown ?: return
-        val t = color() to gain()
-        if (t.second <= 0f) return
-        if (t != tint) { tinted.colorFilter = castFilter(t.first, t.second); tint = t }
+        val gain = gain()
+        if (gain <= 0f) return
+        val t = color() to (if (kind == Effect.Glow) 1f else gain)
+        if (t != tint) {
+            val colorFilter = castFilter(t.first, t.second)
+            tinted.colorFilter = colorFilter
+            tintedInside.colorFilter = colorFilter
+            tint = t
+        }
+        if (glowInside) g.inner?.let {
+            c.save()
+            c.clipRect(clip)
+            it.draw(c, tintedInside, filter, cell, level)
+            c.restore()
+        }
         val d = shift().also { toFile.mapVectors(it) }
-        c.cast(sel, toFile) { u -> u.save(); u.translate(d[0], d[1]); u.clipRect(clip); g.draw(u, tinted, filter, cell, level); u.restore() }
+        c.cast(sel, toFile, g.contour) { u -> u.save(); u.translate(d[0], d[1]); u.clipRect(clip); g.main.draw(u, tinted, filter, cell, level); u.restore() }
     }
 }
 
@@ -509,17 +560,17 @@ private fun ShadowPanel(o: EffectOptions, dial: AngleDial, picture: PipetteSourc
     }) {}
 }
 
-/** Row 1: blur, color, ✓; row 2: intensity, Cancel */
 @Composable
-private fun GlowPanel(o: EffectOptions, picture: PipetteSource, onPopup: (OpenPopup?) -> Unit, modifier: Modifier, onCancel: () -> Unit, onConfirm: () -> Unit) =
+private fun GlowPanel(o: EffectOptions, picture: PipetteSource, onPopup: (OpenPopup?) -> Unit, modifier: Modifier, onCancel: () -> Unit, onConfirm: () -> Unit) {
     BottomPanel(false, null, modifier, buttons = {
         EffectSlider(R.string.tool_blur, GLOW_LABELS, o.glowBlur)
         ColorBtn(o.glowColor, null, picture, onPopup, Modifier, BTN)
-        ConfirmBtn(onConfirm)
+        ToolBtn(if (o.glowInside.value) AppIcons.HalftoneDouble else AppIcons.HalftoneSingle) { o.glowInside.value = !o.glowInside.value }
     }, more = {
         EffectSlider(R.string.intensity, GLOW_LABELS, o.glowIntensity)
-        CancelBtn(onCancel)
+        ConfirmButtons(onCancel, onConfirm)
     }) {}
+}
 
 @Composable
 private fun RowScope.EffectSlider(label: Int, labels: List<Int>, o: IntOption, suffix: String = "%") =

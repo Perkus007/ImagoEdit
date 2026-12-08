@@ -92,7 +92,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - **Eraser**: the same settings. It writes a mask, the layer's pixels stay unchanged.
 - **Stamp**: clone from a source point that keeps its offset, with a live preview.
 - **Healing brush**: clones texture and blends it into the surrounding color and light.
-- **Blur**: separate controls for adjusting the blur intensity and the distance pixels are shifted along the stroke line. Set the offset to 0% to keep the blur centered in place.
+- **Blur** applies Gaussian blur along the stroke, with adjustable brush size, hardness, and blur strength.
 - Brush size is set in screen units: zoom in for finer strokes.
 - **Edge-aware** mode (Drawing, Eraser, selection Brush): a stroke stays in the area under the brush center and stops at contrasting edges.
   Tolerance and limit are adjustable; your own strokes don't count as edges.
@@ -114,9 +114,15 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - Double-tap the canvas to fit the text into it, centered. Double-tap again to return the text to the size it started with, also centered.
 
 ### Fill / Stroke
-- Fill the selection (or the whole layer) with a color.
-- Stroke the selection outline, outside, centered or inside it.
-  Square and polygon outlines keep sharp corners.
+- **Fill**: fills the selection with color, or the entire canvas when there is no selection.
+  If the selection covers only part of the canvas, the fill is created on a separate layer
+  directly above the selected layer. A whole-canvas fill is applied to the selected layer.
+- **Stroke**: the outline of a selection or the visible pixels of a layer.
+* *Confirming the stroke creates it on a separate layer directly above the selected layer.*
+* *The stroke can sit outside, inside, or centered on the outline.*
+* *Rectangles and drawn polygons have sharp stroke corners by default.*
+* *The corner toggle is available in Stroke mode for sharp-cornered rectangular images and selections.*
+* *In «rounded corners» mode, the corners of the stroke become rounded, while the thickness remains uniform around the entire perimeter.*
 
 ### Transition
 - Fades the layer's opacity: **Linear** between two points, or **Radial** from the center of a circle or ellipse to its edge.
@@ -130,7 +136,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - **Gaussian blur** and **Directional blur**
 - With a selection, corrections and effects change only the inside of it.
 - **Shadow**: angle, offset, blur, color and opacity.
-- **Glow**: blur, color and intensity.
+- **Glow**: blur, color and intensity. Choose between outer glow and glow on both sides of the image or selection contour.
 - Angle knob: press and hold to show a dial, then move the finger around it.
   Near the dial the angle changes by 1°, farther away by 10°, then by 45°.
 
