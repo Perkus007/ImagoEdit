@@ -116,6 +116,7 @@ fun Stroke.rebased(from: Layer, to: Layer): Stroke {
 private const val TIP_LUT = 1024 // ступени профиля по квадрату расстояния до центра даба
 private const val MASK_EDGE = 64f // px уменьшенной маски мягкого мазка на спад края даба: грубее — край при растяжении неточен
 private const val HELD = 128 // покрытие, с которого кисть выделения берёт пиксель
+private const val SOFT_FLOW = 0.98 // мягкая кисть при 100% краски кладёт не весь центр за один даб, набираясь в мазке
 
 internal fun dabSpacing(r: Float, drawing: Boolean): Float {
     val spacing = maxOf(0.05f, 0.25f / r)
@@ -138,16 +139,7 @@ internal fun tip(y: Float, core: Float, drawing: Boolean, hardness: Float): Floa
     if (!drawing) return t * t * (3f - 2f * t)
     val smooth = t * t * t * (t * (6f * t - 15f) + 10f)
     if (hardness >= 1f) return smooth
-
-    // A linear gradient with smooth joins to the contour and the dense core.
-    val joinWidth = 1f / 16f
-    val toBoundary = minOf(t, 1f - t)
-    val half = if (toBoundary < joinWidth) {
-        val u = toBoundary / joinWidth
-        toBoundary * u * u * (1f - 0.5f * u)
-    } else toBoundary - 0.5f * joinWidth
-    val outer = half / (1f - joinWidth)
-    val broad = if (t > 0.5f) 1f - outer else outer
+    val broad = t * (2f - t)
     return broad + (smooth - broad) * hardness
 }
 
@@ -162,7 +154,11 @@ internal class Dab(val hardness: Float, val flow: Float, val spacing: Float = 0f
     val solid = hardness >= 1f && flow >= 1f
     private val core = dabCore(hardness, flow, spacing)
     private val paint = tilePaint().apply { isAntiAlias = drawing }
-    private val strength = if (drawing) (1.0 - (1.0 - flow).pow(spacing.toDouble())) * 65535 else flow * 255.0
+    private val strength = if (drawing) {
+        val soft = 1.0 - (1.0 - flow * SOFT_FLOW).pow(spacing.toDouble())
+        val full = 1.0 - (1.0 - flow).pow(spacing.toDouble())
+        (soft + (full - soft) * hardness * hardness) * 65535
+    } else flow * 255.0
     private val lut = IntArray(TIP_LUT + 1)
     private var lutR = 0f
 
