@@ -14,7 +14,7 @@ static inline int over(int a, int b) { return a + b - (a * b + 127) / 255; }
 /* The px a dab at (x, y), radius² r2, holds on the row centered at cy: [lo, hi]; none (also NaN y) → 0. Both a dab and the one after it use this: the same bounds */
 static inline int span(float x, float y, float r2, float cy, int* lo, int* hi) {
     float d = r2 - (cy - y) * (cy - y);
-    if (!(d > 0.f)) return 0;
+    if (!isgreater(d, 0.f)) return 0;
     float h = sqrtf(d);
     *lo = (int) floorf(x - h - 0.5f) + 1;
     *hi = (int) ceilf(x + h - 0.5f) - 1;
@@ -33,23 +33,24 @@ static inline int ink_span(float x, float dy, float r2, int* lo, int* hi) {
 }
 
 static inline float ink_tip(const jint* lut, int n, float index) {
-    if (index >= n) return lut[n];
+    if (index >= (float) n) return (float) lut[n];
     int j = (int) index;
-    return lut[j] + (index - j) * (lut[j + 1] - lut[j]);
+    return (float) lut[j] + (index - (float) j) * (float) (lut[j + 1] - lut[j]);
 }
 
 /* Interior pixels sample the profile directly. At the perimeter, integrate only the part of the pixel inside the disk. */
 static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh, int stride, const jint* lut, int n,
                       uint16_t* state, uint8_t* out, const uint8_t* mask, int mx, int my, int mw, int mh) {
-    float r2 = r * r, scale = n / r2;
+    float r2 = r * r, scale = (float) n / r2;
     float inner = r - 0.707107f, inner2 = r >= 2.f ? inner * inner : -1.f;
     int hard = lut[n] == lut[0];
+    float center_tip = (float) lut[0];
     int top = (int) floorf(y - r), bottom = (int) ceilf(y + r);
     if (top < by) top = by;
     if (bottom > by + bh) bottom = by + bh;
     for (int row = top; row < bottom; row++) {
         if (mask && (row < my || row >= my + mh)) continue;
-        float dy = (row - y) + 0.5f, dy2 = dy * dy;
+        float dy = ((float) row - y) + 0.5f, dy2 = dy * dy;
         int lo, hi;
         if (!ink_span(x, dy, r2, &lo, &hi)) continue;
         if (lo < bx) lo = bx;
@@ -61,23 +62,23 @@ static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh,
         float low = fmaxf(-r, dy - 0.5f), height = (fminf(r, dy + 0.5f) - low) * 0.25f;
         float chord[4], sub_y2[4];
         for (int s = 0; s < 4; s++) {
-            float sy = low + (s + 0.5f) * height;
+            float sy = low + ((float) s + 0.5f) * height;
             sub_y2[s] = sy * sy;
             chord[s] = sqrtf(fmaxf(0.f, r2 - sub_y2[s]));
         }
         int i = (row - by) * stride + lo - bx;
         for (int col = lo; col <= hi; col++, i++) {
             if (state[i] == UINT16_MAX || (mr && !mr[col - mx])) continue;
-            float dx = (col - x) + 0.5f, d2 = dx * dx + dy2;
+            float dx = ((float) col - x) + 0.5f, d2 = dx * dx + dy2;
             float amount;
             if (d2 <= inner2) {
-                amount = hard ? lut[0] : ink_tip(lut, n, d2 * scale);
+                amount = hard ? center_tip : ink_tip(lut, n, d2 * scale);
             } else {
                 amount = 0.f;
                 for (int s = 0; s < 4; s++) {
                     float a = fmaxf(dx - 0.5f, -chord[s]), b = fminf(dx + 0.5f, chord[s]);
                     if (b <= a) continue;
-                    float tip = lut[0];
+                    float tip = center_tip;
                     if (!hard) {
                         float mid = (a + b) * 0.5f, off = (b - a) * 0.28867513f;
                         float u = mid - off, v = mid + off;
@@ -88,7 +89,7 @@ static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh,
                 }
                 amount *= height;
             }
-            if (mr) amount *= mr[col - mx] / 255.f;
+            if (mr) amount *= (float) mr[col - mx] / 255.f;
             uint32_t src = (uint32_t) (amount + 0.5f), dst = state[i];
             dst += (src * (65535u - dst) + 32767u) / 65535u;
             state[i] = (uint16_t) dst;
@@ -103,12 +104,12 @@ static void visit(float x, float y, float px, float py, float r, int bx, int by,
         paint_dab(x, y, r, bx, by, bw, bh, stride, lut, n, state, out, m, mx, my, mw, mh);
         return;
     }
-    float r2 = r * r, k = n / r2;
+    float r2 = r * r, k = (float) n / r2;
     int top = (int) floorf(y - r), bottom = (int) ceilf(y + r);
     if (top < by) top = by;
     if (bottom > by + bh - 1) bottom = by + bh - 1;
     for (int row = top; row <= bottom; row++) {
-        float cy = row + 0.5f, dy2 = (cy - y) * (cy - y);
+        float cy = (float) row + 0.5f, dy2 = (cy - y) * (cy - y);
         int lo, hi, plo = 0, phi = -1;
         if (!span(x, y, r2, cy, &lo, &hi)) continue;
         if (lo < bx) lo = bx;
@@ -117,7 +118,7 @@ static void visit(float x, float y, float px, float py, float r, int bx, int by,
         const uint8_t* mr = m && row >= my && row < my + mh ? m + (size_t) (row - my) * mw : NULL;
         int i = (row - by) * stride + lo - bx;
         for (int col = lo; col <= hi; col++, i++) {
-            float dx = col + 0.5f - x;
+            float dx = (float) col + 0.5f - x;
             int j = (int) ((dx * dx + dy2) * k);
             int v = lut[j < n ? j : n], acc = state[i] >> 8, c = state[i] & 255;
             if (m) v = mr && col >= mx && col < mx + mw ? (v * mr[col - mx] + 127) / 255 : 0;
@@ -167,10 +168,11 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visits(JNIEnv* env
     if (o) {
         memset(a, 0, size * sizeof(*a));
         memset(o, 0, size);
+        float left = (float) bx, top = (float) by, right = (float) (bx + bw), bottom = (float) (by + bh);
         for (int j = 0; j < rangeEnd; j += 2) {
             for (int i = bounds[j]; i < bounds[j + 1]; i++) {
                 float x = p[2 * i] * s, y = p[2 * i + 1] * s;
-                if (x + r > bx && y + r > by && x - r < bx + bw && y - r < by + bh)
+                if (x + r > left && y + r > top && x - r < right && y - r < bottom)
                     visit(x, y, i ? p[2 * i - 2] * s : NAN, i ? p[2 * i - 1] * s : NAN, r, bx, by, bw, bh, stride, drawing, l, n,
                           a, drawing ? o : NULL, NULL, 0, 0, 0, 0);
             }
@@ -236,7 +238,7 @@ static uint32_t UNPREMUL[256]; /* 255·2¹⁶ / alpha */
 
 __attribute__((constructor)) static void tables(void) {
     for (int i = 0; i < 256; i++) {
-        float c = i / 255.f;
+        float c = (float) i / 255.f;
         LIN[i] = c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
         UNPREMUL[i] = i ? (255u * 65536u + i / 2) / i : 0;
     }
@@ -248,7 +250,7 @@ __attribute__((constructor)) static void tables(void) {
 
 /* Two Halley steps from the bit-trick guess: float-exact, several times faster than cbrtf */
 static inline float cube_root(float x) {
-    if (!(x > 0.f)) return 0.f;
+    if (!isgreater(x, 0.f)) return 0.f;
     union { float f; uint32_t i; } u = { x };
     u.i = u.i / 3 + 709921077u;
     float y = u.f;
@@ -399,9 +401,9 @@ static uint32_t swap(const Swap* w, uint32_t c) {
     float p[3], lab[3], ks[SAMPLES], q[3] = { 0.f }, under[3] = { 0.f }, o[3], sum = 0.f; /* under — the samples' share in the px, mixed as q */
     unpack(c, a, p, lab);
     float k = weigh(w, lab, ks) * w->amount, y = luma(p);
-    if (!(k > 0.f)) return c;
+    if (!isgreater(k, 0.f)) return c;
     for (int j = 0; j < w->n; j++) {
-        if (!(ks[j] > 0.f)) continue;
+        if (!isgreater(ks[j], 0.f)) continue;
         const Sample* sp = &w->f[j];
         /* Anchor: white above from's luminance, black below; the px is from moved part f toward it, the result — `to` moved part g */
         float an = y >= sp->ys ? 1.f : 0.f, room = fabsf(an - sp->ys);
@@ -435,13 +437,13 @@ static uint32_t swap(const Swap* w, uint32_t c) {
         /* px = (1 − k)·rest + k·sample: the sample's share taken out (the rest kept a valid color), translucent `to` put in its place */
         float op = w->opacity;
         keep = 1.f - (1.f - op) * k;
-        if (!(keep > 0.f)) return 0;
+        if (!isgreater(keep, 0.f)) return 0;
         for (int i = 0; i < 3; i++) {
             float rest = fminf(fmaxf(p[i] - k * under[i], 0.f), 1.f - k);
             o[i] = (op * o[i] + (1.f - op) * rest) / keep;
         }
     }
-    uint32_t na = (uint32_t) (a * keep + 0.5f);
+    uint32_t na = (uint32_t) ((float) a * keep + 0.5f);
     return na ? pack(o, na) : 0;
 }
 
@@ -591,7 +593,7 @@ __attribute__((constructor)) static void lightness_table(void) {
 
 /* Table t (n steps) at x, linear between steps; past its ends — the end */
 static inline float sample(const float* t, int n, float x) {
-    if (!(x > 0.f)) return t[0];
+    if (!isgreater(x, 0.f)) return t[0];
     if (x >= (float) n) return t[n];
     int i = (int) x;
     return t[i] + (x - (float) i) * (t[i + 1] - t[i]);
@@ -625,7 +627,7 @@ static float deepen(float l, float k) { return l < DEEP ? DEEP * lift(l / DEEP, 
 /* f at signed amount k: negative — f's inverse at −k */
 static float bend(Curve f, float k, float x) {
     if (k > 0.f) return f(x, k);
-    if (!(k < 0.f)) return x;
+    if (!isless(k, 0.f)) return x;
     float lo = x + k, hi = x - k;
     for (int i = 0; i < BISECT; i++) {
         float m = 0.5f * (lo + hi);
@@ -807,7 +809,7 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_sharpen(JNIEnv* en
     int apart = !(*env)->IsSameObject(env, src, out);
     void* sp = lock_px(env, src, &si);
     void* op = sp && apart ? lock_px(env, out, &oi) : NULL;
-    const char* err = !sp ? "Can't read the bitmap" : !op ? "Can't write the bitmap" : m < 0 || m > SHARP_REACH || !(sigma > 0.f)
+    const char* err = !sp ? "Can't read the bitmap" : !op ? "Can't write the bitmap" : m < 0 || m > SHARP_REACH || !isgreater(sigma, 0.f)
         || si.width != oi.width + 2u * (uint32_t) m || si.height != oi.height + 2u * (uint32_t) m ? "Bad sharpen" : NULL;
     float* rows = !err ? malloc((size_t) si.height * oi.width * 4 * sizeof(float)) : NULL; /* src's rows blurred over out's columns: premultiplied RGBA */
     if (!err && !rows) err = "Out of memory";
@@ -827,7 +829,7 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_sharpen(JNIEnv* en
                 float a[4] = { 0.f };
                 const uint8_t* q = s + 4 * (size_t) x;
                 for (uint32_t k = 0; k < n; k++)
-                    for (int c = 0; c < 4; c++) a[c] += w[k] * q[4 * k + c];
+                    for (int c = 0; c < 4; c++) a[c] += w[k] * (float) q[4 * k + c];
                 memcpy(r + 4 * (size_t) x, a, sizeof a);
             }
         }
@@ -1039,7 +1041,7 @@ static int flood(const uint8_t* o, uint8_t* seen, const int* lo, const int* hi, 
         if (a < lo[row] || a > hi[row] || done[a] || !passable(line[a], gaps)) continue;
         while (a > lo[row] && !done[a - 1] && passable(line[a - 1], gaps)) a--;
         while (b < hi[row] && !done[b + 1] && passable(line[b + 1], gaps)) b++;
-        memset(done + a, 1, (size_t) (b - a + 1));
+        memset(done + a, 1, (size_t) b - (size_t) a + 1);
         for (int j = row - 1; j <= row + 1; j += 2) {
             if (j < 0 || j >= h) continue;
             const uint8_t* nl = o + (size_t) j * w;

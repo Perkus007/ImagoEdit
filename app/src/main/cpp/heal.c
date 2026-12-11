@@ -154,7 +154,7 @@ static float smooth(Grid *g, int measure) {
                 else {
                     int d = degree(g, n, x);
                     if (!d) continue;
-                    next = (around(g, n, i, x) - b) / d;
+                    next = (around(g, n, i, x) - b) / (float)d;
                 }
                 if (measure) {
                     float change = fabsf(next - g->v[i]);
@@ -168,7 +168,7 @@ static float smooth(Grid *g, int measure) {
 }
 
 static inline float residual(const Grid *g, Neighbours n, int i, int x) {
-    return (g->rhs ? g->rhs[i] : 0.f) - around(g, n, i, x) + degree(g, n, x) * g->v[i];
+    return (g->rhs ? g->rhs[i] : 0.f) - around(g, n, i, x) + (float)degree(g, n, x) * g->v[i];
 }
 
 static void restrict_grid(const Grid *g, Grid *c) {
@@ -255,6 +255,7 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_heal(JNIEnv *env, 
         (*env)->GetIntArrayRegion(env, boundary, 0, used, rim);
         if ((*env)->ExceptionCheck(env)) goto done;
     }
+    float boundary_count = (float)used * 0.5f;
     for (int ch = 0; used && ch < 4; ch++) {
         int low = 255, high = -255;
         float sum = 0.f;
@@ -262,10 +263,10 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_heal(JNIEnv *env, 
             int d = (int)((uint32_t)rim[j + 1] >> (8*ch) & 255) - px[4*rim[j] + ch];
             low = min_i(low, d);
             high = max_i(high, d);
-            sum += d;
+            sum += (float)d;
         }
-        float mean = sum / (used / 2);
-        if (low == high && mean == low) {
+        float mean = sum / boundary_count;
+        if (low == high && mean == (float)low) {
             if (low) for (int i = 0; i < cells; i++) if (mask[i])
                 px[4*i + ch] = (uint8_t)max_i(0, min_i(255, px[4*i + ch] + low));
             continue;
@@ -286,8 +287,8 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_heal(JNIEnv *env, 
             Run r = g.runs[k];
             int i = index_at(layout, r.y, r.x);
             for (int x = r.x; x < r.end; x++, i++) {
-                float v = px[4*i + ch] + g.v[i];
-                int value = v <= 0.f ? 0 : v >= 255.f ? 255 : (int)v + (v - (int)v >= 0.5f);
+                float v = (float)px[4*i + ch] + g.v[i];
+                int value = v <= 0.f ? 0 : v >= 255.f ? 255 : (int)v + (v - (float)(int)v >= 0.5f);
                 px[4*i + ch] = (uint8_t)value;
             }
         }

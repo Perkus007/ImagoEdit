@@ -60,7 +60,7 @@ static int plan(Axis* axis, int src, int dst, double origin, double step) {
         int64_t start = (int64_t)ceil(center - radius), end = (int64_t)floor(center + radius);
         double sum = 0.0, left = 0.0, right = 0.0;
         for (int64_t k = start; k <= end; ++k) {
-            double weight = lanczos3((k - center) / scale);
+            double weight = lanczos3(((double)k - center) / scale);
             if (k <= s.first) left += weight;
             else if (k >= s.first + s.count - 1) right += weight;
             else weights[k - s.first] = (float)weight;
@@ -81,11 +81,11 @@ static void filter_line(const Axis* axis, int start, int count, const uint8_t* l
         const uint8_t* p = line + (size_t)s.first * stride;
         float r = 0, g = 0, b = 0, a = 0;
         if (channels == 1) {
-            for (int j = 0; j < s.count; ++j) a += w[j] * p[(size_t)j * stride];
+            for (int j = 0; j < s.count; ++j) a += w[j] * (float)p[(size_t)j * stride];
         } else {
             for (int j = 0; j < s.count; ++j) {
                 const uint8_t* v = p + (size_t)j * stride;
-                r += w[j] * v[0]; g += w[j] * v[1]; b += w[j] * v[2]; a += w[j] * v[3];
+                r += w[j] * (float)v[0]; g += w[j] * (float)v[1]; b += w[j] * (float)v[2]; a += w[j] * (float)v[3];
             }
             *out++ = r; *out++ = g; *out++ = b;
         }
@@ -93,8 +93,11 @@ static void filter_line(const Axis* axis, int start, int count, const uint8_t* l
     }
 }
 
-static uint8_t rounded(float value, int max) {
-    return value <= 0.f ? 0 : value >= max ? (uint8_t)max : (uint8_t)(value + 0.5f);
+static uint8_t rounded(float value, uint8_t max) {
+    if (value <= 0.f) return 0;
+    if (value >= (float)max) return max;
+    int whole = (int)value;
+    return (uint8_t)(whole + (value - (float)whole >= 0.5f));
 }
 
 static int resample(const Axis* x, const Axis* y, const uint8_t* src, size_t pixel, size_t line,
@@ -174,14 +177,15 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_lanczos(JNIEnv* en
         (sums && (int64_t)rows * di.width * channels > (*env)->GetArrayLength(env, sums)) ||
         !isfinite(left) || !isfinite(top) || !(dx > 0 && dx <= INT_MAX && dy > 0 && dy <= INT_MAX)) goto done;
     error = "Cannot allocate Lanczos filter";
-    if (!plan(&x, si.width, di.width, left, dx) || !plan(&y, src_height, rows, top, dy)) goto done;
+    int src_width = (int)si.width, dst_width = (int)di.width;
+    if (!plan(&x, src_width, dst_width, left, dx) || !plan(&y, src_height, rows, top, dy)) goto done;
     error = "Cannot access Lanczos bitmap pixels";
     if (AndroidBitmap_lockPixels(env, src, &sp) || AndroidBitmap_lockPixels(env, dst, &dp)) goto done;
     if (sums && !(partial = (*env)->GetFloatArrayElements(env, sums, NULL))) goto done;
     uint8_t* out = (uint8_t*)dp + (size_t)dst_y * di.stride;
     int past = src_y + (int)si.height;
     int ok = !sums && dy > 1 && dx < 1
-        ? resample(&y, &x, sp, si.stride, channels, out, di.stride, channels, channels, 0, si.width, NULL, 1)
+        ? resample(&y, &x, sp, si.stride, channels, out, di.stride, channels, channels, 0, src_width, NULL, 1)
         : resample(&x, &y, sp, channels, si.stride, out, channels, di.stride, channels, src_y, past, partial, past == src_height);
     error = ok ? NULL : "Cannot allocate Lanczos row cache";
 done:

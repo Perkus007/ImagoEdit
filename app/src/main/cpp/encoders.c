@@ -72,7 +72,7 @@ static const char* encode_webp(JNIEnv* env, jobject bitmap, int quality, int los
     WebPConfig config;
     WebPPicture pic;
     if (!lock_pixels(env, bitmap, &info, &px)) return "Can't read the bitmap";
-    int ok = WebPPictureInit(&pic) && WebPConfigPreset(&config, WEBP_PRESET_DEFAULT, quality);
+    int ok = WebPPictureInit(&pic) && WebPConfigPreset(&config, WEBP_PRESET_DEFAULT, (float) quality);
     if (lossless) ok = ok && WebPConfigLosslessPreset(&config, 9); // method 6; "quality" is effort here: 100
     else {
         config.method = 6;

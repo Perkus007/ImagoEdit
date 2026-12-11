@@ -10,24 +10,36 @@
 
 #define BOXES 3
 
+/* A box sum fits in int even when its whole window is 255. */
+static inline int valid_box_sigmas(float sx, float sy) {
+    const int limit = (INT_MAX / UINT8_MAX - 3) / 2;
+    return sx >= 0.f && sx < (float) limit && sy >= 0.f && sy < (float) limit;
+}
+
 /* Three boxes have variance r(r + 1). Widen one at a time, interpolating in sigma. */
 static void box_radii(float sigma, float radii[BOXES]) {
     float variance = sigma * sigma;
-    int r = (int) ((sqrtf(1.f + 4.f * variance) - 1.f) / 2.f);
-    float base = (float) r * (r + 1);
-    float increment = 2.f * (r + 1) / BOXES;
+    int whole = (int) ((sqrtf(1.f + 4.f * variance) - 1.f) / 2.f);
+    float r = (float) whole, next = (float) (whole + 1);
+    float base = r * next, increment = 2.f * next / BOXES;
     for (int i = 0; i < BOXES; i++) {
-        float lo = base + (BOXES - 1 - i) * increment;
+        float lo = base + (float) (BOXES - 1 - i) * increment;
         float hi = lo + increment;
         radii[i] = r + (variance <= lo ? 0.f : variance >= hi ? 1.f : (sigma - sqrtf(lo)) / (sqrtf(hi) - sqrtf(lo)));
     }
 }
 
+static inline void box_weights(float radius, int r, float* inner, float* edge) {
+    int width = 2 * r + 1;
+    float weight = (radius - (float) r) / (float) (width + 2);
+    *edge = weight;
+    *inner = (1.f - 2.f * weight) / (float) width;
+}
+
 static void box(const uint8_t* src, uint8_t* dst, int lines, int len, size_t step, size_t next, float radius) {
     int r = (int) radius;
-    int width = 2 * r + 1;
-    float edge = (radius - r) / (width + 2);
-    float inner = (1.f - 2.f * edge) / width;
+    float inner, edge;
+    box_weights(radius, r, &inner, &edge);
     size_t last = (size_t) (len - 1) * step;
     int initial = r < len ? r : len - 1;
     for (int line = 0; line < lines; line++) {
@@ -40,7 +52,7 @@ static void box(const uint8_t* src, uint8_t* dst, int lines, int len, size_t ste
             int left = s[0];
             for (int i = 0; i < len; i++) {
                 int right = s[i < len - r - 1 ? (i + r + 1) * step : last];
-                d[i * step] = (uint8_t) (sum * inner + (left + right) * edge + 0.5f);
+                d[i * step] = (uint8_t) ((float) sum * inner + (float) (left + right) * edge + 0.5f);
                 left = s[i > r ? (i - r) * step : 0];
                 sum += right - left;
             }
@@ -51,10 +63,8 @@ static void box(const uint8_t* src, uint8_t* dst, int lines, int len, size_t ste
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_gaussianBlur(JNIEnv* env, jobject thiz, jobject bitmap, jfloat sx, jfloat sy) {
     if (sx == 0.f && sy == 0.f) return;
     AndroidBitmapInfo info;
-    /* A box sum fits in int even when its whole window is 255. */
-    const float max_sigma = (INT_MAX / UINT8_MAX - 3) / 2;
-    if (!(sx >= 0.f && sx < max_sigma && sy >= 0.f && sy < max_sigma) || AndroidBitmap_getInfo(env, bitmap, &info)
-        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || !info.width || !info.height
+    if (!valid_box_sigmas(sx, sy) || AndroidBitmap_getInfo(env, bitmap, &info)
+        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || !info.width || !info.height || info.height > INT_MAX
         || info.width > info.stride / 4 || info.height > SIZE_MAX / info.stride) {
         if (!(*env)->ExceptionCheck(env))
             (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalArgumentException"), "Invalid Gaussian blur bitmap or sigma");
@@ -78,15 +88,16 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_gaussianBlur(JNIEn
     box_radii(sy, ry);
     uint8_t* src = pixels;
     uint8_t* dst = scratch;
+    int w = (int) info.width, h = (int) info.height;
     for (int i = 0; i < BOXES; i++) {
         if (rx[i] > 0.f) {
-            box(src, dst, info.height, info.width, 4, info.stride, rx[i]);
+            box(src, dst, h, w, 4, info.stride, rx[i]);
             uint8_t* previous = src;
             src = dst;
             dst = previous;
         }
         if (ry[i] > 0.f) {
-            box(src, dst, info.width, info.height, info.stride, 4, ry[i]);
+            box(src, dst, w, h, info.stride, 4, ry[i]);
             uint8_t* previous = src;
             src = dst;
             dst = previous;
@@ -105,13 +116,12 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_gaussianBlur(JNIEn
 
 static void box_float(const float* src, float* dst, int lines, int len, size_t step, size_t next, float radius) {
     int r = (int) radius;
-    int width = 2 * r + 1;
-    float edge = (radius - r) / (width + 2);
-    float inner = (1.f - 2.f * edge) / width;
+    float inner, edge;
+    box_weights(radius, r, &inner, &edge);
     size_t last = (size_t) (len - 1) * step;
     int initial = r < len ? r : len - 1;
     for (int line = 0; line < lines; line++, src += next, dst += next) {
-        float sum = (r + 1) * src[0] + (r - initial) * src[last];
+        float sum = (float) (r + 1) * src[0] + (float) (r - initial) * src[last];
         for (int i = 1; i <= initial; i++) sum += src[i * step];
         float left = src[0];
         for (int i = 0; i < len; i++) {
@@ -151,7 +161,7 @@ static inline float rounding_noise(uint32_t x, uint32_t y) {
     uint32_t h = (x * 0x9e3779b9u) ^ (y * 0x85ebca6bu);
     h = (h ^ (h >> 16)) * 0x7feb352du;
     h = (h ^ (h >> 15)) * 0x846ca68bu;
-    return ((h ^ (h >> 16)) >> 16) * (1.f / 65536.f);
+    return (float) ((h ^ (h >> 16)) >> 16) * (1.f / 65536.f);
 }
 
 static inline uint32_t glow_alpha(float a, float gain, float noise) {
@@ -173,10 +183,9 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_glowBlur(JNIEn
             || ii.width != oi.width || ii.height != oi.height))) goto done;
 
     int w = (int) si.width, h = (int) si.height;
-    float scale_x = (float) w / width, scale_y = (float) h / height;
+    float scale_x = (float) w / (float) width, scale_y = (float) h / (float) height;
     float sx = sigma * scale_x, sy = sigma * scale_y;
-    const float max_sigma = (INT_MAX / UINT8_MAX - 3) / 2;
-    if (!(sx >= 0.f && sx < max_sigma && sy >= 0.f && sy < max_sigma && gain >= 0.f && isfinite(gain))) goto done;
+    if (!valid_box_sigmas(sx, sy) || !(gain >= 0.f && isfinite(gain))) goto done;
 
     int count = inside || contour ? 3 : 2;
     error = "java/lang/OutOfMemoryError";
@@ -205,17 +214,19 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_glowBlur(JNIEn
     if (moment) moment = blur_plane(moment, mean == scratch ? planes : scratch, w, h, rx, ry);
 
     for (int y = top < 0 ? 0 : top; (uint32_t) y < oi.height && y - top < height; y++) {
-        float by = fminf(h - 1, fmaxf(0.f, (y - top + 0.5f) * scale_y - 0.5f));
+        float by = fminf((float) (h - 1), fmaxf(0.f, ((float) (y - top) + 0.5f) * scale_y - 0.5f));
         int yb = (int) by;
+        float fy = by - (float) yb;
         size_t upper = (size_t) yb * w, lower = yb + 1 < h ? upper + w : upper;
         uint32_t* o = (uint32_t*) ((uint8_t*) op + (size_t) y * oi.stride);
         uint32_t* i = ip ? (uint32_t*) ((uint8_t*) ip + (size_t) y * ii.stride) : NULL;
         for (int x = left < 0 ? 0 : left; (uint32_t) x < oi.width && x - left < width; x++) {
-            float bx = fminf(w - 1, fmaxf(0.f, (x - left + 0.5f) * scale_x - 0.5f));
+            float bx = fminf((float) (w - 1), fmaxf(0.f, ((float) (x - left) + 0.5f) * scale_x - 0.5f));
             int xl = (int) bx, xr = xl + 1 < w ? xl + 1 : xl;
-            float a = sample_plane(mean, xl, upper, xr, lower, bx - xl, by - yb);
+            float fx = bx - (float) xl;
+            float a = sample_plane(mean, xl, upper, xr, lower, fx, fy);
             float noise = rounding_noise((uint32_t) x0 + x, (uint32_t) y0 + y);
-            float variance = moment ? 255.f * sample_plane(moment, xl, upper, xr, lower, bx - xl, by - yb) - a * a : 0.f;
+            float variance = moment ? 255.f * sample_plane(moment, xl, upper, xr, lower, fx, fy) - a * a : 0.f;
             o[x] = glow_alpha(contour ? 2.f * variance / 255.f : a, gain, noise) << 24;
             if (i) {
                 uint32_t alpha = glow_alpha(a > 0.f ? variance / a : 0.f, gain, noise);
