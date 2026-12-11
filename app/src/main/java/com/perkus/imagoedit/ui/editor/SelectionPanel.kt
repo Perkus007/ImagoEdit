@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -52,7 +51,7 @@ fun SelectionPanel(o: SelectionOptions, select: SelectTool, open: ToolPopup?, on
             SelectMode.entries.forEach { m ->
                 m.icon?.let { icon ->
                     val on = o.mode.value == m
-                    ToolBtn(icon, if (on) Color.Black else Color.White, if (on) Color.White else Color.Transparent, modifier = Modifier.weight(1f), indication = null) { o.mode.value = if (on) SelectMode.New else m }
+                    ToggleBtn(icon, on, modifier = Modifier.weight(1f), indication = null) { o.mode.value = if (on) SelectMode.New else m }
                 }
             }
         }

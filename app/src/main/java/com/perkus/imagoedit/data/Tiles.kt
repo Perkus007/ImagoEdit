@@ -30,14 +30,14 @@ private const val TILE_BYTES = TILE * TILE * 4
 internal val WORKERS = Runtime.getRuntime().availableProcessors()
 private val pool by lazy { Executors.newFixedThreadPool(WORKERS) { Thread(it, "tiles").apply { isDaemon = true } } }
 
-/** [work] for 0 until [n] on all cores; a [worker] (0 until WORKERS) runs on one thread at a time — its scratch is that thread's. Not from inside [work].
+/** [work] for 0 until [n] on all cores; a `worker` (0 until [WORKERS]) runs on one thread at a time — its scratch is that thread's. Not from inside [work].
 Once all stop, the first failure is rethrown */
 internal fun parallel(n: Int, work: (worker: Int, i: Int) -> Unit) {
     if (n <= 1) { if (n == 1) work(0, 0); return }
     val next = AtomicInteger()
     val failed = AtomicReference<Throwable>()
     val tasks = List(minOf(WORKERS, n)) { wk ->
-        pool.submit(Runnable {
+        pool.submit {
             try {
                 while (failed.get() == null) {
                     val i = next.getAndIncrement()
@@ -45,7 +45,7 @@ internal fun parallel(n: Int, work: (worker: Int, i: Int) -> Unit) {
                     work(wk, i)
                 }
             } catch (e: Throwable) { failed.compareAndSet(null, e) }
-        })
+        }
     }
     tasks.forEach { it.get() }
     failed.get()?.let { throw it }
@@ -139,12 +139,12 @@ class Tiles(val id: String, val w: Int, val h: Int, val levels: List<Array<Bitma
 /** Paint() anti-aliases since API 31: shared tile edges would show a grid */
 fun tilePaint() = Paint().apply { isAntiAlias = false }
 
-private val tileClip = ThreadLocal.withInitial { Rect() }
+private val tileClip = ThreadLocal<Rect>()
 
 /** [unit] px per tile px, tile 0 at ([x0], [y0]); [blank] — paints a missing tile's rect, null — skipped */
 fun Canvas.drawTiles(tiles: Array<Bitmap?>, cols: Int, unit: Float, paint: Paint, r: RectF, blank: Paint? = null, x0: Float = 0f, y0: Float = 0f) {
     if (tiles.isEmpty()) return
-    val clip = tileClip.get()
+    val clip = tileClip.get() ?: Rect().also(tileClip::set)
     if (!getClipBounds(clip)) return
     val side = TILE * unit
     // Canvas rounds local clip bounds to integers.
@@ -232,9 +232,9 @@ private fun redoLevels(levels: List<Array<Bitmap?>>, w: Int, h: Int, changed: Bo
 }
 
 /** [make] remakes each [touched] level-0 tile from its old one (null — empty); an immutable result is shared as is. Nothing left → null.
-Tiles are made on all cores: [make] uses [worker]'s scratch (see parallel) */
+Tiles are made on all cores: [make] uses the `worker`'s scratch (see [parallel]) */
 internal fun Tiles?.edited(id: String, w: Int, h: Int, touched: BooleanArray, make: (worker: Int, old: Bitmap?, x: Int, y: Int) -> Bitmap?): Tiles? {
-    val levels = this?.levels?.map { it.copyOf() } ?: List(levelCount(w, h)) { n -> arrayOfNulls<Bitmap>(tilesAlong(w, n) * tilesAlong(h, n)) }
+    val levels = this?.levels?.map { it.copyOf() } ?: List(levelCount(w, h)) { n -> arrayOfNulls(tilesAlong(w, n) * tilesAlong(h, n)) }
     val cols = tilesAlong(w, 0)
     val raws = arrayOfNulls<ByteArray>(WORKERS)
     val ks = touched.indices.filter { touched[it] }
@@ -292,7 +292,7 @@ internal inline fun tileDrawn(old: Bitmap?, blank: () -> Bitmap, x: Int, y: Int,
 internal fun built(id: String, w: Int, h: Int, tiles: Array<Bitmap?>): Tiles? {
     val all = BooleanArray(tiles.size) { tiles[it] != null }
     if (all.none { it }) return null
-    val levels = List(levelCount(w, h)) { n -> if (n == 0) tiles else arrayOfNulls<Bitmap>(tilesAlong(w, n) * tilesAlong(h, n)) }
+    val levels = List(levelCount(w, h)) { n -> if (n == 0) tiles else arrayOfNulls(tilesAlong(w, n) * tilesAlong(h, n)) }
     redoLevels(levels, w, h, all)
     return Tiles(id, w, h, levels)
 }

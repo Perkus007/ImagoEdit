@@ -752,7 +752,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             grown?.first?.file?.let { release(listOf(it)) } // no state takes the new file
             return !again
         }
-        val (m, p) = r
+        val [m, p] = r
         m?.let { tiles[it.id] = it }
         p?.let { tiles[it.id] = it }
         grown?.first?.file?.let { regrown[l.file] = l.paintable(e.width, e.height) to it }
@@ -779,7 +779,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val target = history.peek(back) ?: return
         if (busy || pending != null) return
         val have = HashMap<String, Bitmap>()
-        now.layers.zip(layers).forEach { (l, b) -> l.file?.let { k -> if (b != null) have[k] = b.asAndroidBitmap() } }
+        forEachLayerBitmap(now) { file, bitmap -> have[file] = bitmap.asAndroidBitmap() }
         val need = target.layers.mapNotNull { it.file }
         need.forEach { f -> if (f !in have) parked[f]?.let { have[f] = it } }
         val go = { bitmaps: List<Bitmap?> -> history.step(back, now); show(target, bitmaps.map { it?.asImageBitmap() }) }
@@ -816,10 +816,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else edit(e.copy(layers = ls.putAt(i, placed.copy(visible = ls[i].visible, blend = ls[i].blend, id = ls[i].id)), selection = sel), bs.putAt(i, img))
     }
 
+    private inline fun forEachLayerBitmap(project: Project, action: (String, ImageBitmap) -> Unit) {
+        val currentBitmaps = layers
+        for (i in 0 until minOf(project.layers.size, currentBitmaps.size)) {
+            val file = project.layers[i].file ?: continue
+            val bitmap = currentBitmaps[i] ?: continue
+            action(file, bitmap)
+        }
+    }
+
     /** Every displayed state passes here → autosaved */
     private fun show(p: Project, bitmaps: List<ImageBitmap?>) {
         val used = p.layers.mapNotNullTo(HashSet()) { it.file }
-        editing?.layers?.zip(layers)?.forEach { (l, b) -> l.file?.let { k -> if (k !in used && b != null) parked.put(k, b.asAndroidBitmap()) } }
+        editing?.let { current ->
+            forEachLayerBitmap(current) { file, bitmap ->
+                if (file !in used) parked.put(file, bitmap.asAndroidBitmap())
+            }
+        }
         used.forEach { parked.remove(it) }
         editing = p
         layers = bitmaps

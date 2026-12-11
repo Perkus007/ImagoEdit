@@ -75,7 +75,7 @@ fun rememberImagePicker(onPicked: (ContentResolver, Uri, reduce: Boolean) -> Uni
     val launcher = rememberLauncherForActivityResult(PickImage) { uri -> uri?.let { onPicked(resolver, it, reduce) } }
     val psdLauncher = if (onPsd != null) rememberLauncherForActivityResult(PickPsd) { uri -> uri?.let { onPsd(resolver, it) } } else null
     if (choosing) AppDialog(stringResource(R.string.import_image), { choosing = false }, width = null) {
-        listOf(R.string.import_as_is to false, R.string.import_reduced to true).forEach { (label, r) ->
+        listOf(R.string.import_as_is to false, R.string.import_reduced to true).forEach { [label, r] ->
             DialogButton(stringResource(label), BtnGray, Modifier.fillMaxWidth()) { choosing = false; reduce = r; launcher.launch(title) }
         }
         if (psdLauncher != null) {

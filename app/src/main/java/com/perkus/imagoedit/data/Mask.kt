@@ -12,6 +12,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.withSave
 import kotlin.math.floor
 
 const val MASK = "mask"
@@ -23,7 +25,7 @@ typealias LayerMask = Tiles
 fun blankMaskTile() = createBitmap(TILE, TILE, Bitmap.Config.ALPHA_8)
 
 /** The kept part, 0..1 */
-fun LayerMask.alphaAt(x: Int, y: Int) = levels[0][y / TILE * cols(0) + x / TILE]?.let { 1f - (it.getPixel(x % TILE, y % TILE) ushr 24) / 255f } ?: 1f
+fun LayerMask.alphaAt(x: Int, y: Int) = levels[0][y / TILE * cols(0) + x / TILE]?.let { 1f - (it[x % TILE, y % TILE] ushr 24) / 255f } ?: 1f
 
 /** Alphas of [px] (non-premultiplied) × the kept part, rounded up: zero only where fully erased. [tmp] — TILE ints */
 fun LayerMask.erase(px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int, tmp: IntArray) {
@@ -56,8 +58,8 @@ class MaskPaints {
     val clip = Rect()
 }
 
-/** Live edits inside [l]'s offscreen, in file px; [source] is the software bitmap for compositing in the layer's color space. */
 interface MaskOverlay {
+    /** Draws live edits in layer [l]'s offscreen using file px. [source] is the software bitmap for compositing in the layer's color space. */
     fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?)
 }
 
@@ -159,17 +161,18 @@ fun Canvas.composite(into: Bitmap, x: Int, y: Int, bmp: Bitmap?, w: Int, h: Int,
     val fx = floor(ex)
     val fy = floor(ey)
     for (cutX in 0..(if (fx < ex) 1 else 0)) for (cutY in 0..(if (fy < ey) 1 else 0)) {
-        save()
-        clipRect(cutX * fx, cutY * fy, fx + cutX, fy + cutY)
-        translate(cutX * (fx + 1 - ex), cutY * (fy + 1 - ey))
-        scale(k, k)
-        drawMasked(bmp, w, h, mask, patch, k, 255, k != 1f, p)
-        restore()
+        withSave {
+            clipRect(cutX * fx, cutY * fy, fx + cutX, fy + cutY)
+            translate(cutX * (fx + 1 - ex), cutY * (fy + 1 - ey))
+            scale(k, k)
+            drawMasked(bmp, w, h, mask, patch, k, 255, k != 1f, p)
+        }
     }
 }
 
-/** A drawer on its own canvas: (into, x, y) — [into] (software) gets the layer's px ([bmp], [mask], [patch]) from raster px (x + [ox], y + [oy]) as composite at
-[k] px per file px, or as placed on the canvas, [onto] mapping canvas px into the raster's space: k px per px of it */
+/** The returned `(into, x, y)` function draws the layer ([bmp], [mask], [patch]) into a software bitmap on its own canvas.
+It starts at raster px (x + [ox], y + [oy]) and draws at [k] px per file px.
+With [onto], it draws the layer as placed on the canvas, mapping canvas px into raster space at [k] px per raster unit. */
 fun Layer.renderer(bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, onto: Matrix? = null, ox: Int = 0, oy: Int = 0): (Bitmap, Int, Int) -> Unit {
     val c = Canvas()
     val p = MaskPaints()
@@ -187,11 +190,9 @@ fun Layer.renderer(bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, onto
 }
 
 /** Clipped to the layer: edge tiles' padding stays unseen */
-private fun Canvas.drawPatch(patch: Tiles, n: Int, top: Float, w: Float, bottom: Float, p: MaskPaints) {
-    save()
+private fun Canvas.drawPatch(patch: Tiles, n: Int, top: Float, w: Float, bottom: Float, p: MaskPaints) = withSave {
     clipRect(0f, top, w, bottom)
     drawTiles(patch.levels[n], patch.cols(n), (1 shl n).toFloat(), p.patch, p.rect)
-    restore()
 }
 
 /** [l] without what [sel] selects: in the patch where it has a tile, else in the mask. All of it → an empty layer. Returns the layer and its new rasters */

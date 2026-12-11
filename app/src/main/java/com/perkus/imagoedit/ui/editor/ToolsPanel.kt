@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -94,6 +92,7 @@ private const val LIGHT = 0.18f // яркость цвета (luminance), выш
 val PANEL_GAP = 4.dp // между панелью и подсказкой, окном настроек или меню
 private val TIP_SHAPE = RoundedCornerShape(4.dp)
 private val ROUND_BTN = 50.dp
+internal val TOOL_BUTTON_TOP_PADDING = Modifier.padding(top = 8.dp)
 private val CHECKER = 4.dp // клетка шахматки под цветом кнопки
 private val SECTION_GAP = 8.dp
 private val MORE_ICON = 16.dp // стрелка «есть ниже» в углу панели: меньше поля сбоку круглых кнопок, не заслоняет их
@@ -170,7 +169,7 @@ fun ToolsPanel(tool: EnumOption<Tool>, options: ToolOptions, picture: PipetteSou
                 Tool.Selection -> SelectionPanel(options.selection, select, popup, onPopup)
                 Tool.Drawing -> {
                     BrushBtn(options.drawing, popup, onPopup, drawing = true)
-                    ColorBtn(options.color, ColorOpacity(options.drawing[BrushParam.Opacity]), picture, onPopup)
+                    ColorBtn(options.color, ColorOpacity(options.drawing[BrushParam.Opacity]), picture, onPopup, TOOL_BUTTON_TOP_PADDING)
                     EdgesCell(options.drawing, popup, onPopup)
                 }
                 Tool.Stamp -> StampPanel(options.stamp, popup, onPopup)
@@ -229,7 +228,7 @@ fun MenuItem(s: ToolStyle, selected: Boolean = false, enabled: Boolean = true, i
 
 /** [fill] is read in the draw phase; [onLongClick] null — none, no system haptic: Feedback follows the app's settings */
 @Composable
-fun RoundBtn(icon: ImageVector?, active: Boolean, fill: () -> Color = { if (active) Color.White else Color.Transparent }, modifier: Modifier = Modifier.padding(top = 8.dp), size: Dp = ROUND_BTN,
+fun RoundBtn(icon: ImageVector?, active: Boolean, modifier: Modifier = Modifier, fill: () -> Color = { if (active) Color.White else Color.Transparent }, size: Dp = ROUND_BTN,
     onLongClick: (() -> Unit)? = null, tint: Color = if (active) Color.Black else Color.White, onClick: (anchor: Rect) -> Unit) {
     val bounds = rememberBounds()
     Box(
@@ -242,14 +241,14 @@ fun RoundBtn(icon: ImageVector?, active: Boolean, fill: () -> Color = { if (acti
 /** Opens the color panel. Filled with the color at [opacity] over a checker, read in the draw phase: follows the panel without recomposition. [icon] over it —
 black or white, whichever stands out on the color (then read in composition) */
 @Composable
-fun ColorBtn(o: ColorOptions, opacity: ColorOpacity?, source: PipetteSource, onOpen: (OpenPopup) -> Unit, modifier: Modifier = Modifier.padding(top = 8.dp), size: Dp = ROUND_BTN,
+fun ColorBtn(o: ColorOptions, opacity: ColorOpacity?, source: PipetteSource, onOpen: (OpenPopup) -> Unit, modifier: Modifier = Modifier, size: Dp = ROUND_BTN,
     onLongClick: (() -> Unit)? = null, icon: ImageVector? = null) =
-    RoundBtn(icon, false, { o.shown(opacity) }, modifier.background(rememberCheckerBrush(CHECKER), CircleShape), size, onLongClick,
+    RoundBtn(icon, false, modifier.background(rememberCheckerBrush(CHECKER), CircleShape), { o.shown(opacity) }, size, onLongClick,
         if (icon != null && o.value.luminance() > LIGHT) Color.Black else Color.White) { onOpen(colorPopup(o, opacity, source, it)) }
 
 @Composable
 fun PopupBtn(kind: ToolPopup, icon: ImageVector, open: ToolPopup?, onOpen: (OpenPopup) -> Unit, content: @Composable () -> Unit) =
-    RoundBtn(icon, open == kind) { onOpen(OpenPopup(kind, it, content = content)) }
+    RoundBtn(icon, open == kind, TOOL_BUTTON_TOP_PADDING) { onOpen(OpenPopup(kind, it, content = content)) }
 
 /** [set] — a new value, [o]'s by default; a quick double tap on the label sets o's default */
 @Composable
@@ -278,7 +277,7 @@ fun ToolPopover(p: OpenPopup?, onDismiss: () -> Unit) {
     }
     if (p != null && p.shown == null) {
         if (p.kind.own) { OpenerGuard(p.anchor, onDismiss); p.content() }
-        else Popover(p.anchor, Modifier.placedFor(p, LocalFrame.current), onDismiss, Modifier.width(IntrinsicSize.Max)) { p.content() }
+        else Popover(p.anchor, onDismiss, Modifier.placedFor(p, LocalFrame.current)) { p.content() }
     }
 }
 

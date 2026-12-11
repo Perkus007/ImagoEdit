@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.withClip
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.Base
@@ -265,7 +266,7 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
 
     private val tone by derivedStateOf { toneOf(values, shade.value.toArgb()) }
 
-    private fun relight() = tones.map { it / MAX_PCT.toFloat() }.let { (h, s, l, d) -> Relight(h, s, l, d) }
+    private fun relight() = tones.map { it / MAX_PCT.toFloat() }.let { [h, s, l, d] -> Relight(h, s, l, d) }
 
     private fun detailFilter(): DetailFilter? {
         val sharpness = values[Correction.Sharpness.ordinal][0]
@@ -322,7 +323,7 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
                     var wholeFor: DetailFilter? = null
                     var partFor: DetailFilter? = null
                     var made: Pair<DetailFilter?, Relight>? = null // the previews' settings
-                    shown({ detailFilter() to relight() }, { (f, r) -> f == null && r.idle }) { (f, r), v, c0, f0 ->
+                    shown({ detailFilter() to relight() }, { [f, r] -> f == null && r.idle }) { [f, r], v, c0, f0 ->
                         val redo = (f to r) != made || c0 == null
                         (if (r.idle) {
                             (if (redo) grid(all, sampled(all, true, f), true) else c0) to (if (!redo && f0?.at == v) f0 else v?.let { grid(it, sampled(it, false, f), false) })
@@ -349,10 +350,10 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
 
     /** Shows the previews [make] gives, off the main thread, for the latest settings [of] (none while [idle]) and part in view, from the previews shown */
     private suspend fun <T> shown(of: () -> T, idle: (T) -> Boolean, make: (settings: T, view: Spot?, coarse: Grid?, fine: Grid?) -> Pair<Grid?, Grid?>) {
-        combine(snapshotFlow(of), view, ::Pair).conflate().collect { (r, v) ->
+        combine(snapshotFlow(of), view, ::Pair).conflate().collect { [r, v] ->
             val c0 = computed.coarse
             val f0 = computed.fine
-            val (c, f) = if (idle(r)) null to null else withContext(Dispatchers.Default) { make(r, v, c0, f0) }
+            val [c, f] = if (idle(r)) null to null else withContext(Dispatchers.Default) { make(r, v, c0, f0) }
             computed.coarse = c
             computed.fine = f
             if (c0 !== c) c0?.recycle()
@@ -361,7 +362,7 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
     }
 
     /** The layer's px about [v] at full size through [f] (null — as they are: smaller px would lose its detail), each tile then through [full] (its px from file
-    px x, y; [worker]'s), then averaged as the layer's smaller copies, into new tiles at v's level: the old may still be on screen. Past the layer its edge px
+    px x, y; `worker`'s), then averaged as the layer's smaller copies, into new tiles at v's level: the old may still be on screen. Past the layer its edge px
     repeat, as a clamped texture's. [around] — tiles so far around that smaller copies of them, drawn filtered, average only real px about v's rect. Off the main
     thread */
     private fun sampled(v: Spot, around: Boolean, f: Filter? = null, full: (worker: Int, px: Bitmap, x: Int, y: Int) -> Unit = { _, _, _, _ -> }): Array<Bitmap?> {
@@ -426,9 +427,10 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
         seen.inset(-1, -1) // rounded to whole px, not out
         if (!seen.intersect(area)) return
         if (fine?.at?.let { it.n <= n && it.rect.contains(seen) } == true) return
-        seen.inset(-seen.width() / VIEW_MARGIN, -seen.height() / VIEW_MARGIN)
-        seen.intersect(area)
-        view.value = Spot(Rect(seen), n)
+        val dx = seen.width() / VIEW_MARGIN
+        val dy = seen.height() / VIEW_MARGIN
+        view.value = Spot(Rect(maxOf(area.left, seen.left - dx), maxOf(area.top, seen.top - dy),
+            minOf(area.right, seen.right + dx), minOf(area.bottom, seen.bottom + dy)), n)
     }
 
     private val paints = MaskPaints()
@@ -445,12 +447,9 @@ class CorrectionTool(l: Layer, private val sel: Selection?, private val src: Bit
         if (g == null && t == null) return
         c.replaceSelected(sel, toFile, fromFile, t) { u ->
             if (g == null) u.drawMasked(bmp, l.fileW, l.fileH, mask, patch, k, 255, filter, paints, level = level)
-            else {
-                u.save()
-                u.clipRect(0, 0, fw, fh) // past it the tiles repeat the edge px
-                g.draw(u, plain, filter, cell, level)
-                fn?.draw(u, over, filter, cell, level)
-                u.restore()
+            else u.withClip(0, 0, fw, fh) { // past it the tiles repeat the edge px
+                g.draw(this, plain, filter, cell, level)
+                fn?.draw(this, over, filter, cell, level)
             }
         }
     }

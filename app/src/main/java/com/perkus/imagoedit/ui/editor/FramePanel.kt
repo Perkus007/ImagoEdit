@@ -203,7 +203,7 @@ fun FrameActionFields(s: FrameState<*>, action: FrameAction) {
 
 /** A weight/fill [modifier] stretches it (size comes after and yields). Disabled — translucent as a whole */
 @Composable
-fun ToolBtn(icon: ImageVector, tint: Color = Color.White, bg: Color = Color.Transparent, enabled: Boolean = true, rotation: () -> Float = { 0f }, modifier: Modifier = Modifier,
+fun ToolBtn(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = Color.White, bg: Color = Color.Transparent, enabled: Boolean = true, rotation: () -> Float = { 0f },
     indication: Indication? = LocalIndication.current, onClick: () -> Unit
 ) = Box(modifier.size(32.dp).alpha(if (enabled) 1f else DISABLED_ALPHA).clip(SmallShape).background(bg).clickable(interactionSource = null, indication = indication, enabled = enabled, onClick = onClick),
     Alignment.Center) {
@@ -215,7 +215,7 @@ fun ToolBtn(icon: ImageVector, tint: Color = Color.White, bg: Color = Color.Tran
 @Composable
 fun ToggleBtn(icon: ImageVector, on: Boolean, modifier: Modifier = Modifier, indication: Indication? = LocalIndication.current, enabled: Boolean = true,
     rotation: () -> Float = { 0f }, onClick: () -> Unit) =
-    ToolBtn(icon, if (on) Color.Black else Color.White, if (on) Color.White else Color.Transparent, enabled, rotation, modifier, indication, onClick)
+    ToolBtn(icon, modifier, if (on) Color.Black else Color.White, if (on) Color.White else Color.Transparent, enabled, rotation, indication, onClick)
 
 private fun fmt(v: Float): String {
     val r = (v * 100).roundToInt() / 100f

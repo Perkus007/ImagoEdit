@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withScale
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.BoolOption
@@ -200,11 +202,11 @@ class FillTool(l: Layer, val options: FillOptions, private val cw: Int, private 
     }
 
     private fun raster(figure: Figure, reach: RectF, s: Float, offset: Offset, clip: Rect? = null): Raster? {
-        val (x, y) = offset
+        val [x, y] = offset
         val b = RectF(reach.left * s + x, reach.top * s + y, reach.right * s + x, reach.bottom * s + y)
         val at = Rect().also { b.roundOut(it); it.inset(-1, -1) }
         if (clip != null && !at.intersect(clip)) return null
-        val mask = Bitmap.createBitmap(at.width(), at.height(), Bitmap.Config.ALPHA_8)
+        val mask = createBitmap(at.width(), at.height(), Bitmap.Config.ALPHA_8)
         Canvas(mask).run {
             translate(x - at.left, y - at.top)
             scale(s, s)
@@ -241,22 +243,20 @@ class FillTool(l: Layer, val options: FillOptions, private val cw: Int, private 
             if (!seen.intersect(frame.reach)) return
             frame.detail?.takeIf { scale != frame.whole.scale && it.bounds.contains(seen) } ?: frame.whole
         }
-        val c = drawContext.canvas.nativeCanvas
-        c.save()
-        c.scale(scale, scale)
-        c.clipRect(0, 0, cw, ch)
         paint.color = options.color.value.toArgb()
         val separate = onNewLayer
         paint.alpha = ((if (separate) 1f else alpha) * options.opacity.value / MAX_OPACITY * 255).roundToInt()
         paint.blendMode = if (separate) BlendMode.SRC_OVER else blend
         paint.isAntiAlias = !filling
-        if (cached != null) {
-            c.drawBitmap(cached.bitmap, null, cached.bounds, paint)
-        } else {
-            val f = sel?.feather?.takeIf { filling }
-            if (f != null) f.draw(c, paint) else s.draw(c, paint, preview = true)
+        drawContext.canvas.nativeCanvas.withScale(scale, scale) {
+            clipRect(0, 0, cw, ch)
+            if (cached != null) {
+                drawBitmap(cached.bitmap, null, cached.bounds, paint)
+            } else {
+                val f = sel?.feather?.takeIf { filling }
+                if (f != null) f.draw(this, paint) else s.draw(this, paint, preview = true)
+            }
         }
-        c.restore()
     }
 }
 

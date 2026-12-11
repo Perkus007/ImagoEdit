@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
+import androidx.core.graphics.withSave
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -108,11 +109,9 @@ fun Layer.canvasToFile() = Matrix().also { fileToCanvas().invert(it) }
 fun Layer.region() = Region(x, y, x + w, y + h)
 
 /** The single layer compositing rule (merge, thumbnail, export): layer [l], the canvas scaled [kx]×[ky]; [bmp] may be a smaller copy */
-fun Canvas.drawLayer(l: Layer, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, paints: MaskPaints, filter: Boolean = false, kx: Float = 1f, ky: Float = kx) {
-    save()
+fun Canvas.drawLayer(l: Layer, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, paints: MaskPaints, filter: Boolean = false, kx: Float = 1f, ky: Float = kx) = withSave {
     concat(l.fileToCanvas(kx = kx, ky = ky))
     drawMasked(bmp, l.fileW, l.fileH, mask, patch, maxOf(kx, ky), l.alpha255, filter, paints, blend = l.blend.mode)
-    restore()
 }
 
 fun Layer.toFile(r: Rect) = RectF(r).apply { canvasToFile().mapRect(this) }

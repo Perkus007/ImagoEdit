@@ -11,6 +11,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -78,10 +79,9 @@ class TextLayout(text: String, typeface: Typeface, align: Layout.Alignment, spac
 
     fun draw(c: Canvas, color: Int) {
         paint.color = color
-        c.save()
-        c.translate((w - box.width()) / 2 - box.left, (h - box.height()) / 2 - box.top)
-        layout.draw(c)
-        c.restore()
+        c.withTranslation((w - box.width()) / 2 - box.left, (h - box.height()) / 2 - box.top) {
+            layout.draw(this)
+        }
     }
 
     /** Into a new bitmap over ContentTransform.layerRect; null — off the canvas */

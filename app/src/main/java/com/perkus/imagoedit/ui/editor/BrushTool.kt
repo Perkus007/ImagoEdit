@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withSave
+import androidx.core.graphics.withTranslation
 import com.perkus.imagoedit.data.BLUR_EXACT
 import com.perkus.imagoedit.data.Blurred
 import com.perkus.imagoedit.data.Clone
@@ -556,36 +559,33 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         val local = RectF()
         val tilePixels = Rect()
         replacePreview.isFilterBitmap = filter
-        c.save()
-        c.clipRect(bounds)
-        bounds.forPreviewTiles(sx, sy) { x, y ->
-            tilePixels.set(x * TILE, y * TILE, (x + 1) * TILE, (y + 1) * TILE)
-            if (!tilePixels.intersect(preview.raster)) return@forPreviewTiles
-            cell.set(tilePixels.left * px, tilePixels.top * py, tilePixels.right * px, tilePixels.bottom * py)
-            // The sampling border belongs only between tiles. At the raster edge the bitmap clamps to its last pixel.
-            tilePixels.inset(-1, -1)
-            tilePixels.intersect(preview.raster)
-            padded.set(tilePixels.left * px, tilePixels.top * py, tilePixels.right * px, tilePixels.bottom * py)
-            val key = x to y
-            val tile = preview.tiles[key] ?: run {
-                if (shown.none { it.on.id == l.id && it.damage != null && it.reaches(padded, l, local) }) return@forPreviewTiles
-                PreviewTile(source.blankLike(tilePixels.width(), tilePixels.height())).also { preview.tiles[key] = it }
+        c.withClip(bounds) {
+            bounds.forPreviewTiles(sx, sy) { x, y ->
+                tilePixels.set(x * TILE, y * TILE, (x + 1) * TILE, (y + 1) * TILE)
+                if (!tilePixels.intersect(preview.raster)) return@forPreviewTiles
+                cell.set(tilePixels.left * px, tilePixels.top * py, tilePixels.right * px, tilePixels.bottom * py)
+                // The sampling border belongs only between tiles. At the raster edge the bitmap clamps to its last pixel.
+                val raster = preview.raster
+                tilePixels.set(maxOf(raster.left, tilePixels.left - 1), maxOf(raster.top, tilePixels.top - 1),
+                    minOf(raster.right, tilePixels.right + 1), minOf(raster.bottom, tilePixels.bottom + 1))
+                padded.set(tilePixels.left * px, tilePixels.top * py, tilePixels.right * px, tilePixels.bottom * py)
+                val key = x to y
+                val tile = preview.tiles[key] ?: run {
+                    if (shown.none { it.on.id == l.id && it.damage != null && it.reaches(padded, l, local) }) return@forPreviewTiles
+                    PreviewTile(source.blankLike(tilePixels.width(), tilePixels.height())).also { preview.tiles[key] = it }
+                }
+                if (tile.dirty) {
+                    tile.bitmap.eraseColor(Color.TRANSPARENT)
+                    canvas.setBitmap(tile.bitmap)
+                    canvas.translate(-tilePixels.left.toFloat(), -tilePixels.top.toFloat())
+                    canvas.scale(1f / px, 1f / py)
+                    canvas.drawMasked(source, l.fileW, l.fileH, mask, patch, k, 255, filter, previewPaints, level = level)
+                    drawStrokes(canvas, l, filter, source, mask, patch, k, level)
+                    tile.dirty = false
+                }
+                c.withClip(cell) { drawBitmap(tile.bitmap, null, padded, replacePreview) }
             }
-            if (tile.dirty) {
-                tile.bitmap.eraseColor(Color.TRANSPARENT)
-                canvas.setBitmap(tile.bitmap)
-                canvas.translate(-tilePixels.left.toFloat(), -tilePixels.top.toFloat())
-                canvas.scale(1f / px, 1f / py)
-                canvas.drawMasked(source, l.fileW, l.fileH, mask, patch, k, 255, filter, previewPaints, level = level)
-                drawStrokes(canvas, l, filter, source, mask, patch, k, level)
-                tile.dirty = false
-            }
-            c.save()
-            c.clipRect(cell)
-            c.drawBitmap(tile.bitmap, null, padded, replacePreview)
-            c.restore()
         }
-        c.restore()
     }
 
     private inline fun RectF.forPreviewTiles(sx: Float, sy: Float, visit: (x: Int, y: Int) -> Unit) {
@@ -605,31 +605,31 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
             val paint = if (ink == null && from == null) erasePaint else colorPaint.apply { if (ink != null) color = ink }
             paint.isFilterBitmap = filter
             paint.alpha = (s.opacity * 255).roundToInt()
-            c.save()
-            onto?.let { c.concat(it) }
-            s.clip?.let { c.clipPath(it) }
-            when {
-                lb != null -> {
-                    c.clipRect(s.bounds)
-                    c.layered(s, paint, filter)
-                    addPaint.alpha = paint.alpha
-                    c.layered(s, addPaint, filter) { resultPaint.isFilterBitmap = filter; s.draw(this, lb.px, resultPaint, rect); true }
-                }
-                s.feather == null && from == null -> s.draw(c, s.tiles, paint, rect)
-                from == null -> c.layered(s, paint, filter, ink ?: Color.BLACK)
-                else -> {
-                    c.clipRect(s.bounds)
-                    c.layered(s, paint, filter) {
-                        save()
-                        translate(-from.dx.toFloat(), -from.dy.toFloat())
-                        onto?.let { concat(Matrix().apply { it.invert(this) }) }
-                        drawMasked(bmp, l.fileW, l.fileH, mask, patch, k, 255, filter, sourcePaints, level = level)
-                        restore()
-                        true
+            c.withSave {
+                onto?.let { concat(it) }
+                s.clip?.let { clipPath(it) }
+                when {
+                    lb != null -> {
+                        clipRect(s.bounds)
+                        layered(s, paint, filter)
+                        addPaint.alpha = paint.alpha
+                        layered(s, addPaint, filter) { resultPaint.isFilterBitmap = filter; s.draw(this, lb.px, resultPaint, rect); true }
+                    }
+                    s.feather == null && from == null -> s.draw(this, s.tiles, paint, rect)
+                    from == null -> layered(s, paint, filter, ink ?: Color.BLACK)
+                    else -> {
+                        clipRect(s.bounds)
+                        layered(s, paint, filter) {
+                            withSave {
+                                translate(-from.dx.toFloat(), -from.dy.toFloat())
+                                onto?.let { concat(Matrix().apply { it.invert(this) }) }
+                                drawMasked(bmp, l.fileW, l.fileH, mask, patch, k, 255, filter, sourcePaints, level = level)
+                            }
+                            true
+                        }
                     }
                 }
             }
-            c.restore()
         }
     }
 
@@ -657,12 +657,11 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
     fun DrawScope.drawRing(offset: Offset, scale: Float, cw: Int, ch: Int, cursor: Offset?) {
         val c = drawContext.canvas.nativeCanvas
         version
-        c.save()
-        c.translate(offset.x, offset.y)
-        c.scale(scale, scale)
-        c.clipRect(0f, 0f, cw.toFloat(), ch.toFloat())
-        for (i in shown.indices) shown[i].let { if (it.select != null) { it.upload(); it.draw(c, it.tiles, invertPaint, rect) } }
-        c.restore()
+        c.withTranslation(offset.x, offset.y) {
+            scale(scale, scale)
+            clipRect(0f, 0f, cw.toFloat(), ch.toFloat())
+            for (i in shown.indices) shown[i].let { if (it.select != null) { it.upload(); it.draw(this, it.tiles, invertPaint, rect) } }
+        }
         // One path: DIFFERENCE isn't applied twice where the rings meet — the cursor's stroke has both in one place
         val p = ring
         val at = cursor?.takeUnless { it.isUnspecified || picks }

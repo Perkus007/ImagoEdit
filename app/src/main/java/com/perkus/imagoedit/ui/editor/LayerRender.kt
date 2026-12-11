@@ -126,7 +126,7 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
             paints.image.isAntiAlias = mask == null && patch == null && !t.axisAligned
             val bmp = img?.let { pickLevel(it, levels, level).asAndroidBitmap() }
             val original = if (overlay is BrushTool) img?.asAndroidBitmap() else null
-            val source = original?.takeIf { it.colorSpace?.isSrgb == false }?.let { bmp?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: it }
+            val source = original?.takeIf { it.colorSpace?.isSrgb == false }?.let { originalBitmap -> bmp?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: originalBitmap }
             // A smaller copy is stretched over the file's px
             drawContext.canvas.nativeCanvas.drawMasked(bmp, fw, fh, mask, patch, k, (alpha * 255).roundToInt(), filtered(minOf(kx, ky)),
                 paints, overlay, drawn, blend, level, source)

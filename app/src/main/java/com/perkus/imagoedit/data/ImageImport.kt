@@ -7,9 +7,9 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.graphics.Region
-import android.media.ExifInterface
 import android.net.Uri
 import android.util.Size
+import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.IOException
 import kotlin.math.ceil

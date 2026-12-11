@@ -14,6 +14,8 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.Shader
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withSave
 import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -83,10 +85,10 @@ class Figure(val path: Path, val side: StrokeSide? = null, val width: Float = 0f
         p.style = Paint.Style.FILL
         p.shader = shader?.invoke()
         if (side == null) return c.drawPath(path, p)
-        c.save()
-        if (side == StrokeSide.Inside) c.clipPath(path) else if (side == StrokeSide.Outside) c.clipOutPath(path)
-        if (preview) c.drawPath(path, stroked(p)) else c.drawPath(band, p)
-        c.restore()
+        c.withSave {
+            if (side == StrokeSide.Inside) clipPath(path) else if (side == StrokeSide.Outside) clipOutPath(path)
+            if (preview) drawPath(path, stroked(p)) else drawPath(band, p)
+        }
     }
 }
 
@@ -329,7 +331,10 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
                 laid(cc, ox, oy, ox + mw, oy + mh, ms, dabs)
                 dc.drawBitmap(m, null, RectF(ox / ms, oy / ms, (ox + mw) / ms, (oy + mh) / ms), stretch)
             }
-            figure?.let { dc.save(); dc.clipRect(0, 0, w, h); dc.concat(toFile); it.draw(dc, figurePaint); dc.restore() }
+            if (figure != null) dc.withClip(0, 0, w, h) {
+                concat(toFile)
+                figure.draw(this, figurePaint)
+            }
             if (feather != null) { dc.concat(toFile); feather.draw(dc, keep) }
         }
 
@@ -366,8 +371,9 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
                 val k = at[i]
                 val x = k % cols * TILE
                 val y = k / cols * TILE
-                touched[k] = if (joined != null) joined.at(x, y, worker(wk).joinedHere)
-                else rendered(wk, x, y).let { u -> recolor?.swap(u, null) ?: relight?.adjust(u, null, x, y, 1, around) == true }
+                touched[k] = joined?.at(x, y, worker(wk).joinedHere) ?: rendered(wk, x, y).let { u ->
+                    (recolor?.swap(u, null) ?: relight?.adjust(u, null, x, y, 1, around)) == true
+                }
             }
         }
         val heal = if (from?.heal == true) (healed(w, h, rects, ms, touched, first::cover, first::render, base) ?: return null) else null
@@ -400,7 +406,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
                         if (from != null) v.render(under, x0 + from.dx, y0 + from.dy)
                         else {
                             if (filtered != null) filtered.into(under, x0, y0, v::render) else v.render(under, x0, y0)
-                            recolor?.swap(under, under, joined?.let { j -> v.joinedHere.also { j.at(x0, y0, it) } })
+                            recolor?.swap(under, under, joined?.let { j -> v.joinedHere.also { joinedPixels -> j.at(x0, y0, joinedPixels) } })
                             relight?.adjust(under, under, x0, y0, 1, around)
                         }
                         // Skia's software canvas draws an ALPHA_8 bitmap as coverage (DST_IN keeps everything): the draft goes in as a shader over a rect

@@ -130,11 +130,11 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     val drawn = remember(layers, project.layers, added, pending, text, fillLayer, revealFill) {
         val stack = layers.zip(project.layers).toMutableList()
         if (pending != null && added != null) {
-            pending.cut?.rest?.first?.let { rest -> stack[pending.index - 1] = stack[pending.index - 1].let { (b, l) -> b.takeIf { rest.file != null } to rest.copy(visible = l.visible) } }
+            pending.cut?.rest?.first?.let { rest -> stack[pending.index - 1] = stack[pending.index - 1].let { [b, l] -> b.takeIf { rest.file != null } to rest.copy(visible = l.visible) } }
             stack.add(pending.index, added to pending.layer)
         }
         text?.let { stack.add(it.layer, null to Layer(id = it.id)) }
-        stack.mapNotNull { (b, l) ->
+        stack.mapNotNull { [b, l] ->
             when {
                 l.visible || (l.id == fillLayer && revealFill) -> Drawn(l.paintable(project.width, project.height), b, vm.mask(l), vm.patch(l))
                 l.id == fillLayer -> Drawn(Layer(id = l.id), null, null, null)
@@ -493,8 +493,8 @@ private fun MergeDialog(layers: List<Layer>, target: Int, busy: Boolean, onDismi
     listOf(
         Triple(R.string.merge_all_layers, layers.indices.toList(), onDismiss),
         Triple(R.string.merge_visible_layers, layers.indices.filter { layers[it].visible }, onDismiss),
-        Triple(R.string.merge_with_previous, listOf(target - 1, target).filter { it >= 0 }, {})
-    ).forEach { (label, indices, onDone) -> DialogButton(stringResource(label), BtnGray, w, indices.size >= 2) { onMerge(indices, onDone) } }
+        Triple(R.string.merge_with_previous, listOf(target - 1, target).filter { it >= 0 }) {}
+    ).forEach { [label, indices, onDone] -> DialogButton(stringResource(label), BtnGray, w, indices.size >= 2) { onMerge(indices, onDone) } }
 }
 
 /** Each choice: an angle clockwise after an optional horizontal flip (vertical = horizontal + 180°) */
@@ -504,5 +504,5 @@ private fun RotateCanvasDialog(busy: Boolean, onDismiss: () -> Unit, onTurn: (an
     listOf(
         Triple(R.string.rotate_right_90, 90, false), Triple(R.string.rotate_left_90, 270, false), Triple(R.string.rotate_180, 180, false),
         Triple(R.string.flip_horizontal, 0, true), Triple(R.string.flip_vertical, 180, true)
-    ).forEach { (label, angle, flip) -> DialogButton(stringResource(label), BtnGray, w) { onTurn(angle, flip) } }
+    ).forEach { [label, angle, flip] -> DialogButton(stringResource(label), BtnGray, w) { onTurn(angle, flip) } }
 }

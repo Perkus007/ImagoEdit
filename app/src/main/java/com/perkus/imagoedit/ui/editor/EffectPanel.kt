@@ -40,6 +40,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withMatrix
+import androidx.core.graphics.withTranslation
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.ANGLES
 import com.perkus.imagoedit.data.AppSettings
@@ -250,7 +253,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     /** ✓; null — nothing to change */
     fun stroke(): Stroke? {
         if (!bakes) return null
-        val (spread, angle) = setting()
+        val [spread, angle] = setting()
         if (!casts && spread <= 0f) return null
         val f: FilterOn
         val reach: Rect
@@ -287,9 +290,9 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
             snapshotFlow {
                 val sigma = setting().first
                 (sigma to (glowInside && sigma > 0f)) to glowStrength()
-            }.conflate().collect { (settings, glowGain) ->
+            }.conflate().collect { [settings, glowGain] ->
                 withContext(Dispatchers.Default) {
-                    val (sigma, inside) = settings
+                    val [sigma, inside] = settings
                     val shape = previous?.takeIf { it.first == settings }?.second ?: CastShape(rw, rh, toRaster, sigma, sel, inside).also {
                         previous = settings to it
                     }
@@ -457,17 +460,19 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
 
     private fun drawBlur(c: Canvas, filter: Boolean, n: Int) {
         val whole = overview ?: return
-        c.save()
-        c.concat(toFile)
-        val visible = c.getClipBounds(seen) && seen.intersect(0, 0, cw, ch)
-        c.restore()
+        val saved = c.save()
+        val visible = try {
+            c.concat(toFile)
+            c.getClipBounds(seen) && seen.intersect(0, 0, cw, ch)
+        } finally {
+            c.restoreToCount(saved)
+        }
         if (!visible) { view.value = null; return }
         fun draw(frame: BlurFrame) {
-            c.save()
-            c.concat(frame.toLayer)
-            c.clipRect(frame.grid.at.rect)
-            frame.grid.draw(c, replace, filter, cell, n)
-            c.restore()
+            c.withMatrix(frame.toLayer) {
+                clipRect(frame.grid.at.rect)
+                frame.grid.draw(this, replace, filter, cell, n)
+            }
         }
         draw(whole)
         if (whole.hasLevel(n)) { view.value = null; return }
@@ -491,14 +496,16 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
             tintedInside.colorFilter = colorFilter
             tint = t
         }
-        if (glowInside) g.inner?.let {
-            c.save()
-            c.clipRect(clip)
-            it.draw(c, tintedInside, filter, cell, level)
-            c.restore()
+        if (glowInside) g.inner?.let { inner ->
+            c.withClip(clip) { inner.draw(this, tintedInside, filter, cell, level) }
         }
         val d = shift().also { toFile.mapVectors(it) }
-        c.cast(sel, toFile, g.contour) { u -> u.save(); u.translate(d[0], d[1]); u.clipRect(clip); g.main.draw(u, tinted, filter, cell, level); u.restore() }
+        c.cast(sel, toFile, g.contour) { u ->
+            u.withTranslation(d[0], d[1]) {
+                clipRect(clip)
+                g.main.draw(this, tinted, filter, cell, level)
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.ui.menu
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -126,21 +127,19 @@ private val LinkStyles = TextLinkStyles(SpanStyle(color = LinkBlue))
 fun SettingsScreen(onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val context = LocalContext.current
-    val activity = LocalActivity.current
-    val settings = remember { AppSettings(context) }
-    var vibration by remember { mutableStateOf(settings.vibration) }
+    val settings = remember(context) { AppSettings(context) }
+    var vibration by remember(settings) { mutableStateOf(settings.vibration) }
     var sounds by remember { mutableStateOf(Feedback.sounds) }
     var showLicense by remember { mutableStateOf(false) }
     var showNotices by remember { mutableStateOf(false) }
     var languageMenu by remember { mutableStateOf<Rect?>(null) } // opener's bounds while open
-    val languageBounds = rememberBounds()
-    // The strings in use, not the locale: Android may resolve a locale to another folder (zh-TW → values/, pt-AO → values-pt-rPT)
-    val language = stringResource(R.string.language_tag).let { t -> LANGUAGES.firstOrNull { it.first == t } } ?: LANGUAGES[0]
     BackHandler(languageMenu != null) { languageMenu = null }
 
     // Own Box: Surface's propagates min constraints, the popover would stretch to the screen
     Surface(Modifier.fillMaxSize()) {
         Box {
+            // The strings in use, not the locale: Android may resolve a locale to another folder (zh-TW → values/, pt-AO → values-pt-rPT)
+            val language = stringResource(R.string.language_tag).let { tag -> LANGUAGES.firstOrNull { it.first == tag } } ?: LANGUAGES.first()
             Column(Modifier.fillMaxSize()) {
                 Bar {
                     IconBtn(AppIcons.Cancel, onClick = onClose)
@@ -150,10 +149,11 @@ fun SettingsScreen(onClose: () -> Unit) {
                 Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), overscrollEffect = null).padding(16.dp), Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
                         Text(stringResource(R.string.app_info), fontSize = 14.sp)
-                        DONATIONS.forEach { (ticker, address) -> CoinRow(ticker, address) { context.copyToClipboard(ticker, address) } }
+                        DONATIONS.forEach { [ticker, address] -> CoinRow(ticker, address) { context.copyToClipboard(ticker, address) } }
                     }
                     Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            val languageBounds = rememberBounds()
                             Text(stringResource(R.string.language), Modifier.weight(1f), fontSize = 16.sp)
                             DialogButton("${language.second} ${language.third}", BtnGray, Modifier.trackBounds(languageBounds)) { languageMenu = languageBounds.rect }
                         }
@@ -175,19 +175,8 @@ fun SettingsScreen(onClose: () -> Unit) {
             }
             // Popover's press-outside layer, permanent (see dismissOnPress)
             Box(Modifier.fillMaxSize().dismissOnPress { languageMenu = null })
-            languageMenu?.let { anchor ->
-                Popover(anchor, Modifier.anchored(anchor, LocalFrame.current) { a, w, _ -> Offset(a.right - w, a.bottom + 4.dp.toPx()) }, { languageMenu = null }, Modifier.width(IntrinsicSize.Max)) {
-                    MenuList {
-                        LANGUAGES.forEach { l ->
-                            MenuItem(l.third, l == language, onClick = {
-                                languageMenu = null
-                                // Applied on Activity creation (withAppLanguage)
-                                if (l != language) { settings.language = l.first; activity?.recreate() }
-                            }) { Text(l.second, fontSize = 20.sp) }
-                        }
-                    }
-                }
-            }
+            val anchor = languageMenu
+            if (anchor != null) LanguageMenu(anchor, language.first, settings, LocalActivity.current) { languageMenu = null }
         }
     }
 
@@ -199,11 +188,26 @@ fun SettingsScreen(onClose: () -> Unit) {
     // Lazy by paragraph: the whole text is a long layout on a budget device
     if (showNotices) AppDialog(stringResource(R.string.third_party), { showNotices = false }, NOTICES_W, SideBarBg) {
         val res = LocalResources.current
-        val notices = remember(LocalConfiguration.current) { NOTICES.map { (name, id) -> name to res.getString(id).split("\n\n") } }
+        val notices = remember(LocalConfiguration.current) { NOTICES.map { [name, id] -> name to res.getString(id).split("\n\n") } }
         LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), overscrollEffect = null) {
-            notices.forEach { (name, paragraphs) ->
+            notices.forEach { [name, paragraphs] ->
                 item { Text(name, Modifier.padding(top = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                 items(paragraphs) { Text(it, fontSize = 12.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageMenu(anchor: Rect, selectedTag: String, settings: AppSettings, activity: Activity?, onDismiss: () -> Unit) {
+    Popover(anchor, onDismiss, Modifier.anchored(anchor, LocalFrame.current) { a, w, _ -> Offset(a.right - w, a.bottom + 4.dp.toPx()) }) {
+        MenuList {
+            LANGUAGES.forEach { [tag, flag, name] ->
+                MenuItem(name, tag == selectedTag, onClick = {
+                    onDismiss()
+                    // Applied on Activity creation (withAppLanguage)
+                    if (tag != selectedTag) { settings.language = tag; activity?.recreate() }
+                }) { Text(flag, fontSize = 20.sp) }
             }
         }
     }

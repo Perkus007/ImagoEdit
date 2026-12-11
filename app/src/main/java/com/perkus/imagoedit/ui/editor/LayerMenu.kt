@@ -2,14 +2,12 @@ package com.perkus.imagoedit.ui.editor
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,7 +100,7 @@ fun LayerMenu(anchor: Rect, layer: Layer, canDelete: Boolean, preview: LayerPrev
     fun setPercent(v: Int) { value = v; preview.percent = v }
 
     // As wide as its widest row: the title with its field or the blend mode button with the icons; long names aren't cut
-    Popover(anchor, Modifier.leftOf(anchor, frame), onDismiss, Modifier.width(IntrinsicSize.Max)) {
+    Popover(anchor, onDismiss, Modifier.leftOf(anchor, frame)) {
         if (blends) {
             Title(stringResource(R.string.blend_mode), Modifier.align(Alignment.CenterHorizontally))
             MenuList { Blend.entries.forEach { b -> MenuItem(stringResource(b.title), b == preview.mode, onClick = { preview.mode = b }) {} } }

@@ -27,5 +27,5 @@ class StampOptions(settings: AppSettings) {
 fun StampPanel(o: StampOptions, open: ToolPopup?, onOpen: (OpenPopup) -> Unit) {
     StyleBtn(o.style, open, onOpen)
     BrushBtn(o.brush, open, onOpen)
-    RoundBtn(AppIcons.Locate, o.source) { o.source = !o.source }
+    RoundBtn(AppIcons.Locate, o.source, TOOL_BUTTON_TOP_PADDING) { o.source = !o.source }
 }

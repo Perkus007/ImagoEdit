@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withSave
 import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.clipped
 import com.perkus.imagoedit.data.moved
@@ -66,12 +67,10 @@ fun DrawScope.drawAnts(outline: Path, offset: Offset, scale: Float, phase: Int) 
     antsMatrix.postScale(1 / scale, 1 / scale)
     antsPaint.shader.setLocalMatrix(antsMatrix)
     antsPaint.strokeWidth = ANTS_WIDTH / scale // the canvas below is scaled
-    drawContext.canvas.nativeCanvas.run {
-        save()
+    drawContext.canvas.nativeCanvas.withSave {
         translate(offset.x, offset.y)
         scale(scale, scale)
         drawPath(outline, antsPaint)
-        restore()
     }
 }
 

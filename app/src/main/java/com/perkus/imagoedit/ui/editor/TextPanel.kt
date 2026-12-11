@@ -229,8 +229,8 @@ private fun FontItem(f: AppFont, chosen: Boolean, tab: FontTab, o: TextOptions, 
     Modifier.fillMaxWidth().height(FONT_ROW_H).clip(SmallShape).then(if (chosen) Modifier.border(2.dp, TranslucentGray, SmallShape) else Modifier).plainClickable(onPick).padding(horizontal = ITEM_PAD),
     Arrangement.spacedBy(PAD), Alignment.CenterVertically
 ) {
-    if (tab == FontTab.Favorites) ToolBtn(AppIcons.Delete, Color.Black, indication = null) { o.toggleFavorite(f.key) }
-    else ToolBtn(AppIcons.StarFilled, if (f.key in o.favorites) Yellow else Grey, indication = null) { o.toggleFavorite(f.key) }
+    if (tab == FontTab.Favorites) ToolBtn(AppIcons.Delete, tint = Color.Black, indication = null) { o.toggleFavorite(f.key) }
+    else ToolBtn(AppIcons.StarFilled, tint = if (f.key in o.favorites) Yellow else Grey, indication = null) { o.toggleFavorite(f.key) }
     Text(f.name, Modifier.weight(1f), Color.Black, fontSize = NAME_SP, fontFamily = remember(f) { f.family() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 

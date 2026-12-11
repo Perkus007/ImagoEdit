@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withTranslation
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.ContentBox
@@ -81,13 +82,11 @@ private class Edged(val outline: Path, val edge: Pair<Bitmap, Rect>?)
 
 /** The canvas tinted outside what [cut] draws */
 private fun DrawScope.drawOutside(offset: Offset, scale: Float, cw: Int, ch: Int, cut: android.graphics.Canvas.(Paint) -> Unit) {
-    val c = drawContext.canvas.nativeCanvas
-    c.save()
-    c.translate(offset.x, offset.y)
-    c.scale(scale, scale)
-    c.drawRect(0f, 0f, cw.toFloat(), ch.toFloat(), tintPaint)
-    c.cut(cutPaint)
-    c.restore()
+    drawContext.canvas.nativeCanvas.withTranslation(offset.x, offset.y) {
+        scale(scale, scale)
+        drawRect(0f, 0f, cw.toFloat(), ch.toFloat(), tintPaint)
+        cut(cutPaint)
+    }
 }
 
 /** The selection [sel] changed by its [edge] and placed by the frame as Move places a layer; the frame frames its grown bounds ([src]). A step: the frame and the edge */
@@ -183,7 +182,7 @@ class TransformState(cw: Int, ch: Int, private val sel: Selection, private val o
             placing.set(f.matrix(r.width(), r.height(), 0))
             placing.preTranslate(-r.left.toFloat(), -r.top.toFloat())
             sh.outline.transform(placing, placed)
-            sh.edge?.let { (b, at) -> edgePlacing.set(b.toCanvas(at)); edgePlacing.postConcat(placing) }
+            sh.edge?.let { [b, at] -> edgePlacing.set(b.toCanvas(at)); edgePlacing.postConcat(placing) }
             builtT = f
             builtGrow = g
             builtShape = sh

@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.withSave
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.MIN_SIDE
 
@@ -18,7 +19,9 @@ private val edgePaint = Paint().apply { style = Paint.Style.STROKE; strokeWidth 
 
 /** [area]'s part on the canvas, else the whole canvas; a side under MIN_SIDE widens around its center */
 private fun firstFrame(cw: Int, ch: Int, area: Rect?): ContentTransform {
-    val r = Rect(0, 0, cw, ch).apply { area?.let { intersect(it) } }
+    val r = Rect()
+    if (area != null) r.set(area)
+    if (r.isEmpty || !r.intersect(0, 0, cw, ch)) r.set(0, 0, cw, ch)
     val w = maxOf(r.width(), MIN_SIDE)
     val h = maxOf(r.height(), MIN_SIDE)
     val x = (r.centerX() - w / 2).coerceIn(0, cw - w)
@@ -59,10 +62,10 @@ class CropState(cw: Int, ch: Int, area: Rect?) :
     override fun DrawScope.drawOverlay(s: Float, zooming: Boolean) {
         val b = t.bounds()
         val c = drawContext.canvas.nativeCanvas
-        c.save()
-        c.clipOutRect(b.left * s, b.top * s, b.right * s, b.bottom * s)
-        c.drawRect(0f, 0f, cw * s, ch * s, dimPaint)
-        c.restore()
+        c.withSave {
+            clipOutRect(b.left * s, b.top * s, b.right * s, b.bottom * s)
+            drawRect(0f, 0f, cw * s, ch * s, dimPaint)
+        }
         if (zooming) return
         c.drawRect(b.left * s, b.top * s, b.right * s, b.bottom * s, edgePaint)
         drawHandles(t, s)

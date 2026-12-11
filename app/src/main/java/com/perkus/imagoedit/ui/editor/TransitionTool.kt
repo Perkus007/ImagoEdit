@@ -42,6 +42,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withMatrix
+import androidx.core.graphics.withTranslation
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.BoolOption
@@ -262,16 +264,15 @@ class TransitionTool(l: Layer, val options: TransitionOptions, cw: Int, ch: Int,
     override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
         val v = held ?: step
         if (v != shaded) { shade.shader = v.shader(); shaded = v }
-        c.save()
-        c.concat(toFile)
-        if (sel != null) {
-            c.saveClipLayer(cut)
-            val f = sel.feather
-            if (f != null) c.clipRect(f.bounds) else c.clipPath(sel.outline)
+        c.withMatrix(toFile) {
+            if (sel != null) {
+                saveClipLayer(cut)
+                val f = sel.feather
+                if (f != null) clipRect(f.bounds) else clipPath(sel.outline)
+            }
+            drawRect(area, shade)
+            if (sel != null) { sel.feather?.draw(this, keep); restore() }
         }
-        c.drawRect(area, shade)
-        if (sel != null) { sel.feather?.draw(c, keep); c.restore() }
-        c.restore()
     }
 
     /** Native canvas: lines and the ellipse over a dark halo, then the points */
@@ -287,11 +288,10 @@ class TransitionTool(l: Layer, val options: TransitionOptions, cw: Int, ch: Int,
             if (!radial) return
             val a = u.getDistance() * s
             val b = (p[SIDE] - p[CENTER]).getDistance() * s
-            c.save()
-            c.translate(from.x, from.y)
-            c.rotate(atan2(u.y, u.x) / DEG)
-            c.drawOval(-a, -b, a, b, guidePaint)
-            c.restore()
+            c.withTranslation(from.x, from.y) {
+                rotate(atan2(u.y, u.x) / DEG)
+                drawOval(-a, -b, a, b, guidePaint)
+            }
         }
         guidePaint.outline(HALO_W.toPx())
         guides()
@@ -337,7 +337,8 @@ private fun OpacityStrip(s: TransitionTool, onPopup: (OpenPopup) -> Unit) = Box(
         drawRect(Brush.horizontalGradient(listOf(o.start.red(), o.end.red())))
     })
     for (start in listOf(true, false)) {
-        RoundBtn(null, false, { (if (start) o.start else o.end).red() }, Modifier.align(if (start) Alignment.CenterStart else Alignment.CenterEnd).background(checker, CircleShape), BTN) {
+        RoundBtn(null, false, Modifier.align(if (start) Alignment.CenterStart else Alignment.CenterEnd).background(checker, CircleShape),
+            fill = { (if (start) o.start else o.end).red() }, size = BTN) {
             onPopup(OpenPopup(ToolPopup.Opacity, it) { OpacityPopover(s, start) })
         }
     }

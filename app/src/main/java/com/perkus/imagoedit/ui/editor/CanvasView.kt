@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.unit.toSize
+import androidx.core.graphics.get
 import com.perkus.imagoedit.data.Blend
 import com.perkus.imagoedit.data.LayerOverlay
 import com.perkus.imagoedit.data.Selection
@@ -83,6 +84,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val PCT = 100f // 1.0 = 100%
 private const val MIN_SCALE = 1f / PCT // zoomPct 0 = плашка скрыта
@@ -203,7 +205,7 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
             val y = floor(pt[1]).toInt()
             if (x !in 0 until l.fileW || y !in 0 until l.fileH) continue
             val tile = d.patch?.let { it.levels[0][y / TILE * it.cols(0) + x / TILE] }
-            val px = Color(tile?.getPixel(x % TILE, y % TILE) ?: d.img?.asAndroidBitmap()?.getPixel(x, y) ?: continue)
+            val px = Color(tile?.let { it[x % TILE, y % TILE] } ?: d.img?.asAndroidBitmap()?.let { it[x, y] } ?: continue)
             val k = px.alpha * (if (tile == null) d.mask?.alphaAt(x, y) ?: 1f else 1f) * preview.alpha(l.id, l.opacity)
             src[0] = px.red; src[1] = px.green; src[2] = px.blue
             a = preview.blend(l.id, l.blend).over(src, k, rgb, a)
@@ -221,7 +223,7 @@ fun rememberCanvasPicture(canvasW: Int, canvasH: Int, layers: List<Drawn>, level
     return remember { CanvasPicture(size, shown, levels, preview, checker, strokes) }
 }
 
-/** A frame tool showing the selection it will make: the outside tinted, its outline in place of [s]'s */
+/** A frame tool showing the selection it will make: the outside tinted, its outline replacing the existing outline */
 interface SelectionPreview {
     /** In its own offscreen layer */
     fun DrawScope.drawPreview(s: Selection, offset: Offset, scale: Float, cw: Int, ch: Int)
@@ -254,7 +256,7 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
     val ants = remember { mutableIntStateOf(0) }
     // Marches only while an outline is shown
     LaunchedEffect(select) {
-        snapshotFlow { committed.value != null || select?.shape != null || select?.trace != null || select?.poly != null }.collectLatest { on -> if (on) while (true) { delay(ANTS_STEP_MS); ants.intValue++ } }
+        snapshotFlow { committed.value != null || select?.shape != null || select?.trace != null || select?.poly != null }.collectLatest { on -> if (on) while (true) { delay(ANTS_STEP_MS.milliseconds); ants.intValue++ } }
     }
     val move = tool as? PlaceState<*>
     val preview = tool as? SelectionPreview

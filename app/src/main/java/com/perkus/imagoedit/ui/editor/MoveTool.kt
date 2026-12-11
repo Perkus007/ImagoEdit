@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withTranslation
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.MAX_OPACITY
 import com.perkus.imagoedit.data.toOpacity
@@ -147,12 +148,11 @@ abstract class PlaceState<S>(val id: Long, cw: Int, ch: Int, initial: ContentTra
         c.drawCircle(rc.x, rc.y, r, overlayPaint)
         // CurveArrow is centered in its viewport: align the squares' centers
         val side = ROT_ICON.toPx()
-        c.save()
-        c.translate(rc.x - side / 2, rc.y - side / 2)
-        c.scale(side / ICON_VIEWPORT, side / ICON_VIEWPORT)
-        overlayPaint.fill(BarBg.toArgb())
-        c.drawPath(rotIconPath, overlayPaint)
-        c.restore()
+        c.withTranslation(rc.x - side / 2, rc.y - side / 2) {
+            scale(side / ICON_VIEWPORT, side / ICON_VIEWPORT)
+            overlayPaint.fill(BarBg.toArgb())
+            drawPath(rotIconPath, overlayPaint)
+        }
     }
 }
 

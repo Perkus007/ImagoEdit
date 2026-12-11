@@ -30,14 +30,15 @@ import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
-private const val NUDGE_START_DELAY = 100L
+private val NUDGE_START_DELAY = 100.milliseconds
 private const val NUDGE_FAST_AFTER = 5_000L
 private const val NUDGE_FASTER_AFTER = 10_000L
 private const val NUDGE_FASTEST_AFTER = 15_000L
-private const val NUDGE_FAST_INTERVAL = 40L
-private const val NUDGE_FASTER_INTERVAL = 10L
-private const val NUDGE_FASTEST_INTERVAL = 2L
+private val NUDGE_FAST_INTERVAL = 40.milliseconds
+private val NUDGE_FASTER_INTERVAL = 10.milliseconds
+private val NUDGE_FASTEST_INTERVAL = 2.milliseconds
 
 /** Angle and opacity are read ONLY in their fields: gestures recompose only that row */
 @Composable

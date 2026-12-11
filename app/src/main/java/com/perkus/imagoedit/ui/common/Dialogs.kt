@@ -105,12 +105,12 @@ fun Modifier.anchored(anchor: Rect, frame: WindowInsets, pos: Density.(a: Rect, 
 fun OpenerGuard(anchor: Rect, onDismiss: () -> Unit) =
     Box(Modifier.anchored(anchor, LocalFrame.current) { a, _, _ -> a.topLeft }.size(with(LocalDensity.current) { anchor.size.toDpSize() }).tapToDismiss(onDismiss))
 
-/** An overlay, not a window: opens instantly, system bars untouched; emitted above the caller's dismissOnPress layer. [modifier] — the card's size */
+/** An overlay, not a window: opens instantly, system bars untouched; emitted above the caller's dismissOnPress layer. [modifier] places the card */
 @Composable
-fun Popover(anchor: Rect, position: Modifier, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun Popover(anchor: Rect, onDismiss: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     OpenerGuard(anchor, onDismiss)
     // consumeTaps after position: only the card takes taps
-    PopoverCard(position.consumeTaps().then(modifier), content)
+    PopoverCard(modifier.consumeTaps().width(IntrinsicSize.Max), content)
 }
 
 /** The card alone for a self-placing popover: [modifier] places and sizes it */
