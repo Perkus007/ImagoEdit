@@ -167,8 +167,8 @@ fun Selection.grown(r: Int): Selection? {
     val v = drawn?.outset(r)
     val g = (v?.pxRegion() ?: growArea(r).let { a -> outline.fillMask(a, Int.MAX_VALUE).let { m -> m.grownRegion(a.left, a.top, r.toFloat()).also { m.recycle() } } }).toSelection(v)
     if (g == null || feather == null) return g
-    val (alpha, at) = grownEdge(g.outline, r, Int.MAX_VALUE) ?: return g
-    return alpha.toSoftSelection(at.left, at.top, g.region, feather.radius, g.outline, v) ?: g
+    val edge = grownEdge(g.outline, r, Int.MAX_VALUE) ?: return g
+    return edge.first.toSoftSelection(edge.second.left, edge.second.top, g.region, feather.radius, g.outline, v) ?: g
 }
 
 /** Placed by [t] as the frame [src] gets it, on the [cw]×[ch] canvas: a drawn shape carried exactly, a soft edge like pixels, its radius scaled.

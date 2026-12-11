@@ -46,8 +46,8 @@ class MainActivity : ComponentActivity() {
                         val editing = vm.editing
                         // Keyed: the editor's remembered state belongs to one project
                         if (editing != null) key(editing.id) { EditorScreen(vm, editing) } else MainMenuScreen(vm)
-                        if (vm.recovered != null && !vm.busy) RecoveryDialog(vm::resolveRecovery) // not while busy: open() wouldn't start
-                        vm.reducing?.let { (size, fit) ->
+                        if ((vm.recovered != null) && (!vm.busy)) RecoveryDialog(vm::resolveRecovery) // not while busy: open() wouldn't start
+                        vm.reducing?.let { [size, fit] ->
                             CanvasSizeDialog(R.string.import_reduce_title, fit.width, fit.height, { vm.resolveImport(null) }, image = size) { w, h -> vm.resolveImport(Size(w, h)) }
                         }
                         vm.error?.let { if (it is TooLarge) TooLargeDialog(it, vm::resolveTooLarge) else ErrorDialog(it, vm::dismissError) }

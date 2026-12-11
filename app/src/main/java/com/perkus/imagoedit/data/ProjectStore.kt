@@ -13,6 +13,7 @@ import android.graphics.RegionIterator
 import android.os.Environment
 import android.webkit.MimeTypeMap
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withSave
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -122,7 +123,7 @@ class ProjectStore {
 
     /** Each once; [images] — their pixels */
     fun loadTiles(p: Project, images: List<Bitmap?>): List<Tiles> = p.layers.filter { it.mask != null }.distinctBy { it.mask }.mapNotNull { readMask(p, it) } +
-        p.layers.withIndex().filter { it.value.patch != null }.distinctBy { it.value.patch }.mapNotNull { (i, l) -> readPatch(p, l, images[i]) }
+        p.layers.withIndex().filter { it.value.patch != null }.distinctBy { it.value.patch }.mapNotNull { e -> readPatch(p, e.value, images[e.index]) }
 
     /** Writes those not on disk yet: a file is needed only by a saved state */
     private fun writeTiles(tiles: List<Tiles>, origin: Long) = tiles.forEach { t ->
@@ -141,16 +142,16 @@ class ProjectStore {
         if (mem == null) return patch?.let { bakePatch(p, src, it, t) } ?: Triple(Layer(), null, emptyList())
         val rect = t.layerRect(p.width, p.height, src.w, src.h) ?: return Triple(Layer(), null, emptyList())
         if (patch == null) {
-            val (l, bmp) = writeLayer(t.render(mem, rect, src.orient), rect)
+            val written = writeLayer(t.render(mem, rect, src.orient), rect)
             val m = mask?.transformed(stagedName(MASK), t, rect, src.orient)
-            return Triple(l.copy(mask = m?.id), bmp, listOfNotNull(m))
+            return Triple(written.first.copy(mask = m?.id), written.second, listOfNotNull(m))
         }
         val flat = mem.blankLike(mem.width, mem.height)
-        val (l, bmp) = try {
+        val written = try {
             Canvas(flat).drawMasked(mem, mem.width, mem.height, mask, patch, 1f, 255, false, MaskPaints())
             writeLayer(t.render(flat, rect, src.orient), rect)
         } finally { flat.recycle() }
-        return Triple(l, bmp, emptyList())
+        return Triple(written.first, written.second, emptyList())
     }
 
     /** [src] without pixels: its patch part rendered by [t] back into tiles over the canvas; [t]'s visible part is fractions of that part */
@@ -195,15 +196,15 @@ class ProjectStore {
         val m = Matrix().apply { setTranslate(s.left.toFloat(), s.top.toFloat()); postConcat(l.fileToCanvas()) } // part px → canvas px
         val bmp = mem?.blankLike(s.width(), s.height()) ?: createBitmap(s.width(), s.height())
         Canvas(bmp).apply {
-            save()
-            translate(-s.left.toFloat(), -s.top.toFloat())
-            drawMasked(mem, l.fileW, l.fileH, mask, patch, 1f, 255, false, MaskPaints())
-            restore()
+            withSave {
+                translate(-s.left.toFloat(), -s.top.toFloat())
+                drawMasked(mem, l.fileW, l.fileH, mask, patch, 1f, 255, false, MaskPaints())
+            }
             concat(Matrix().also { m.invert(it) })
-            save()
-            clipOutPath(r.boundaryPath) // whole-px edges: no AA
-            drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            restore()
+            withSave {
+                clipOutPath(r.boundaryPath) // whole-px edges: no AA
+                drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            }
             sel?.feather?.draw(this, keepPaint())
         }
         return writeLayer(bmp, rect, m.toOrient())
@@ -314,16 +315,17 @@ class ProjectStore {
         val thumb = createBitmap(tw, th)
         val canvas = Canvas(thumb)
         val paints = MaskPaints()
-        for ((i, l) in p.layers.withIndex()) {
-            if (!l.visible || !l.hasImage) continue
-            val src = images[i]
-            val turned = (l.orient and 1) == 1
-            val dw = if (turned) l.h * ky else l.w * kx
-            val dh = if (turned) l.w * kx else l.h * ky
-            // Halve to < 2× the target: one bilinear pass causes moiré. src is the editor's: untouched
-            val bmp = src?.halveWhile({ it.width > dw * 2 }, { it.height > dh * 2 })
-            canvas.drawLayer(l, bmp, tiles.firstOrNull { it.id == l.mask }, tiles.firstOrNull { it.id == l.patch }, paints, filter = true, kx = kx, ky = ky)
-            if (bmp !== src) bmp?.recycle()
+        p.layers.forEachIndexed { i, l ->
+            if (l.visible && l.hasImage) {
+                val src = images[i]
+                val turned = (l.orient and 1) == 1
+                val dw = if (turned) l.h * ky else l.w * kx
+                val dh = if (turned) l.w * kx else l.h * ky
+                // Halve to < 2× the target: one bilinear pass causes moiré. src is the editor's: untouched
+                val bmp = src?.halveWhile({ it.width > dw * 2 }, { it.height > dh * 2 })
+                canvas.drawLayer(l, bmp, tiles.firstOrNull { it.id == l.mask }, tiles.firstOrNull { it.id == l.patch }, paints, filter = true, kx = kx, ky = ky)
+                if (bmp !== src) bmp?.recycle()
+            }
         }
         FileOutputStream(File(dirOf(p.id), THUMB)).use { thumb.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }
         thumb.recycle()

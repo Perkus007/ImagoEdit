@@ -389,7 +389,12 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
             val phase = ants.intValue
             val shift = select?.shift?.toOffset() ?: Offset.Zero
             committed.value?.takeUnless { select?.replacing == true || brush?.replacing == true }?.let { drawAnts(preview?.outline(it) ?: it.outline, vp.offset + shift * s, s, phase) }
-            tool?.run { translate(vp.offset.x, vp.offset.y) { drawOverlay(vp.scale, vp.zoomPct > 0) } } // over the outline: handles stay whole
+            tool?.run {
+                translate(vp.offset.x, vp.offset.y) {
+                    drawOverlay(s, vp.zoomPct > 0)
+                    drawGuides(s, cw, ch)
+                }
+            }
             select?.shape?.let { drawAnts(it.outline, vp.offset, s, phase) }
             select?.trace?.let { drawAnts(it, vp.offset, s, phase) }
             select?.poly?.let { drawAnts(it, vp.offset, s, phase) }

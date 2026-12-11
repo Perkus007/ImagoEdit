@@ -34,8 +34,10 @@ import kotlinx.coroutines.delay
 private const val NUDGE_START_DELAY = 100L
 private const val NUDGE_FAST_AFTER = 5_000L
 private const val NUDGE_FASTER_AFTER = 10_000L
+private const val NUDGE_FASTEST_AFTER = 15_000L
 private const val NUDGE_FAST_INTERVAL = 40L
-private const val NUDGE_FASTER_INTERVAL = 20L
+private const val NUDGE_FASTER_INTERVAL = 10L
+private const val NUDGE_FASTEST_INTERVAL = 2L
 
 /** Angle and opacity are read ONLY in their fields: gestures recompose only that row */
 @Composable
@@ -87,22 +89,14 @@ private fun Nudge(w: Dp, h: Dp, rotation: Float, modifier: Modifier, onClick: ()
             repeated = true
 
             val held = SystemClock.uptimeMillis() - started
-            val interval = when {
-                held >= NUDGE_FASTER_AFTER -> NUDGE_FASTER_INTERVAL
-                held >= NUDGE_FAST_AFTER -> NUDGE_FAST_INTERVAL
-                else -> NUDGE_START_DELAY
-            }
-            val untilNextSpeed = when {
-                held < NUDGE_FAST_AFTER -> NUDGE_FAST_AFTER - held
-                held < NUDGE_FASTER_AFTER -> NUDGE_FASTER_AFTER - held
-                else -> Long.MAX_VALUE
-            }
-            if (untilNextSpeed < interval) {
-                delay(untilNextSpeed)
-                delay(if (held < NUDGE_FAST_AFTER) NUDGE_FAST_INTERVAL else NUDGE_FASTER_INTERVAL)
-            } else {
-                delay(interval)
-            }
+            delay(
+                when {
+                    held >= NUDGE_FASTEST_AFTER -> NUDGE_FASTEST_INTERVAL
+                    held >= NUDGE_FASTER_AFTER -> NUDGE_FASTER_INTERVAL
+                    held >= NUDGE_FAST_AFTER -> NUDGE_FAST_INTERVAL
+                    else -> NUDGE_START_DELAY
+                }
+            )
         }
     }
 

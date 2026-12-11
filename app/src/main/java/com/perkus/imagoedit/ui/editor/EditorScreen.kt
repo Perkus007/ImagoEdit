@@ -251,7 +251,6 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         EditAction.CopyMerged -> vm.canCopyMerged
         EditAction.Paste -> vm.canPaste
         EditAction.Extract -> vm.canCopy(target) && vm.selection != null
-        EditAction.Cursor -> true
     }
 
     fun edit(a: EditAction) {
@@ -263,7 +262,6 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             EditAction.Paste -> vm.paste(target)
             EditAction.Clear -> vm.clear(target)
             EditAction.Extract -> vm.extract(target)
-            EditAction.Cursor -> pointing = !pointing
         }
     }
 
@@ -288,13 +286,15 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     fun canTools3(a: Tools3Action) = a != Tools3Action.Transition || vm.canCopy(target)
 
     fun tools3Action(a: Tools3Action) {
+        popup = null
         when (a) {
-            Tools3Action.Frame -> { popup = null; crop = CropState(project.width, project.height, project.selection?.region?.bounds) }
-            Tools3Action.SizeCanvas -> { popup = null; dialog = EditorDialog.SizeCanvas }
-            Tools3Action.Rotation -> { popup = null; dialog = EditorDialog.RotateCanvas }
-            Tools3Action.Text -> { popup = null; openText() }
-            Tools3Action.FillStroke -> { popup = null; openFill() }
-            Tools3Action.Transition -> { popup = null; openTransition() }
+            Tools3Action.Frame -> crop = CropState(project.width, project.height, project.selection?.region?.bounds)
+            Tools3Action.SizeCanvas -> dialog = EditorDialog.SizeCanvas
+            Tools3Action.Rotation -> dialog = EditorDialog.RotateCanvas
+            Tools3Action.Text -> openText()
+            Tools3Action.FillStroke -> openFill()
+            Tools3Action.Transition -> openTransition()
+            Tools3Action.Cursor -> pointing = !pointing
         }
     }
 
@@ -307,7 +307,8 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     BackHandler(fill != null) { if (!applying) fill = null }
     BackHandler(transition != null) { if (!applying) transition = null }
     BackHandler(correction != null) { if (!applying) correction?.let(::backCorrections) }
-    BackHandler(effects) { if (!applying) { if (effect != null) effect = null else effects = false } } // the panel: Cancel
+    val closeEffects = { if (effect != null) effect = null else effects = false }
+    BackHandler(effects) { if (!applying) closeEffects() }
     // A blend mode picked in the menu becomes one history step; committed before closing: the canvas never shows the old one in between
     fun closeLayerMenu() {
         project.layers.getOrNull(target)?.let { l -> preview.picked(l)?.let { vm.setBlend(target, it) } }
@@ -322,9 +323,9 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             val frame: CanvasTool<*>? = move ?: crop ?: text ?: transform ?: transition
             val hidden = frame != null || fill != null || correction != null || effects // a tool with its own panel
             val selecting = tool.value == Tool.Selection && !hidden
-            // A tap with the effects' carousel shown closes it; an effect's panel has its own Cancel. None while a popover is open: a press closing it only closes it
-            val closeEffects = { effects = false }
-            val tap = (correction?.let { s -> { tapCorrections(s) } } ?: closeEffects.takeIf { effects && effect == null }).takeIf { popup == null }
+            val tap = if (popup == null && !applying)
+                correction?.let { s -> { tapCorrections(s) } } ?: closeEffects.takeIf { effects }
+            else null
             CanvasView(picture, frame, select.takeIf { selecting },
                 brush.takeIf { tool.value != Tool.Selection && !hidden || selecting && options.selection.style.value == SelectStyle.Brush },
                 project.selection, targetLayer?.id ?: 0L, fill, correction ?: effect, tap, cursor.takeIf { pointing && correction == null && !effects }, !hidden, Modifier.fillMaxSize())
@@ -338,12 +339,12 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
                 Bar(Modifier.panel(slide, hidden, dy = -1)) {
                     IconBtn(AppIcons.Back) { requestExit() }
                     IconBtn(AppIcons.AddImage, onClick = pickImage)
-                    ActionMenuBtn(ToolPopup.Edit, AppIcons.CutSquare, EditAction.entries, popup?.kind, ::canEdit, ::edit, { it == EditAction.Cursor && pointing }) { popup = it }
+                    ActionMenuBtn(ToolPopup.Edit, AppIcons.CutSquare, EditAction.entries, popup?.kind, ::canEdit, ::edit) { popup = it }
                     ActionMenuBtn(ToolPopup.Selection, AppIcons.DottedLine, SelectAction.entries, popup?.kind, ::canSelect, ::selectAction) { popup = it }
                     Spacer(Modifier.weight(1f))
                     IconBtn(AppIcons.SlidersHorizontal) { openCorrections() }
                     IconBtn(AppIcons.SquareSparkles) { effects = true }
-                    ActionMenuBtn(ToolPopup.Tools3, AppIcons.Menu, Tools3Action.entries, popup?.kind, ::canTools3, ::tools3Action) { popup = it }
+                    ActionMenuBtn(ToolPopup.Tools3, AppIcons.Menu, Tools3Action.entries, popup?.kind, ::canTools3, ::tools3Action, { it == Tools3Action.Cursor && pointing }) { popup = it }
                     IconBtn(AppIcons.Move) {
                         if (targetLayer?.hasImage == true && (project.selection != null || box != null)) {
                             if (!project.layers[target].visible) vm.toggleVisible(target)
@@ -417,7 +418,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             TileCarousel(effects && effect == null, Effect.entries, Modifier.align(Alignment.BottomCenter), ::openEffect)
             when (val s = effect) {
                 is EffectTool -> EffectOverlay(s, picture, popup?.kind, { popup = it }, { effect = null }) { bake(s.stroke()) { effect = null } }
-                is CorrectionTool -> ReplaceOverlay(s, options.correction, picture, popup?.kind, { popup = it }, { effect = null }) { bake(s.stroke()) { effect = null } }
+                is CorrectionTool -> ReplaceOverlay(s, options.correction, picture, popup?.kind, { popup = it }) { bake(s.stroke()) { effect = null } }
             }
             // Popovers' press-outside layer, permanent (see dismissOnPress)
             Box(Modifier.fillMaxSize().dismissOnPress { closeLayerMenu(); popup = null })

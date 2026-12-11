@@ -83,8 +83,8 @@ private fun ProjectStore.composite(p: Project, fmt: ExportFormat): Bitmap {
     }
 }
 
-/** libjpeg-turbo and libwebp (app/src/main/cpp): platform encoders take only quality (JPEG always 4:2:0, WebP at medium effort). Write [path] with [icc];
-webp recycles [bitmap] once its pixels are copied */
+/** libjpeg-turbo and libwebp (app/src/main/cpp): platform encoders take only quality (JPEG always 4:2:0, WebP at medium effort). Write `path` with `icc`;
+webp recycles `bitmap` once its pixels are copied */
 @Keep
 private object Encoders {
     init { System.loadLibrary("imagoedit") }
@@ -112,7 +112,7 @@ internal fun Bitmap.icc(): ByteArray {
         position(36); put("acsp".toByteArray())
         position(68); fixed(*d50)
         position(128); putInt(tags.size)
-        tags.forEach { (sig, d) -> put(sig.toByteArray()).putInt(offsets[data.indexOf(d)]).putInt(d.size) }
+        tags.forEach { pair -> put(pair.first.toByteArray()).putInt(offsets[data.indexOf(pair.second)]).putInt(pair.second.size) }
         data.forEachIndexed { i, d -> position(offsets[i]); put(d) }
     }.array()
 }

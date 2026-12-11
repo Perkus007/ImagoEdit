@@ -13,6 +13,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.core.graphics.withSave
 import com.perkus.imagoedit.R
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -42,7 +43,7 @@ private fun scaled(k: Float, add: Float, opaque: Boolean = false) =
 
 private fun matrix(m: ColorMatrix.() -> Unit) = listOf(ColorMatrix().apply(m))
 
-/** ×[k] around MID: below 0 down to CONTRAST_MIN, up to ×2 */
+/** ×Scale by [v] around MID: below 0 down to CONTRAST_MIN, up to ×2 */
 private fun contrast(v: Float): ColorMatrix {
     val k = 1 + v * (if (v < 0) 1 - CONTRAST_MIN else 1f)
     return scaled(k, MID * (1 - k))
@@ -69,7 +70,6 @@ private fun shaded(glow: Float, intensity: Float, color: Int): List<List<ColorMa
     val lc = lum(c)
     val stages = ArrayList<List<ColorMatrix>>()
     if (intensity > 0f) {
-        val i = intensity
         val lin = FloatArray(20).apply { this[19] = 255f }
         val hinge = FloatArray(20).apply { this[19] = 255f }
         val back = FloatArray(20).apply { this[18] = 1f }
@@ -79,12 +79,12 @@ private fun shaded(glow: Float, intensity: Float, color: Int): List<List<ColorMa
             val s2 = if (lc < 1f) (1 - c[k]) / (1 - lc) else 1f
             val down = c[k] > lc
             for (j in 0..2) {
-                lin[r + j] = i * LUMA[j] * (if (down) -s2 else s1)
-                hinge[r + j] = i * LUMA[j] * (s2 - s1)
+                lin[r + j] = intensity * LUMA[j] * (if (down) -s2 else s1)
+                hinge[r + j] = intensity * LUMA[j] * (s2 - s1)
             }
-            lin[r + k] += if (down) i - 1 else 1 - i
-            lin[r + 4] = if (down) 255 * (1 - i + i * s2) else 0f
-            hinge[r + 4] = 255 * i * (1 - s2)
+            lin[r + k] += if (down) intensity - 1 else 1 - intensity
+            lin[r + 4] = if (down) 255 * (1 - intensity + intensity * s2) else 0f
+            hinge[r + 4] = 255 * intensity * (1 - s2)
             back[r + k] = if (down) -1f else 1f
             back[r + 4] = if (down) 255f else 0f
         }
@@ -111,20 +111,22 @@ then Black & white */
 enum class Correction(override val title: Int, override val image: Int, val sliders: List<Int> = listOf(title), val range: IntRange = SIGNED,
     val tone: ((List<Float>, Int) -> List<List<ColorMatrix>>)? = null) : CarouselItem {
     InvertBlackWhite(R.string.correction_invert_black_white, R.drawable.correction_invert_and_black_white, listOf(R.string.correction_invert, R.string.correction_black_white),
-        PERCENT, { (i, w), _ ->
+        PERCENT, { v, _ ->
+            val i = v[0]
+            val w = v[1]
             listOfNotNull(if (i > 0) listOf(scaled(1f, -255 * i, true), scaled(-1f, 255 * i, true)) else null, if (w > 0) matrix { setSaturation(1 - w) } else null)
         }),
-    Saturation(R.string.color_saturation, R.drawable.correction_saturation, tone = { (v), _ -> listOf(matrix { setSaturation(1 + v) }) }),
+    Saturation(R.string.color_saturation, R.drawable.correction_saturation, tone = { v, _ -> listOf(matrix { setSaturation(1 + v[0]) }) }),
     BrightnessContrast(R.string.correction_brightness_contrast, R.drawable.correction_brightness_contrast, listOf(R.string.color_brightness, R.string.correction_contrast),
-        tone = { (b, c), _ -> listOf(listOf(scaled(1 + b, 0f).apply { postConcat(contrast(c)) })) }),
+        tone = { v, _ -> listOf(listOf(scaled(1 + v[0], 0f).apply { postConcat(contrast(v[1])) })) }),
     Sharpness(R.string.correction_sharpness, R.drawable.correction_sharpness, range = -50..MAX_PCT),
     Grain(R.string.grain, R.drawable.correction_grain, range = PERCENT),
-    Temperature(R.string.correction_temperature, R.drawable.correction_temperature, tone = { (v), _ -> listOf(matrix { setScale(1 + TEMP * v, 1f, 1 - TEMP * v, 1f) }) }),
+    Temperature(R.string.correction_temperature, R.drawable.correction_temperature, tone = { v, _ -> listOf(matrix { setScale(1 + TEMP * v[0], 1f, 1 - TEMP * v[0], 1f) }) }),
     ShadowsHighlights(R.string.correction_shadows_highlights, R.drawable.correction_shadows_highlights,
         listOf(R.string.correction_highlights, R.string.correction_shadows, R.string.correction_whites, R.string.correction_blacks)),
     ColorBalance(R.string.correction_color_balance, R.drawable.correction_color_balance, listOf(R.string.color_red, R.string.color_green, R.string.color_blue),
         tone = { v, _ -> listOfNotNull(balanced(v)?.let { m -> listOf(m) }) }),
-    Shade(R.string.correction_shade, R.drawable.correction_shade, listOf(R.string.effect_glow, R.string.intensity), PERCENT, { (g, i), color -> shaded(g, i, color) })
+    Shade(R.string.correction_shade, R.drawable.correction_shade, listOf(R.string.effect_glow, R.string.intensity), PERCENT, { v, color -> shaded(v[0], v[1], color) })
 }
 
 /** Sharpness followed by monochrome grain, both in percent and sampled at file resolution. */
@@ -193,29 +195,29 @@ private val asIs = Tone(emptyList())
 added back by its share: the corrections' and blur effects' preview. */
 fun Canvas.replaceSelected(sel: Selection?, toFile: Matrix, fromFile: Matrix, tone: Tone?, px: (Canvas) -> Unit) {
     val f = sel?.feather
-    save()
-    sel?.let { s ->
-        concat(toFile)
-        if (f != null) clipRect(f.bounds) else clipPath(s.outline)
-        concat(fromFile)
+    withSave {
+        sel?.let { s ->
+            concat(toFile)
+            if (f != null) clipRect(f.bounds) else clipPath(s.outline)
+            concat(fromFile)
+        }
+        if (f == null) drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        else {
+            saveClipLayer(cut)
+            drawPaint(solid)
+            edge(f, toFile)
+            restore()
+        }
+        (tone ?: asIs).add(this, px) { if (f != null) it.edge(f, toFile) }
     }
-    if (f == null) drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-    else {
-        saveClipLayer(cut)
-        drawPaint(solid)
-        edge(f, toFile)
-        restore()
-    }
-    (tone ?: asIs).add(this, px) { if (f != null) it.edge(f, toFile) }
-    restore()
 }
 
 /** Keeps the soft edge's share */
 private fun Canvas.edge(f: Feather, toFile: Matrix) {
-    save()
-    concat(toFile)
-    f.draw(this, keepSoft)
-    restore()
+    withSave {
+        concat(toFile)
+        f.draw(this, keepSoft)
+    }
 }
 
 /** Most samples (= kernels.c SAMPLES) */
@@ -231,7 +233,7 @@ data class Recolor(val from: List<Int>, val to: Int, val opacity: Float, val thr
     fun swap(src: Bitmap, dst: Bitmap? = src, only: ByteArray? = null) = Kernels.replace(src, dst, from.toIntArray(), to, opacity, threshold, amount, only)
 
     /** Contiguous (null — not): the px of [r] joined to [seeds]' px (their centers placed in r's px by [m]) through px it replaces at all, 4-connected. [render]
-    gives the px from (x, y) in a TILE² bitmap of [worker]'s (null — none there) */
+    gives the px from (x, y) in a TILE² bitmap of worker's (null — none there) */
     internal fun joined(r: Rect, m: Matrix, render: (worker: Int, x: Int, y: Int) -> Bitmap?): Joined? {
         val s = seeds ?: return null
         val at = FloatArray(2 * s.size) { i -> (if (i % 2 == 0) s[i / 2].x else s[i / 2].y) + 0.5f }.also { m.mapPoints(it) }
@@ -311,7 +313,7 @@ internal class Guide(private val area: Rect) {
     private val sums = FloatArray(3 * gw * gh) // Σα, ΣαL, ΣαL² a cell
     private val tile = arrayOfNulls<FloatArray>(WORKERS)
 
-    /** [px] — the layer's TILE² from file px ([x], [y]), a tile's corner; [worker]'s (see parallel) */
+    /** [px] — the layer's TILE² from file px ([x], [y]), a tile's corner; worker's (see parallel) */
     fun add(worker: Int, px: Bitmap, x: Int, y: Int) {
         val x0 = maxOf(area.left - x, 0)
         val y0 = maxOf(area.top - y, 0)
@@ -378,7 +380,7 @@ internal class Guide(private val area: Rect) {
     }
 }
 
-/** The surroundings of file px [r]'s px (empty — none): [render] gives the layer's px from (x, y), a tile's corner, in a TILE² bitmap of [worker]'s.
+/** The surroundings of file px [r]'s px (empty — none): [render] gives the layer's px from (x, y), a tile's corner, in a TILE² bitmap of worker's.
 Off the main thread */
 internal fun surroundings(r: Rect, render: (worker: Int, x: Int, y: Int) -> Bitmap): Base? {
     if (r.isEmpty) return null

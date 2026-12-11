@@ -10,8 +10,8 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
-private val SIG_8BPS = byteArrayOf('8'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(), 'S'.code.toByte())
-private val SIG_8BIM = byteArrayOf('8'.code.toByte(), 'B'.code.toByte(), 'I'.code.toByte(), 'M'.code.toByte())
+private val SIG_8BPS = "8BPS".toByteArray(Charsets.US_ASCII)
+private val SIG_8BIM = "8BIM".toByteArray(Charsets.US_ASCII)
 
 private fun Blend.psdKey(): ByteArray = when (this) {
     Blend.NORMAL -> "norm"
@@ -109,37 +109,9 @@ private fun writeRleChannel(raf: RandomAccessFile, w: Int, h: Int, rowBuf: ByteA
     return len
 }
 
-/** Reads an oriented scanline slice [ox0]..<[ox0]+[len] at row [oy] into [px] */
-private fun readOrientedPixels(
-    bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, orient: Int, fw: Int, fh: Int,
-    ox0: Int, oy: Int, len: Int, px: IntArray, tmp: IntArray
-) {
-    val flip = orient >= 4
-    val r = orient and 3
-    val alongX = (r and 1) == 0
-    val reverse = when (r) { 0 -> flip; 1 -> true; 2 -> !flip; else -> false }
-    val fixed = when (r) {
-        0 -> oy
-        1 -> if (flip) fw - 1 - oy else oy
-        2 -> fh - 1 - oy
-        else -> if (flip) oy else fw - 1 - oy
-    }
-    val start = if (reverse) (if (alongX) fw else fh) - (ox0 + len) else ox0
-    readLine(bmp, mask, patch, px, if (alongX) start else fixed, if (alongX) fixed else start, alongX, len, tmp)
-    if (reverse) {
-        var a = 0
-        var b = len - 1
-        while (a < b) {
-            val t = px[a]; px[a] = px[b]; px[b] = t
-            a++; b--
-        }
-    }
-}
-
-/** Reads an oriented mask scanline slice as PSD mask values (255 = visible, 0 = hidden) */
-private fun readOrientedMask(
-    mask: LayerMask, orient: Int, fw: Int, fh: Int,
-    ox0: Int, oy: Int, len: Int, out: ByteArray, tmp: IntArray
+private inline fun setupOrientedScanline(
+    orient: Int, fw: Int, fh: Int, ox0: Int, oy: Int, len: Int,
+    block: (x0: Int, y0: Int, alongX: Boolean, reverse: Boolean) -> Unit
 ) {
     val flip = orient >= 4
     val r = orient and 3
@@ -154,24 +126,52 @@ private fun readOrientedMask(
     val start = if (reverse) (if (alongX) fw else fh) - (ox0 + len) else ox0
     val x0 = if (alongX) start else fixed
     val y0 = if (alongX) fixed else start
-    val cols = mask.cols(0)
-    var i = 0
-    while (i < len) {
-        val fx = if (alongX) x0 + i else x0
-        val fy = if (alongX) y0 else y0 + i
-        val run = minOf(len - i, TILE - (if (alongX) fx else fy) % TILE)
-        val tile = mask.levels[0][fy / TILE * cols + fx / TILE]
-        if (tile == null) {
-            for (j in 0 until run) out[if (reverse) len - 1 - (i + j) else i + j] = 0xFF.toByte()
-        } else {
-            if (alongX) tile.getPixels(tmp, 0, run, fx % TILE, fy % TILE, run, 1)
-            else tile.getPixels(tmp, 0, 1, fx % TILE, fy % TILE, 1, run)
-            for (j in 0 until run) {
-                val erased = tmp[j] ushr 24
-                out[if (reverse) len - 1 - (i + j) else i + j] = (255 - erased).toByte()
+    block(x0, y0, alongX, reverse)
+}
+
+/** Reads an oriented scanline slice [ox0]..<[ox0]+[len] at row [oy] into [px] */
+private fun readOrientedPixels(
+    bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, orient: Int, fw: Int, fh: Int,
+    ox0: Int, oy: Int, len: Int, px: IntArray, tmp: IntArray
+) {
+    setupOrientedScanline(orient, fw, fh, ox0, oy, len) { x0, y0, alongX, reverse ->
+        readLine(bmp, mask, patch, px, x0, y0, alongX, len, tmp)
+        if (reverse) {
+            var a = 0
+            var b = len - 1
+            while (a < b) {
+                val t = px[a]; px[a] = px[b]; px[b] = t
+                a++; b--
             }
         }
-        i += run
+    }
+}
+
+/** Reads an oriented mask scanline slice as PSD mask values (255 = visible, 0 = hidden) */
+private fun readOrientedMask(
+    mask: LayerMask, orient: Int, fw: Int, fh: Int,
+    ox0: Int, oy: Int, len: Int, out: ByteArray, tmp: IntArray
+) {
+    setupOrientedScanline(orient, fw, fh, ox0, oy, len) { x0, y0, alongX, reverse ->
+        val cols = mask.cols(0)
+        var i = 0
+        while (i < len) {
+            val fx = if (alongX) x0 + i else x0
+            val fy = if (alongX) y0 else y0 + i
+            val run = minOf(len - i, TILE - (if (alongX) fx else fy) % TILE)
+            val tile = mask.levels[0][fy / TILE * cols + fx / TILE]
+            if (tile == null) {
+                for (j in 0 until run) out[if (reverse) len - 1 - (i + j) else i + j] = 0xFF.toByte()
+            } else {
+                if (alongX) tile.getPixels(tmp, 0, run, fx % TILE, fy % TILE, run, 1)
+                else tile.getPixels(tmp, 0, 1, fx % TILE, fy % TILE, 1, run)
+                for (j in 0 until run) {
+                    val erased = tmp[j] ushr 24
+                    out[if (reverse) len - 1 - (i + j) else i + j] = (255 - erased).toByte()
+                }
+            }
+            i += run
+        }
     }
 }
 
@@ -186,122 +186,106 @@ private fun DataOutputStream.writeResource(id: Int, data: ByteArray) {
     writeShort(0)
     writeInt(data.size)
     write(data)
-    if ((data.size and 1) != 0) writeByte(0)
+    if (data.size % 2 != 0) writeByte(0)
+}
+
+private inline fun DataOutputStream.writeResource(id: Int, block: DataOutputStream.() -> Unit) {
+    val bos = ByteArrayOutputStream()
+    DataOutputStream(bos).block()
+    writeResource(id, bos.toByteArray())
 }
 
 private fun buildImageResources(activeIndex: Int, icc: ByteArray): ByteArray {
     val bos = ByteArrayOutputStream()
-    val out = DataOutputStream(bos)
-
-    val resInfo = ByteArrayOutputStream(16).also { b ->
-        DataOutputStream(b).apply {
+    DataOutputStream(bos).use { out ->
+        out.writeResource(1005) {
             writeInt(72 shl 16); writeShort(1); writeShort(1)
             writeInt(72 shl 16); writeShort(1); writeShort(1)
         }
-    }.toByteArray()
-    out.writeResource(1005, resInfo)
-
-    out.writeResource(1024, byteArrayOf((activeIndex ushr 8).toByte(), activeIndex.toByte()))
-    out.writeResource(1039, icc)
-
-    val versionInfo = ByteArrayOutputStream().also { b ->
-        DataOutputStream(b).apply {
+        out.writeResource(1024, byteArrayOf((activeIndex ushr 8).toByte(), activeIndex.toByte()))
+        out.writeResource(1039, icc)
+        out.writeResource(1057) {
             writeInt(1)
             writeByte(1)
             writeUnicodeString("ImagoEdit")
             writeUnicodeString("ImagoEdit")
             writeInt(1)
         }
-    }.toByteArray()
-    out.writeResource(1057, versionInfo)
-
-    val selIds = ByteArrayOutputStream(6).also { b ->
-        DataOutputStream(b).apply {
+        out.writeResource(1069) {
             writeShort(1)
             writeInt(activeIndex + 1)
         }
-    }.toByteArray()
-    out.writeResource(1069, selIds)
-
+    }
     return bos.toByteArray()
 }
 
 private fun buildLayerRecords(metas: List<PsdLayerMeta>): ByteArray {
     val bos = ByteArrayOutputStream()
-    val out = DataOutputStream(bos)
-    for (m in metas) {
-        out.writeInt(m.top)
-        out.writeInt(m.left)
-        out.writeInt(m.bottom)
-        out.writeInt(m.right)
-        out.writeShort(m.channels.size)
-        for ((chId, chLen) in m.channels) {
-            out.writeShort(chId)
-            out.writeInt(chLen.toInt())
-        }
-        out.write(SIG_8BIM)
-        out.write(m.blendKey)
-        out.writeByte(m.opacity)
-        out.writeByte(0)
-        out.writeByte(m.flags)
-        out.writeByte(0)
+    DataOutputStream(bos).use { out ->
+        for (m in metas) {
+            out.writeInt(m.top)
+            out.writeInt(m.left)
+            out.writeInt(m.bottom)
+            out.writeInt(m.right)
+            out.writeShort(m.channels.size)
+            for (i in m.channels.indices) {
+                out.writeShort(m.channels[i].first)
+                out.writeInt(m.channels[i].second.toInt())
+            }
+            out.write(SIG_8BIM)
+            out.write(m.blendKey)
+            out.writeByte(m.opacity)
+            out.writeByte(0)
+            out.writeByte(m.flags)
+            out.writeByte(0)
 
-        val extra = ByteArrayOutputStream().also { eb ->
-            val eo = DataOutputStream(eb)
-            val mr = m.maskRect
-            if (mr == null) {
+            val extraBos = ByteArrayOutputStream()
+            DataOutputStream(extraBos).use { eo ->
+                val mr = m.maskRect
+                if (mr == null) {
+                    eo.writeInt(0)
+                } else {
+                    eo.writeInt(20)
+                    eo.writeInt(mr.top)
+                    eo.writeInt(mr.left)
+                    eo.writeInt(mr.bottom)
+                    eo.writeInt(mr.right)
+                    eo.writeByte(255)
+                    eo.writeByte(0)
+                    eo.writeShort(0)
+                }
                 eo.writeInt(0)
-            } else {
-                eo.writeInt(20)
-                eo.writeInt(mr.top)
-                eo.writeInt(mr.left)
-                eo.writeInt(mr.bottom)
-                eo.writeInt(mr.right)
+
+                val nameBytes = m.name.toByteArray(Charsets.US_ASCII)
+                val nameLen = minOf(nameBytes.size, 31)
+                eo.writeByte(nameLen)
+                eo.write(nameBytes, 0, nameLen)
+                repeat((4 - (1 + nameLen) % 4) % 4) { eo.writeByte(0) }
+
+                eo.write(SIG_8BIM)
+                eo.write("luni".toByteArray(Charsets.US_ASCII))
+                eo.writeInt(4 + m.name.length * 2)
+                eo.writeUnicodeString(m.name)
+
+                eo.write(SIG_8BIM)
+                eo.write("lyid".toByteArray(Charsets.US_ASCII))
+                eo.writeInt(4)
+                eo.writeInt(m.layerId)
+
+                eo.write(SIG_8BIM)
+                eo.write("iOpa".toByteArray(Charsets.US_ASCII))
+                eo.writeInt(4)
                 eo.writeByte(255)
                 eo.writeByte(0)
-                eo.writeShort(0)
+                eo.writeByte(0)
+                eo.writeByte(0)
             }
-            eo.writeInt(0)
-
-            val nameBytes = m.name.toByteArray(Charsets.US_ASCII)
-            val nameLen = minOf(nameBytes.size, 31)
-            eo.writeByte(nameLen)
-            eo.write(nameBytes, 0, nameLen)
-            repeat((4 - (1 + nameLen) % 4) % 4) { eo.writeByte(0) }
-
-            eo.write(SIG_8BIM)
-            eo.write("luni".toByteArray(Charsets.US_ASCII))
-            eo.writeInt(4 + m.name.length * 2)
-            eo.writeUnicodeString(m.name)
-
-            eo.write(SIG_8BIM)
-            eo.write("lyid".toByteArray(Charsets.US_ASCII))
-            eo.writeInt(4)
-            eo.writeInt(m.layerId)
-
-            eo.write(SIG_8BIM)
-            eo.write("iOpa".toByteArray(Charsets.US_ASCII))
-            eo.writeInt(4)
-            eo.writeByte(255)
-            eo.writeByte(0)
-            eo.writeByte(0)
-            eo.writeByte(0)
-        }.toByteArray()
-
-        out.writeInt(extra.size)
-        out.write(extra)
-    }
-    return bos.toByteArray()
-}
-
-private fun copyFileTo(src: File, out: DataOutputStream, buf: ByteArray) {
-    src.inputStream().use { inp ->
-        while (true) {
-            val n = inp.read(buf)
-            if (n <= 0) break
-            out.write(buf, 0, n)
+            val extra = extraBos.toByteArray()
+            out.writeInt(extra.size)
+            out.write(extra)
         }
     }
+    return bos.toByteArray()
 }
 
 /** Writes a Photoshop-compatible 8-bit RGB PSD with layers, masks, blend modes, ICC profile, and white-matted composite */
@@ -309,7 +293,6 @@ internal fun ProjectStore.writePsd(p: Project, dst: File, cacheDir: File) {
     val layers = p.layers.ifEmpty { listOf(Layer()) }
     if (layers.size > Short.MAX_VALUE) throw IOException("Too many layers for PSD")
     val paints = MaskPaints()
-    val tmp = ByteArray(TILE * 4)
     val tileTmp = IntArray(TILE)
     val ioBuf = ByteArray(IO_BUFFER)
     val scratch = File.createTempFile("psd_ch_", ".tmp", cacheDir)
@@ -318,7 +301,8 @@ internal fun ProjectStore.writePsd(p: Project, dst: File, cacheDir: File) {
         val metas = ArrayList<PsdLayerMeta>(layers.size)
         var channelsLen: Long
         RandomAccessFile(scratch, "rw").use { raf ->
-            for ((index, l) in layers.withIndex()) {
+            for (index in layers.indices) {
+                val l = layers[index]
                 val bmp = l.file?.let { decodeLayer(p, l) }
                 var mask: LayerMask? = null
                 var patch: Tiles? = null
@@ -335,7 +319,7 @@ internal fun ProjectStore.writePsd(p: Project, dst: File, cacheDir: File) {
                     val patchOnly = bmp == null && patch != null
                     val orientedArea = when {
                         !l.hasImage || l.w <= 0 || l.h <= 0 -> null
-                        patchOnly -> patch!!.bounds().takeUnless { it.isEmpty }?.oriented(l.orient, fw, fh)
+                        patchOnly -> patch.bounds().takeUnless { it.isEmpty }?.oriented(l.orient, fw, fh)
                         else -> Rect(0, 0, l.w, l.h)
                     }
 
@@ -446,7 +430,7 @@ internal fun ProjectStore.writePsd(p: Project, dst: File, cacheDir: File) {
             out.writeInt(layerInfoLen.toInt())
             out.writeShort(-metas.size)
             out.write(layerRecords)
-            copyFileTo(scratch, out, ioBuf)
+            scratch.inputStream().use { inp -> inp.copyTo(out, ioBuf.size) }
             if (layerInfoPad != 0) out.writeByte(0)
             out.writeInt(0)
 
@@ -479,8 +463,8 @@ internal fun ProjectStore.writePsd(p: Project, dst: File, cacheDir: File) {
                 }
             }
             out.writeShort(1)
-            for (c in compCounts) out.writeShort(c.toInt() and 0xFFFF)
-            copyFileTo(scratch, out, ioBuf)
+            for (c in compCounts) out.writeShort(c.toInt())
+            scratch.inputStream().use { inp -> inp.copyTo(out, ioBuf.size) }
         }
     } finally {
         merged?.recycle()

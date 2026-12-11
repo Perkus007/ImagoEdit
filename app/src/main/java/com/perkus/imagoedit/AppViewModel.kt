@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.time.Duration.Companion.milliseconds
 import com.perkus.imagoedit.data.Blend
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.Cut
@@ -139,7 +140,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var reducing by mutableStateOf<Pair<Size, Size>?>(null)
         private set
 
-    var busy by mutableStateOf(false)
+    var busy by mutableStateOf(value = false)
         private set
     var error by mutableStateOf<Throwable?>(null) // also written from the write queue
         private set
@@ -162,7 +163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Whole data classes compared: reverting everything = no changes; session-only state doesn't count */
     val dirty get() = editing?.persisted?.let { e -> projects.none { it == e } } ?: false
 
-    val saved get() = editing?.let { e -> projects.any { it.id == e.id } } ?: false
+    val saved get() = editing?.let { (id) -> projects.any { it.id == id } } ?: false
 
     private val history = History(ActivityManager.MemoryInfo().also { app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem)
     val canUndo get() = history.canUndo
@@ -186,7 +187,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .first { n -> projects.none { it.name == n } }
 
     private fun <T> runBusy(dispatcher: CoroutineDispatcher, tag: String, work: () -> T, onOk: (T) -> Unit) {
-        if (busy || baking > 0) return // one at a time
+        if (busy || (baking > 0)) return // one at a time
         busy = true
         viewModelScope.launch {
             withContext(dispatcher) { runCatching(work) }
@@ -205,7 +206,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun patch(l: Layer): Tiles? = l.patch?.let { tiles[it] }
 
-    private fun tilesOf(p: Project) = p.layers.flatMap { listOfNotNull(mask(it), patch(it)) }.distinct()
+    private fun tilesOf(p: Project) = p.layers.asSequence().flatMap { listOfNotNull(mask(it), patch(it)) }.distinct().toList()
 
     /** The first call with access in a process also sweeps orphaned staging, sparing the previous session's unsaved state; creates the user's fonts folder */
     fun refreshAccess() {
@@ -257,7 +258,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         size?.let(reimport)
     }
 
-    fun open(p: Project) = runBusy(io, "open", { store.loadLayers(p).let { it to store.loadTiles(p, it) } }) { (bitmaps, ts) ->
+    fun open(p: Project) = runBusy(io, "open", { store.loadLayers(p).let { it to store.loadTiles(p, it) } }) { [bitmaps, ts] ->
         ts.forEach { tiles[it.id] = it }
         show(p, bitmaps.map { it?.asImageBitmap() })
     }
@@ -333,10 +334,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addImage(resolver: ContentResolver, uri: Uri, reduce: Boolean) {
         val p = editing ?: return
-        runImport(resolver, uri, reduce, { (l, bmp) ->
-            // Integer offset: pixels land exactly on canvas px
-            PendingImage(l.copy(x = (p.width - l.w) / 2, y = (p.height - l.h) / 2), bmp, p.layers.size)
-        }) { pending = it }
+        runImport(
+            resolver, uri, reduce, { [l, bmp] ->
+                // Integer offset: pixels land exactly on canvas px
+                PendingImage(l.copy(x = (p.width - l.w) / 2, y = (p.height - l.h) / 2), bmp, p.layers.size)
+            },
+        ) { pending = it }
     }
 
     /** A cut's rest mask goes too; its source is untouched */
@@ -363,12 +366,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val patch = patch(cur)
         // Off the main thread: a complex selection takes a while
         runBusy(Dispatchers.IO, "transform", {
-            val r = moved?.let { Triple(it, src, emptyList<Tiles>()) } ?: store.bakeLayer(p, cur, src, mask, patch, t)
+            val r = moved?.let { Triple(it, src, emptyList()) } ?: store.bakeLayer(p, cur, src, mask, patch, t)
             // Baking leaves soft edges just past the carried outline: the selection takes them, so a next Move takes the whole layer
             r to area?.let { t.carry(it, cur) }?.apply {
                 if (moved == null) op(store.visibleRegion(r.first, r.second, r.third.firstOrNull { it.id == r.first.mask }, r.third.firstOrNull { it.id == r.first.patch }), Region.Op.UNION)
             }?.toSelection()
-        }) { (r, sel) ->
+        }) { [r, sel] ->
             r.third.forEach { tiles[it.id] = it }
             putLayer(i, r.first.copy(opacity = opacity, blend = cur.blend), r.second?.asImageBitmap(), insert = pend != null, pend?.cut?.rest, if (area != null) sel else selection)
             pending = null
@@ -380,8 +383,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A new active layer at [i]: [layout] (built on the worker: one thread's) in [color] rendered by [t]. All off the canvas → none. [onDone] — once in or unneeded */
     fun addText(i: Int, layout: () -> TextLayout, color: Int, t: ContentTransform, opacity: Int, onDone: () -> Unit) {
         val p = editing ?: return
-        runBusy(Dispatchers.IO, "text", { layout().render(t, color, p.width, p.height)?.let { (bmp, r) -> store.writeLayer(bmp, r) } }) { r ->
-            r?.let { (l, bmp) -> putLayer(i, l.copy(opacity = opacity), bmp.asImageBitmap(), insert = true) }
+        runBusy(Dispatchers.IO, "text", { layout().render(t, color, p.width, p.height)?.let { [bmp, r] -> store.writeLayer(bmp, r) } }) { r ->
+            r?.let { [l, bmp] -> putLayer(i, l.copy(opacity = opacity), bmp.asImageBitmap(), insert = true) }
             onDone()
         }
     }
@@ -396,10 +399,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ps = p.layers.map { patch(it) }
         runBusy(Dispatchers.IO, tag, {
             p.layers.mapIndexed { i, l ->
-                kept(l)?.let { Triple(it, imgs[i], emptyList<Tiles>()) }
-                    ?: store.bakeLayer(q, l, imgs[i]?.asAndroidBitmap(), ms[i], ps[i], t(l)).let { (b, bmp, ts) -> Triple(b.copy(visible = l.visible, opacity = l.opacity, blend = l.blend, id = l.id), bmp?.asImageBitmap(), ts) }
+                kept(l)?.let { Triple(it, imgs[i], emptyList()) }
+                    ?: store.bakeLayer(q, l, imgs[i]?.asAndroidBitmap(), ms[i], ps[i], t(l)).let { [b, bmp, ts] -> Triple(b.copy(visible = l.visible, opacity = l.opacity, blend = l.blend, id = l.id), bmp?.asImageBitmap(), ts) }
             } to p.selection?.let(sel)
-        }) { (out, s) ->
+        }) { [out, s] ->
             out.forEach { o -> o.third.forEach { tiles[it.id] = it } }
             edit(q.copy(layers = out.map { it.first }, selection = s), out.map { it.second })
             onDone()
@@ -484,7 +487,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val bitmaps = layers.map { it?.asAndroidBitmap() }
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
-        runBusy(Dispatchers.IO, "merge", { store.mergeLayers(p, idx, bitmaps, ms, ps) }) { (layer, img) ->
+        runBusy(Dispatchers.IO, "merge", { store.mergeLayers(p, idx, bitmaps, ms, ps) }) { [layer, img] ->
             edit(p.copy(layers = p.layers.merged(idx, layer.copy(blend = p.layers[idx.first()].blend)), active = idx.first()), layers.merged(idx, img?.asImageBitmap()))
             onDone()
         }
@@ -582,7 +585,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val l = p.layers.getOrNull(i) ?: return
         val area = split(i)?.first ?: if (l.mask != null || l.patch != null) l.region() else null
         if (area != null) {
-            if (!area.isEmpty) crop(i, keep = true) { (c, _) -> c?.let { (cl, b) -> b?.let { keepClip(cl to it) } } }
+            if (!area.isEmpty) crop(i, keep = true) { [c, _] -> c?.let { [cl, b] -> b?.let { keepClip(cl to it) } } }
             return
         }
         val src = l.file ?: return
@@ -593,26 +596,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cut(i: Int) {
-        val (inside, _) = split(i) ?: return run { copy(i); clearLayer(i) }
-        if (!inside.isEmpty) crop(i, keep = true, erase = true) { (c, rest) -> c?.let { (cl, b) -> b?.let { keepClip(cl to it) } }; rest?.let { putRest(i, it) } }
+        val [inside, _] = split(i) ?: return run { copy(i); clearLayer(i) }
+        if (!inside.isEmpty) crop(i, keep = true, erase = true) { [c, rest] -> c?.let { [cl, b] -> b?.let { keepClip(cl to it) } }; rest?.let { putRest(i, it) } }
     }
 
     /** Only the selected part goes; the layer stays */
     fun clear(i: Int) {
-        val (inside, _) = split(i) ?: return clearLayer(i)
-        if (!inside.isEmpty) crop(i, keep = false, erase = true) { (_, rest) -> rest?.let { putRest(i, it) } }
+        val [inside, _] = split(i) ?: return clearLayer(i)
+        if (!inside.isEmpty) crop(i, keep = false, erase = true) { [_, rest] -> rest?.let { putRest(i, it) } }
     }
 
     /** Move on a selection: its part of layer [i] is cut out right away and becomes a pending image right above (the rest gets a new mask or patch).
     Nothing outside the selection → no cut, [onWhole] moves the layer itself. Strokes with no tiles inside → nothing to move */
     fun moveSelection(i: Int, onWhole: () -> Unit) {
-        val (inside, outside) = split(i) ?: return
+        val [inside, outside] = split(i) ?: return
         if (inside.isEmpty) return
         if (outside.isEmpty) return onWhole()
         val s = selection ?: return
         withLayer(i, "selection", { l, img, m, pt ->
             if (isClear(l, img, m, pt, outside)) null
-            else cropLayer(l, img, m, pt, s).let { (piece, bmp) ->
+            else cropLayer(l, img, m, pt, s).let { [piece, bmp] ->
                 bmp?.let { PendingImage(piece.copy(opacity = l.opacity, blend = l.blend), it, i + 1, Cut(cleared(l, m, pt, s, stagedName(MASK), stagedName(PATCH)), inside)) } ?: Unit
             }
         }) {
@@ -628,16 +631,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Only the selected part stays: a file layer is cropped to it, one without a file has the rest cleared */
     fun extract(i: Int) {
-        val (_, outside) = split(i) ?: return
+        val [_, outside] = split(i) ?: return
         if (outside.isEmpty) return
         val s = selection ?: return
-        if (editing?.layers?.getOrNull(i)?.file != null) return crop(i, keep = true) { (piece, _) -> piece?.let { putPixels(i, it) } }
+        if (editing?.layers?.getOrNull(i)?.file != null) return crop(i, keep = true) { [piece, _] -> piece?.let { putPixels(i, it) } }
         withLayer(i, "selection", { l, _, m, pt -> s.inverted(l.region().bounds)?.let { cleared(l, m, pt, it, stagedName(MASK), stagedName(PATCH)) } }) { rest -> rest?.let { putRest(i, it) } }
     }
 
     /** Right above [i], active: the selected pixels in place. Nothing outside the selection → a duplicate */
     fun layerFromSelection(i: Int) {
-        val (inside, outside) = split(i) ?: return
+        val [inside, outside] = split(i) ?: return
         if (inside.isEmpty) return
         if (outside.isEmpty) return addLayer(i, duplicate = true)
         val s = selection ?: return
@@ -653,7 +656,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val bitmaps = layers.map { it?.asAndroidBitmap() }
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
-        runBusy(Dispatchers.IO, "copy merged", { store.mergeLayers(p, p.layers.indices.filter { p.layers[it].visible }, bitmaps, ms, ps, p.selection) }) { (layer, img) ->
+        runBusy(Dispatchers.IO, "copy merged", { store.mergeLayers(p, p.layers.indices.filter { p.layers[it].visible }, bitmaps, ms, ps, p.selection) }) { [layer, img] ->
             if (img != null) keepClip(layer to img)
             onDone()
         }
@@ -662,7 +665,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A new layer above [above] via the Move tool (history on ✓); its own file copy and Layer.id. In place if it fits the canvas, else centered */
     fun paste(above: Int) {
         val p = editing ?: return
-        val (c, img) = clip ?: return
+        val [c, img] = clip ?: return
         val src = c.file ?: return
         val l = if (c.x + c.w <= p.width && c.y + c.h <= p.height) c else c.copy(x = (p.width - c.w) / 2, y = (p.height - c.h) / 2)
         val dst = store.stagedName(File(src).extension)
@@ -719,7 +722,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val g = s.room(at, e.width, e.height)?.let { store.grownLayer(at, base, m, p, it) }
             g to (g?.let { s.rebased(at, it.first) } ?: s).bake(g?.first ?: at, g?.second ?: base, m.takeIf { g == null }, p.takeIf { g == null }, store.stagedName(MASK),
                 store.stagedName(PATCH), cut)
-        }) { (g, r) -> putStroke(s, l, g, r, cut) }
+        }) { [g, r] -> putStroke(s, l, g, r, cut) }
     }
 
     /** Layer [i]'s px edge-aware dabs are cut by: as before the edge-aware strokes in a row that made it so — own paint isn't an edge — else as it is */
@@ -829,7 +832,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         unsaved = editing?.takeIf { dirty }?.persisted?.let { it to tilesOf(it) } // session-only changes don't rewrite it
         autosaving?.cancel()
         autosaving = viewModelScope.launch {
-            delay(AUTOSAVE_DELAY_MS)
+            delay(AUTOSAVE_DELAY_MS.milliseconds)
             flushAutosave()
         }
     }

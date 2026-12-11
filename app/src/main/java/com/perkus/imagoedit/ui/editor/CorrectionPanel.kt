@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -504,11 +505,13 @@ fun CorrectionOverlay(s: CorrectionTool, picture: PipetteSource, open: ToolPopup
     LaunchedEffect(s) { s.preview() }
     s.open?.let { k ->
         val v = s.values[k.ordinal]
-        SlidingPanel(open == ToolPopup.Color) { w ->
-            when {
-                k == Correction.Shade -> ShadePanel(v, s.shade, picture, onPopup, w)
-                k.sliders.size > 3 -> PagedPanel(k, v, w)
-                else -> SlidersPanel(k, v, w)
+        Box(Modifier.fillMaxSize()) {
+            SlidingPanel(open == ToolPopup.Color) { w ->
+                when {
+                    k == Correction.Shade -> ShadePanel(v, s.shade, picture, onPopup, w)
+                    k.sliders.size > 3 -> PagedPanel(k, v, w)
+                    else -> SlidersPanel(k, v, w)
+                }
             }
         }
     }
@@ -516,33 +519,32 @@ fun CorrectionOverlay(s: CorrectionTool, picture: PipetteSource, open: ToolPopup
 
 /** Runs Replace color's preview — [s] made with [o]; its panel, away while the color panel is open */
 @Composable
-fun ReplaceOverlay(s: CorrectionTool, o: CorrectionOptions, picture: PipetteSource, open: ToolPopup?, onPopup: (OpenPopup?) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit) {
+fun ReplaceOverlay(s: CorrectionTool, o: CorrectionOptions, picture: PipetteSource, open: ToolPopup?, onPopup: (OpenPopup?) -> Unit, onConfirm: () -> Unit) {
     LaunchedEffect(s) { s.preview() }
-    SlidingPanel(open == ToolPopup.Color) { w -> ReplacePanel(o, picture, onPopup, w, onCancel, onConfirm) }
+    Box(Modifier.fillMaxSize()) {
+        SlidingPanel(open == ToolPopup.Color) { w -> ReplacePanel(o, picture, onPopup, w, onConfirm) }
+    }
 }
 
 /** Slides in from the bottom, away while [away]; [content] gets its width: the widest row's, weighted items fill the rest */
 @Composable
-private fun SlidingPanel(away: Boolean, content: @Composable (Modifier) -> Unit) = Box(Modifier.fillMaxSize()) {
+internal fun BoxScope.SlidingPanel(away: Boolean, content: @Composable (Modifier) -> Unit) {
     val shown = remember { MutableTransitionState(false) }
     LaunchedEffect(away) { shown.targetState = !away }
     AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter), PANEL_IN, PANEL_OUT) { content(Modifier.width(IntrinsicSize.Max)) }
 }
 
-/** Row 1: the samples, the color in their place, Contiguous (off till a used sample is picked by the pipette); row 2: amount, ✓; row 3: threshold, Cancel */
 @Composable
-private fun ReplacePanel(o: CorrectionOptions, picture: PipetteSource, onPopup: (OpenPopup?) -> Unit, modifier: Modifier, onCancel: () -> Unit, onConfirm: () -> Unit) =
+private fun ReplacePanel(o: CorrectionOptions, picture: PipetteSource, onPopup: (OpenPopup?) -> Unit, modifier: Modifier, onConfirm: () -> Unit) =
     BottomPanel(true, null, modifier, buttons = {
         ColorPick(R.string.correction_sample, o.samples, null, picture, onPopup, used = o.used)
-        // Takes the free width: no Spacer's extra gap, the row is tight
         ColorPick(R.string.correction_replace_with, listOf(o.to), ColorOpacity(o.toOpacity), picture, onPopup, Modifier.weight(1f))
-        ToggleBtn(AppIcons.LinkVertical, o.contiguous, enabled = o.seeds.isNotEmpty(), rotation = { 90f }) { o.contiguous = !o.contiguous }
     }, more = {
         AlignedSlider(REPLACE[0], REPLACE, o.amount.value, PERCENT) { o.amount.value = it }
-        ConfirmBtn(onConfirm)
+        ToggleBtn(AppIcons.LinkVertical, o.contiguous, enabled = o.seeds.isNotEmpty(), rotation = { 90f }) { o.contiguous = !o.contiguous }
     }, fieldsGap = 16.dp) {
         AlignedSlider(REPLACE[1], REPLACE, o.threshold.value, PERCENT) { o.threshold.value = it }
-        CancelBtn(onCancel)
+        ConfirmBtn(onConfirm)
     }
 
 /** [label] and swatches opening the color panel; [opacity] — their opacity slider. [used] — each swatch's (null — always used): a long press toggles it,
@@ -550,7 +552,7 @@ unused — translucent, crossed eye, a tap does nothing */
 @Composable
 private fun ColorPick(label: Int, colors: List<ColorOptions>, opacity: ColorOpacity?, picture: PipetteSource, onPopup: (OpenPopup?) -> Unit, modifier: Modifier = Modifier,
     used: List<BoolOption?> = emptyList()) =
-    Row(modifier, Arrangement.spacedBy(GAP), Alignment.CenterVertically) {
+    Row(modifier, Arrangement.spacedBy(GAP, Alignment.End), Alignment.CenterVertically) {
         FieldText(stringResource(label))
         colors.forEachIndexed { i, c ->
             val u = used.getOrNull(i)

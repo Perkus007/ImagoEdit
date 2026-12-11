@@ -18,6 +18,7 @@ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -52,9 +53,9 @@ class CanvasCursor {
     /** For the handle at [p] in a [view]; [r] — the brush ring's radius, 0 — the cross. The click button keeps off the left panel while the editor's [bars] are shown
     and above the tool panels */
     fun spots(p: Offset, view: Size, bars: Boolean, r: Float, d: Density) = with(d) {
-        val k = (r + GRAB_D.toPx() / 2) * DIAG + RING_GRAB.toPx()
-        val grab = if (r > 0f) Offset(k, k) else Offset((GRAB_X + GRAB_D / 2).toPx(), (GRAB_Y + GRAB_D / 2).toPx())
-        val b = (INSET + CLICK_D / 2).toPx()
+        val k = ((r + (GRAB_D.toPx() / 2f)) * DIAG) + RING_GRAB.toPx()
+        val grab = if (r > 0f) Offset(k, k) else Offset((GRAB_X + (GRAB_D / 2)).toPx(), (GRAB_Y + (GRAB_D / 2)).toPx())
+        val b = (INSET + (CLICK_D / 2)).toPx()
         CursorSpots(p - grab, p, Offset((if (bars) SIDEBAR_W.toPx() else 0f) + b, view.height - (panels.values.maxOrNull() ?: 0) - b))
     }
 }
@@ -71,9 +72,9 @@ private fun DrawScope.drawIcon(c: Offset, icon: Painter, d: Dp) {
     val r = d.toPx() / 2
     val rim = RIM.toPx()
     drawCircle(Color.White, r, c)
-    drawCircle(TranslucentGray, r - rim / 2, c, style = Stroke(rim))
+    drawCircle(TranslucentGray, r - (rim / 2), c, style = Stroke(rim))
     val s = d.toPx() * ICON_K
-    translate(c.x - s / 2, c.y - s / 2) { with(icon) { draw(Size(s, s)) } }
+    translate(c.x - (s / 2), c.y - (s / 2)) { with(icon) { draw(Size(s, s)) } }
 }
 
 /** A tool's panel, flush with the screen's bottom: the click button keeps above it */
@@ -82,14 +83,20 @@ fun Modifier.toolPanel() = this then ToolPanelElement
 private data object ToolPanelElement : ModifierNodeElement<ToolPanelNode>() {
     override fun create() = ToolPanelNode()
     override fun update(node: ToolPanelNode) = Unit
+    override fun InspectorInfo.inspectableProperties() { name = "toolPanel" }
 }
 
 private class ToolPanelNode : Modifier.Node(), LayoutAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var cursor: CanvasCursor? = null
 
-    override fun onAttach() { cursor = currentValueOf(LocalCursor) }
+    override fun onRemeasured(size: IntSize) {
+        val c = currentValueOf(LocalCursor)
+        cursor = c
+        c?.panels?.put(this, size.height)
+    }
 
-    override fun onRemeasured(size: IntSize) { cursor?.panels?.put(this, size.height) }
-
-    override fun onDetach() { cursor?.panels?.remove(this) }
+    override fun onDetach() {
+        cursor?.panels?.remove(this)
+        cursor = null
+    }
 }

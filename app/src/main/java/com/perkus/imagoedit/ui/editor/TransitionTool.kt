@@ -140,6 +140,8 @@ class TransitionTool(l: Layer, val options: TransitionOptions, cw: Int, ch: Int,
     private var held by mutableStateOf<TransitionStep?>(null) // the preview's during a drag
     private var start = pts
     private var grab = IDLE
+    private val targetX = arrayOfNulls<Float>(pts.size)
+    private val targetY = arrayOfNulls<Float>(pts.size)
 
     override var snapOff by options.snapOff::value
 
@@ -187,52 +189,55 @@ class TransitionTool(l: Layer, val options: TransitionOptions, cw: Int, ch: Int,
     override fun drag(p: Offset) {
         if (grab == IDLE) return
         if (held == null) held = step
+        val moving = if (grab == MOVE) handles else grab..grab
+        val guide = !snapOff && grab == MOVE && options.mode.value == TransitionMode.Radial
         val d = p / scale - p0
-        val snap = if (snapOff) 0f else thr
+        val shift = if (snapOff) Offset.Zero else snapShift(d, moving)
+        val guideX = guide && snapsToGuide(d.x, thr, if (shift.x == 0f) Float.POSITIVE_INFINITY else abs(shift.x))
+        val guideY = guide && snapsToGuide(d.y, thr, if (shift.y == 0f) Float.POSITIVE_INFINITY else abs(shift.y))
+        val next = start.toMutableList()
+        for (i in moving) {
+            val from = start[i]
+            val to = from + d + shift
+            next[i] = Offset(if (guideX) from.x else to.x, if (guideY) from.y else to.y)
+        }
         val c = start[CENTER]
-        pts = when (grab) {
-            MOVE -> moved(d, snap)
+        when (grab) {
             RADIUS -> {
-                val r = snapped(start[RADIUS] + d, snap)
-                val u = r - c
-                if (u.getDistance() < MIN_AXIS) return
+                val u = next[RADIUS] - c
+                if (u.getDistance() < MIN_AXIS) { snappedToCenter = false; return }
                 // The second semi-axis turns along and keeps its share of the first: a circle stays a circle
                 val u0 = start[RADIUS] - c
                 val k = (start[SIDE] - c).dot(u0.normal) / u0.getDistanceSquared()
-                start.toMutableList().apply { this[RADIUS] = r; this[SIDE] = c + u.normal * k }
+                next[SIDE] = c + u.normal * k
             }
             // Only along the second axis: stays on the ellipse
             SIDE -> {
                 val n = (start[RADIUS] - c).normal
-                start.toMutableList().apply { this[SIDE] = c + n * ((snapped(start[SIDE] + d, snap) - c).dot(n) / n.getDistanceSquared()) }
+                next[SIDE] = c + n * ((next[SIDE] - c).dot(n) / n.getDistanceSquared())
             }
-            else -> start.toMutableList().apply { this[grab] = snapped(start[grab] + d, snap) }
         }
+        pts = next
+        if (guide && next[CENTER] != c) pivot = c
+        snappedToCenter = !snapOff && moving.any { hasCenterSnap(targetX[it], targetY[it], next[it], width, height) }
     }
 
-    /** The mode's points by [d], then per axis by the least shift that snaps one of them */
-    private fun moved(d: Offset, snap: Float): List<Offset> {
-        val hs = handles
+    /** Each axis takes the nearest target of the moving points. An edge requires a corner or the middle of that edge. */
+    private fun snapShift(d: Offset, moving: IntRange): Offset {
         var sx = 0f
         var sy = 0f
-        for (i in hs) {
+        for (i in moving) {
             val q = start[i] + d
-            val s = snapped(q, snap) - q
-            if (s.x != 0f && (sx == 0f || abs(s.x) < abs(sx))) sx = s.x
-            if (s.y != 0f && (sy == 0f || abs(s.y) < abs(sy))) sy = s.y
+            val x = snapTarget(q.x, width, thr)
+            val y = snapTarget(q.y, height, thr)
+            targetX[i] = x.takeIf { y != null || x == width / 2 }
+            targetY[i] = y.takeIf { x != null || y == height / 2 }
+            val dx = (targetX[i] ?: q.x) - q.x
+            val dy = (targetY[i] ?: q.y) - q.y
+            if (dx != 0f && (sx == 0f || abs(dx) < abs(sx))) sx = dx
+            if (dy != 0f && (sy == 0f || abs(dy) < abs(sy))) sy = dy
         }
-        val k = d + Offset(sx, sy)
-        return start.mapIndexed { i, q -> if (i in hs) q + k else q }
-    }
-
-    /** Onto the canvas' middle lines, a corner or a side's middle within [snap] canvas px */
-    private fun snapped(p: Offset, snap: Float): Offset {
-        val x = snapTo(p.x, width, snap)
-        val y = snapTo(p.y, height, snap)
-        val ex = x == 0f || x == width
-        val ey = y == 0f || y == height
-        // An edge only where the other axis snapped too: a corner or a side's middle
-        return Offset(if (ex && !ey && y != height / 2) p.x else x, if (ey && !ex && x != width / 2) p.y else y)
+        return Offset(sx, sy)
     }
 
     override fun finish() {

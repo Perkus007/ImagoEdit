@@ -8,7 +8,7 @@ import com.perkus.imagoedit.ui.common.MenuBtn
 
 enum class EditAction(override val icon: ImageVector, override val title: Int) : ToolStyle {
     Cut(AppIcons.Scissors, R.string.cut), Copy(AppIcons.Copy, R.string.copy), CopyMerged(AppIcons.CopyFromAllLayers, R.string.copy_merged),
-    Paste(AppIcons.Insert, R.string.paste), Clear(AppIcons.Clear, R.string.clear), Extract(AppIcons.Extract, R.string.extract), Cursor(AppIcons.MousePointer, R.string.show_cursor)
+    Paste(AppIcons.Insert, R.string.paste), Clear(AppIcons.Clear, R.string.clear), Extract(AppIcons.Extract, R.string.extract)
 }
 
 enum class SelectAction(override val icon: ImageVector, override val title: Int) : ToolStyle {
@@ -18,7 +18,8 @@ enum class SelectAction(override val icon: ImageVector, override val title: Int)
 
 enum class Tools3Action(override val icon: ImageVector, override val title: Int) : ToolStyle {
     Frame(AppIcons.Crop, R.string.frame), SizeCanvas(AppIcons.Scaling, R.string.size_canvas), Rotation(AppIcons.RefreshCcw, R.string.rotate_canvas),
-    FillStroke(AppIcons.PaintBucket, R.string.fill_stroke), Text(AppIcons.Text, R.string.text), Transition(AppIcons.Opacity, R.string.transition)
+    FillStroke(AppIcons.PaintBucket, R.string.fill_stroke), Text(AppIcons.Text, R.string.text), Transition(AppIcons.Opacity, R.string.transition),
+    Cursor(AppIcons.MousePointer, R.string.show_cursor)
 }
 
 /** One-shot actions; inactive unless [enabled], marked while [selected] (a mode on). The open menu keeps its lambdas: they must read state, not the opener's values */

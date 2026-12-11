@@ -129,6 +129,16 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - Opacity of each end 0–100 %, invert, snapping to the canvas center, middle lines, corners and side midpoints.
 - Separate Undo/Redo inside the tool.
 
+### Snapping and visual guides
+Turn on snapping in the tool's controls to see the guides while you drag.
+
+- **Move, Transform selection, and Text:** After the object starts moving, a crosshair appears at its starting center. The object's center snaps to either line independently, so you can move it straight across or up and down. Move farther from a line to break away.
+- **Rotation:** When you drag the rotation handle, a crosshair shows the point the object rotates around.
+- **Canvas alignment:** A crosshair appears at the center of the canvas when an object, the crop frame, or a transition marker snaps to a canvas centerline. This works in both **Linear** and **Radial** transitions.
+- **Radial transition:** Drag the whole transition to reveal a crosshair at its starting center. The center marker snaps to either line, making it easier to move the circle or ellipse along one axis.
+
+The guides invert the colors underneath them and disappear when you lift your finger. The next drag uses the object's new starting position.
+
 ### Corrections and effects
 - **Invert**, **Black & white**, **Saturation**, **Brightness**, **Contrast**, **Sharpness**, **Grain**, **Temperature**, **Shadows/Highlights**, **Color balance**, **Tint**.
 - **Replace color**: up to five samples picked with the eyedropper, a new color with its opacity, intensity and tolerance.
@@ -136,7 +146,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - **Gaussian blur** and **Directional blur**
 - With a selection, corrections and effects change only the inside of it.
 - **Shadow**: angle, offset, blur, color and opacity.
-- **Glow**: blur, color and intensity. Choose between outer glow and glow on both sides of the image or selection contour.
+- **Glow**: color, blur, intensity, and opacity. Choose between outer glow and glow on both sides of the image or selection contour.
 - Angle knob: press and hold to show a dial, then move the finger around it.
   Near the dial the angle changes by 1°, farther away by 10°, then by 45°.
 
@@ -145,7 +155,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - **Size canvas**: scale all layers to a new size, each axis separately, with or without aspect ratio locking.
 - **Rotate canvas**: 90° right or left, 180°, horizontal and vertical flip. All layers and the selection rotate together.
 - Pinch to zoom and pan.
-- **Cursor mode** (**Edit** → **Show cursor**): a finger moves a pointer placed beside it, so the finger doesn't hide the spot.
+- **Cursor mode**: a finger moves a pointer placed beside it, so the finger doesn't hide the spot.
   A second finger on the click button acts as a touch at the pointer, with any tool.
 
 ### History and recovery

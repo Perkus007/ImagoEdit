@@ -56,7 +56,7 @@ private fun snapAngle(raw: Float, snap: Boolean): Float {
 [S] — a step: the frame, opacity and what the tool adds */
 @Stable
 abstract class PlaceState<S>(val id: Long, cw: Int, ch: Int, initial: ContentTransform, initialOpacity: Int) :
-    FrameState<S>(cw, ch, initial, free = false, min = MIN_SIZE, inside = false) {
+    FrameState<S>(cw, ch, initial, free = false, min = MIN_SIZE, inside = false, moveGuides = true) {
     var opacity by mutableIntStateOf(initialOpacity) // read in the draw phase; reaches the layer on ✓
         protected set
     var precise by mutableStateOf(false)
@@ -101,6 +101,7 @@ abstract class PlaceState<S>(val id: Long, cw: Int, ch: Int, initial: ContentTra
 
     override fun dragged(mode: Int, start: ContentTransform, p0: Offset, p: Offset, thr: Float): ContentTransform {
         if (mode != ROTATE) return super.dragged(mode, start, p0, p, thr)
+        if (!snapOff) pivot = Offset(start.cx, start.cy)
         // Add the angle DELTA to the start angle: the icon doesn't jump under the finger
         val a0 = atan2(p0.y - start.cy, p0.x - start.cx)
         val a = atan2(p.y - start.cy, p.x - start.cx)

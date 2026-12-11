@@ -6,20 +6,16 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.RectF
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -129,7 +125,7 @@ private val FAR = 96.dp // от круга: дальше — шаг 45°
 private val DIAL_BG = Color(0xE61C1C1C)
 private val MOTION_LABELS = listOf(R.string.angle, R.string.tool_blur)
 private val SHADOW_LABELS = listOf(R.string.angle, R.string.tool_blur, R.string.offset, R.string.opacity)
-private val GLOW_LABELS = listOf(R.string.tool_blur, R.string.intensity)
+private val GLOW_LABELS = listOf(R.string.tool_blur, R.string.intensity, R.string.opacity)
 private val BLUR_PERCENT = 0f..MAX_PCT.toFloat()
 
 private fun previewLevel(area: Rect) = if (area.isEmpty) 0 else maxOf(0, ceil(log2(area.width().toFloat() * area.height() / PREVIEW_PX) / 2).toInt())
@@ -147,6 +143,7 @@ class EffectOptions(settings: AppSettings) {
     val shadowColor = ColorOptions(settings, "effect.shadow.color", android.graphics.Color.BLACK)
     val glowBlur = IntOption(settings, "effect.glow.blur", PERCENT, 25)
     val glowIntensity = IntOption(settings, "effect.glow.intensity", PERCENT, 50)
+    val glowOpacity = IntOption(settings, "effect.glow.opacity", 0..MAX_OPACITY, MAX_OPACITY)
     val glowColor = ColorOptions(settings, "effect.glow.color", GLOW_COLOR)
     val glowInside = BoolOption(settings, "effect.glow.inside", false)
 }
@@ -235,7 +232,9 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
 
     private fun color() = (if (kind == Effect.Shadow) o.shadowColor else o.glowColor).value.toArgb()
 
-    private fun gain() = if (kind == Effect.Shadow) o.shadowOpacity.value / MAX_OPACITY.toFloat() else glowGain(o.glowIntensity.value)
+    private fun opacity() = (if (kind == Effect.Shadow) o.shadowOpacity else o.glowOpacity).value / MAX_OPACITY.toFloat()
+
+    private fun glowStrength() = if (kind == Effect.Glow) glowGain(o.glowIntensity.value) else null
 
     /** Shadow's offset, canvas px */
     private fun shift() = if (kind != Effect.Shadow) floatArrayOf(0f, 0f) else angleVector(o.shadowAngle.value).also { it[0] *= o.shadowOffset.value; it[1] *= o.shadowOffset.value }
@@ -265,10 +264,12 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
                 reach = Rect(own).apply { (ceil(spread / 2).toInt() + 1).let { inset(-it, -it) } }
             }
             else -> {
-                val g = gain().takeIf { it > 0f } ?: return null
+                val opacity = opacity()
+                val gain = glowStrength()
+                if (opacity <= 0f || gain == 0f) return null
                 val shape = Rect(own).takeIf { sel == null || it.intersect(sel.reach.bounds) } ?: return null
                 val d = shift()
-                f = Cast(spread, d[0], d[1], color(), g, sel, glowInside, kind == Effect.Glow)::filter
+                f = Cast(spread, d[0], d[1], color(), opacity, gain, sel, glowInside)::filter
                 reach = shape.apply { offset(d[0].roundToInt(), d[1].roundToInt()); blurReach(spread).let { inset(-it, -it) } }
             }
         }
@@ -285,8 +286,7 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
             var previous: Pair<Pair<Float, Boolean>, CastShape>? = null
             snapshotFlow {
                 val sigma = setting().first
-                val glowGain = if (kind == Effect.Glow) gain() else null
-                (sigma to (glowInside && sigma > 0f)) to glowGain
+                (sigma to (glowInside && sigma > 0f)) to glowStrength()
             }.conflate().collect { (settings, glowGain) ->
                 withContext(Dispatchers.Default) {
                     val (sigma, inside) = settings
@@ -482,9 +482,9 @@ class EffectTool(val kind: Effect, l: Layer, val o: EffectOptions, private val s
     override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
         if (!casts) return drawBlur(c, filter, level)
         val g = shown ?: return
-        val gain = gain()
-        if (gain <= 0f) return
-        val t = color() to (if (kind == Effect.Glow) 1f else gain)
+        val opacity = opacity()
+        if (opacity <= 0f || glowStrength() == 0f) return
+        val t = color() to opacity
         if (t != tint) {
             val colorFilter = castFilter(t.first, t.second)
             tinted.colorFilter = colorFilter
@@ -508,35 +508,29 @@ fun EffectOverlay(s: EffectTool, picture: PipetteSource, open: ToolPopup?, onPop
     LaunchedEffect(s) { s.preview() }
     val dial = remember { AngleDial() }
     Box(Modifier.fillMaxSize().onGloballyPositioned { dial.origin = it.positionInWindow() }) {
-        val away = open == ToolPopup.Color
-        val shown = remember { MutableTransitionState(false) }
-        LaunchedEffect(away) { shown.targetState = !away }
-        AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter), PANEL_IN, PANEL_OUT) {
-            val w = Modifier.width(IntrinsicSize.Max) // = коррекции
+        SlidingPanel(open == ToolPopup.Color) { w ->
             when (s.kind) {
-                Effect.GaussianBlur -> GaussianPanel(s.o, w, onCancel, onConfirm)
-                Effect.MotionBlur -> MotionPanel(s.o, dial, w, onCancel, onConfirm)
+                Effect.GaussianBlur -> GaussianPanel(s.o, w, onConfirm)
+                Effect.MotionBlur -> MotionPanel(s.o, dial, w, onConfirm)
                 Effect.Shadow -> ShadowPanel(s.o, dial, picture, onPopup, w, onCancel, onConfirm)
-                else -> GlowPanel(s.o, picture, onPopup, w, onCancel, onConfirm)
+                else -> GlowPanel(s.o, picture, onPopup, w, onConfirm)
             }
         }
         DialOverlay(dial)
     }
 }
 
-/** Blur, Cancel, ✓ */
 @Composable
-private fun GaussianPanel(o: EffectOptions, modifier: Modifier, onCancel: () -> Unit, onConfirm: () -> Unit) = BottomPanel(false, null, modifier, buttons = {
+private fun GaussianPanel(o: EffectOptions, modifier: Modifier, onConfirm: () -> Unit) = BottomPanel(false, null, modifier, buttons = {
     EffectSlider(R.string.tool_blur, listOf(R.string.tool_blur), o.blur)
-    ConfirmButtons(onCancel, onConfirm)
+    ConfirmBtn(onConfirm)
 }) {}
 
-/** Row 1: angle, Cancel, ✓; row 2: blur */
 @Composable
-private fun MotionPanel(o: EffectOptions, dial: AngleDial, modifier: Modifier, onCancel: () -> Unit, onConfirm: () -> Unit) = BottomPanel(false, null, modifier, buttons = {
+private fun MotionPanel(o: EffectOptions, dial: AngleDial, modifier: Modifier, onConfirm: () -> Unit) = BottomPanel(false, null, modifier, buttons = {
     AngleRow(o.motionAngle, MOTION_LABELS, dial)
     Spacer(Modifier.weight(1f))
-    ConfirmButtons(onCancel, onConfirm)
+    ConfirmBtn(onConfirm)
 }, more = { EffectSlider(R.string.tool_blur, MOTION_LABELS, o.motion) }) {}
 
 /** Two pages, the arrows turn them. Row 1: angle and color | offset; ↑, ✓. Row 2: blur | opacity; ↓, Cancel */
@@ -561,16 +555,17 @@ private fun ShadowPanel(o: EffectOptions, dial: AngleDial, picture: PipetteSourc
 }
 
 @Composable
-private fun GlowPanel(o: EffectOptions, picture: PipetteSource, onPopup: (OpenPopup?) -> Unit, modifier: Modifier, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    BottomPanel(false, null, modifier, buttons = {
+private fun GlowPanel(o: EffectOptions, picture: PipetteSource, onPopup: (OpenPopup?) -> Unit, modifier: Modifier, onConfirm: () -> Unit) =
+    BottomPanel(true, null, modifier, buttons = {
         EffectSlider(R.string.tool_blur, GLOW_LABELS, o.glowBlur)
         ColorBtn(o.glowColor, null, picture, onPopup, Modifier, BTN)
-        ToolBtn(if (o.glowInside.value) AppIcons.HalftoneDouble else AppIcons.HalftoneSingle) { o.glowInside.value = !o.glowInside.value }
     }, more = {
         EffectSlider(R.string.intensity, GLOW_LABELS, o.glowIntensity)
-        ConfirmButtons(onCancel, onConfirm)
-    }) {}
-}
+        ToolBtn(if (o.glowInside.value) AppIcons.HalftoneDouble else AppIcons.HalftoneSingle) { o.glowInside.value = !o.glowInside.value }
+    }, fieldsGap = 16.dp) {
+        EffectSlider(R.string.opacity, GLOW_LABELS, o.glowOpacity)
+        ConfirmBtn(onConfirm)
+    }
 
 @Composable
 private fun RowScope.EffectSlider(label: Int, labels: List<Int>, o: IntOption, suffix: String = "%") =

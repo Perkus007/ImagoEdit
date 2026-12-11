@@ -50,7 +50,8 @@ class History(ram: Long) {
 
     // Separate from [peek]: history changes only once the target's pixels are loaded
     fun step(back: Boolean, now: Project) {
-        val (from, to) = if (back) past to future else future to past
+        val from = if (back) past else future
+        val to = if (back) future else past
         val c = from.removeAt(from.lastIndex)
         to.add(Checkpoint(now, c.heavy, c.bytes))
     }

@@ -70,20 +70,10 @@ private val MARK_ARM = 8.dp
 private val MARK_W = 2.dp
 private const val MAX_BLUR = 20f // максимальная σ размытия, dp; по квадрату
 
-// DIFFERENCE: visible on any color
-private val ringPaint = Paint().apply { style = Paint.Style.STROKE; isAntiAlias = false; color = Color.WHITE; blendMode = BlendMode.DIFFERENCE }
-private val ringPath = Path()
-
 /** An inverting cross at ([x], [y]), screen px: the Stamp's source mark, the cursor's. One path: DIFFERENCE isn't applied twice where the lines cross */
 fun DrawScope.drawCross(x: Float, y: Float) {
     val a = MARK_ARM.toPx()
-    ringPath.rewind()
-    ringPath.moveTo(x - a, y)
-    ringPath.lineTo(x + a, y)
-    ringPath.moveTo(x, y - a)
-    ringPath.lineTo(x, y + a)
-    ringPaint.strokeWidth = MARK_W.toPx()
-    drawContext.canvas.nativeCanvas.drawPath(ringPath, ringPaint)
+    drawInvertedPath(MARK_W) { cross(x, y, x - a, y - a, x + a, y + a) }
 }
 
 /** Blur preview on the [w]×[h] raster, σ [sigma] file px. */
@@ -674,13 +664,12 @@ class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, pri
         for (i in shown.indices) shown[i].let { if (it.select != null) { it.upload(); it.draw(c, it.tiles, invertPaint, rect) } }
         c.restore()
         // One path: DIFFERENCE isn't applied twice where the rings meet — the cursor's stroke has both in one place
-        ringPath.rewind()
         val p = ring
-        if (!p.isUnspecified) ringPath.addCircle(p.x, p.y, ringR, Path.Direction.CW)
         val at = cursor?.takeUnless { it.isUnspecified || picks }
-        if (at != null) ringPath.addCircle(at.x, at.y, radius(density), Path.Direction.CW)
-        ringPaint.strokeWidth = RING_W.toPx()
-        c.drawPath(ringPath, ringPaint)
+        drawInvertedPath(RING_W) {
+            if (!p.isUnspecified) addCircle(p.x, p.y, ringR, Path.Direction.CW)
+            if (at != null) addCircle(at.x, at.y, radius(density), Path.Direction.CW)
+        }
         if (tool != Tool.Stamp || cursor != null && at == null) return
         val s = shift
         val m = if (at != null && s != null) (at - offset) / scale + s else mark

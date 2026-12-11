@@ -51,13 +51,13 @@ fun glowGain(pct: Int) = GLOW_GAIN * pct / MAX_PCT
 /** [deg]° clockwise from +x (canvas px, y down) as a unit vector */
 fun angleVector(deg: Int) = Math.toRadians(deg.toDouble()).let { floatArrayOf(cos(it).toFloat(), sin(it).toFloat()) }
 
-/** Makes tile ([x0], [y0]) of a raster into [out] from the raster [render] draws from (x, y) into a bitmap (the calling thread's). Tiles may be made on several
+/** Makes tile (x0, y0) of a raster into out from the raster render draws from (x, y) into a bitmap (the calling thread's). Tiles may be made on several
 threads at once */
 fun interface Filter {
     fun into(out: Bitmap, x0: Int, y0: Int, render: (Bitmap, Int, Int) -> Unit)
 }
 
-/** An effect's Filter for a [w]×[h] raster, [m] — canvas px → its px: the baked layer's file, the preview's smaller copy */
+/** An effect's Filter for a w×h raster, m — canvas px → its px: the baked layer's file, the preview's smaller copy */
 typealias FilterOn = (w: Int, h: Int, m: Matrix) -> Filter
 
 /** Canvas vector ([x], [y]) in raster px */
@@ -72,7 +72,7 @@ fun gaussian(sigma: Float): FilterOn = { w, h, m -> Blurred(w, h, sigma * m.scal
 fun streak(deg: Int, length: Float): FilterOn = { w, h, m ->
     val d = angleVector(deg).let { m.vector(it[0], it[1]) }
     val k = hypot(d[0], d[1])
-    Streaked(w, h, d[0] / k, d[1] / k, length * k)
+    if (k > 0f) Streaked(w, h, d[0] / k, d[1] / k, length * k) else Streaked(w, h, 1f, 0f, 0f)
 }
 
 /** Shadow and glow blur the selected layer alpha. Inner glow also blurs its second moment. */
@@ -123,10 +123,10 @@ fun Canvas.cast(sel: Selection?, m: Matrix, contour: Boolean, e: (Canvas) -> Uni
     restore()
 }
 
-/** Bakes shadow or glow, with the cast shape moved by ([dx], [dy]) canvas px and tinted by [color] at [gain]× its alpha. */
-class Cast(private val sigma: Float, private val dx: Float, private val dy: Float, color: Int, gain: Float, private val sel: Selection?, inner: Boolean, glow: Boolean) {
-    private val glowGain = gain.takeIf { glow }
-    private val paint = Paint().apply { colorFilter = castFilter(color, if (glow) 1f else gain) } // only read: threads share it
+/** Bakes shadow or glow, with the cast shape moved by ([dx], [dy]) canvas px and tinted by [color]. */
+class Cast(private val sigma: Float, private val dx: Float, private val dy: Float, color: Int, opacity: Float, private val glowGain: Float?,
+    private val sel: Selection?, inner: Boolean) {
+    private val paint = Paint().apply { colorFilter = castFilter(color, opacity) } // only read: threads share it
     private val twoSided = inner && sigma > 0f
     private val insidePaint = if (twoSided && sel == null) Paint(paint).apply { blendMode = BlendMode.SRC_ATOP } else null
 
@@ -159,8 +159,8 @@ class Cast(private val sigma: Float, private val dx: Float, private val dy: Floa
 resampled across it; the raster's edge repeated. Native (kernels.c) */
 class Streaked(private val w: Int, private val h: Int, ux: Float, uy: Float, length: Float) : Filter {
     private val alongX = abs(ux) >= abs(uy)
-    private val slope = if (alongX) uy / ux else ux / uy // px across per px along
-    private val half = length / 2 * maxOf(abs(ux), abs(uy)) // px along to each side
+    private val slope = if (alongX) (if (ux != 0f) uy / ux else 0f) else (if (uy != 0f) ux / uy else 0f) // px across per px along
+    private val half = maxOf(0f, length) / 2 * maxOf(abs(ux), abs(uy)) // px along to each side
     private val n = half.toInt()
     private val edge = ((half - n) * 256).roundToInt() // the px past n: their share of 256
     private val reach = ceil((n + 1) * abs(slope)).toInt() + 1 // px across it reaches

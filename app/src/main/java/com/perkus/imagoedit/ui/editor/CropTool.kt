@@ -29,7 +29,7 @@ private fun firstFrame(cw: Int, ch: Int, area: Rect?): ContentTransform {
 /** The canvas cropped to the frame, at first [area]'s bounds (firstFrame); the frame stays on the canvas, sides ≥ MIN_SIDE. A step: the frame */
 @Stable
 class CropState(cw: Int, ch: Int, area: Rect?) :
-    FrameState<ContentTransform>(cw, ch, firstFrame(cw, ch, area), free = true, min = MIN_SIDE.toFloat(), inside = true) {
+    FrameState<ContentTransform>(cw, ch, firstFrame(cw, ch, area), free = true, min = MIN_SIDE.toFloat(), inside = true, moveGuides = false) {
     var precise by mutableStateOf(false)
     val changed get() = t.w < cw || t.h < ch
 

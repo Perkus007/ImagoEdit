@@ -77,11 +77,10 @@ private fun ByteBuffer.table(tag: Int): Int {
 /** Name ID 4, else 1; Windows US English first */
 private fun ByteBuffer.fontName(): String? {
     fun score(r: Int): Int {
-        val platform = u16(r)
-        val lang = when {
-            platform == 3 && u16(r + 4) == 0x409 -> 3
-            platform == 3 || platform == 0 -> 2
-            platform == 1 && u16(r + 2) == 0 -> 1
+        val lang = when (u16(r)) {
+            3 -> if (u16(r + 4) == 0x409) 3 else 2
+            0 -> 2
+            1 -> if (u16(r + 2) == 0) 1 else return -1
             else -> return -1
         }
         return when (u16(r + 6)) { 4 -> 4 + lang; 1 -> lang; else -> -1 }
