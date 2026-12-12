@@ -351,7 +351,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** [t] only rearranging pixels on the canvas (ContentTransform.placed) keeps file, mask, patch: a light step; else baked (ProjectStore.bakeLayer).
     With an image [pending] it becomes a new layer at [i] (a cut leaves its source the rest). The selection moves with the pixels; a soft one becomes hard over its reach */
-    fun applyTransform(i: Int, t: ContentTransform, opacity: Int, onDone: () -> Unit) {
+    fun applyLayerTransform(i: Int, t: ContentTransform, opacity: Int, onDone: () -> Unit) {
         val p = editing ?: return
         val pend = pending
         val cur = pend?.layer ?: p.layers.getOrNull(i)?.takeIf { it.hasImage } ?: return

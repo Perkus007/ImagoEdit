@@ -16,8 +16,8 @@ enum class SelectAction(override val icon: ImageVector, override val title: Int)
     Invert(AppIcons.InvertSelection, R.string.invert_selection), Transform(AppIcons.Resize, R.string.transform_selection)
 }
 
-enum class Tools3Action(override val icon: ImageVector, override val title: Int) : ToolStyle {
-    Frame(AppIcons.Crop, R.string.frame), SizeCanvas(AppIcons.Scaling, R.string.size_canvas), Rotation(AppIcons.RefreshCcw, R.string.rotate_canvas),
+enum class MoreToolsAction(override val icon: ImageVector, override val title: Int) : ToolStyle {
+    Crop(AppIcons.Crop, R.string.frame), SizeCanvas(AppIcons.Scaling, R.string.size_canvas), Rotation(AppIcons.RefreshCcw, R.string.rotate_canvas),
     FillStroke(AppIcons.PaintBucket, R.string.fill_stroke), Text(AppIcons.Text, R.string.text), Transition(AppIcons.Opacity, R.string.transition),
     Cursor(AppIcons.MousePointer, R.string.show_cursor)
 }

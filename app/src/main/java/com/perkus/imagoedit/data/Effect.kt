@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
-import com.perkus.imagoedit.R
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -22,15 +21,6 @@ private const val GLOW_GAIN = 4f // усиление непрозрачност�
 private const val REACH_SIGMAS = 3.5f // охват размытия в σ: три бокса и растянутая уменьшенная копия
 const val MAX_OFFSET = 100 // смещение тени, px холста
 val ANGLES = -180..180
-
-/** The carousel's; ReplaceColor — CorrectionTool's (Correction.kt Recolor), the rest — filters */
-enum class Effect(override val title: Int, override val image: Int) : CarouselItem {
-    GaussianBlur(R.string.effect_gaussian_blur, R.drawable.effect_gaussian_blur),
-    MotionBlur(R.string.effect_motion_blur, R.drawable.effect_motion_blur),
-    ReplaceColor(R.string.correction_replace_color, R.drawable.correction_replace_color),
-    Shadow(R.string.effect_shadow, R.drawable.effect_shadow),
-    Glow(R.string.effect_glow, R.drawable.effect_glow)
-}
 
 /** [pct] of [max]·[side], squared: fine steps at the low end */
 private fun share(pct: Float, side: Float, max: Float) = (pct / MAX_PCT).let { it * it } * max * side

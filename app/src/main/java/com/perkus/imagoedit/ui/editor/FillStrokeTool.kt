@@ -9,37 +9,18 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
-import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.BoolOption
 import com.perkus.imagoedit.data.EnumOption
@@ -51,36 +32,25 @@ import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.StrokeSide
 import com.perkus.imagoedit.data.asPath
-import com.perkus.imagoedit.ui.common.AppIcons
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 private const val MAX_WIDTH = 512 // px холста
 private const val DEFAULT_WIDTH = 10 // px холста
 private const val PREVIEW_PAD = 64 // screen px kept around the viewport for panning
 private const val OVERVIEW_EDGE = 2048f
 private const val OVERVIEW_PIXELS = 2_097_152f
-private const val BUTTONS = 9
-private val ROW_W = rowWidth(BUTTONS)
-private val BTN = 32.dp // = ToolBtn
 
 /** name is persisted */
-enum class FillMode(val icon: ImageVector) { Stroke(AppIcons.Square), Fill(AppIcons.PaintBucket) }
-
-private val StrokeSide.icon
-    get() = when (this) {
-        StrokeSide.Outside -> AppIcons.OutlineExternal
-        StrokeSide.Center -> AppIcons.OutlineCenter
-        StrokeSide.Inside -> AppIcons.OutlineInternal
-    }
+enum class FillMode { Stroke, Fill }
 
 /** Persisted at once. A centered stroke is only even wide: an odd one would half-cover px around a whole-px outline */
 @Stable
-class FillOptions(settings: AppSettings) {
+class FillStrokeOptions(settings: AppSettings) {
     val color = ColorOptions(settings, "fill.color")
     val opacity = IntOption(settings, "fill.opacity", 0..MAX_OPACITY, MAX_OPACITY)
     val mode = EnumOption(settings, "fill.mode", FillMode.entries, FillMode.Fill)
@@ -101,7 +71,8 @@ class FillOptions(settings: AppSettings) {
 /** Fill/Stroke on layer [l]: Fill — what [sel] selects (null — the canvas), Stroke — its outline (null — the layer's [pixels]' outline, none — the canvas's).
 Previewed live (drawPreview), ✓ paints partial fills and strokes on a new layer above the target. */
 @Stable
-class FillTool(l: Layer, val options: FillOptions, private val cw: Int, private val ch: Int, private val sel: Selection?, pixels: Selection? = null) {
+class FillStrokeState(l: Layer, val options: FillStrokeOptions, private val cw: Int, private val ch: Int, private val sel: Selection?, pixels: Selection? = null) :
+    StrokeTool, BackgroundPreview {
     val layer = l.id
     private val file = l.file
     private val canvas = Rect(0, 0, cw, ch).asPath()
@@ -171,7 +142,7 @@ class FillTool(l: Layer, val options: FillOptions, private val cw: Int, private 
     private val requests = MutableStateFlow<Request?>(null)
     private var preview by mutableStateOf<Preview?>(null)
 
-    suspend fun preview() {
+    override suspend fun preview() {
         if (canRoundCorners) return
         try {
             requests.collect { r ->
@@ -217,7 +188,7 @@ class FillTool(l: Layer, val options: FillOptions, private val cw: Int, private 
     }
 
     /** null — nothing. A fill covers the canvas, the selection limits it */
-    fun stroke(): Stroke? = (if (isFill) Figure(canvas) else stroked)?.let {
+    override fun stroke(): Stroke? = (if (isFill) Figure(canvas) else stroked)?.let {
         Stroke(layer, file, options.color.value.toArgb(), opacity = options.opacity.value / MAX_OPACITY.toFloat(), area = sel.takeIf { isFill },
             figure = it, onNewLayer = onNewLayer)
     }
@@ -256,35 +227,6 @@ class FillTool(l: Layer, val options: FillOptions, private val cw: Int, private 
                 val f = sel?.feather?.takeIf { filling }
                 if (f != null) f.draw(this, paint) else s.draw(this, paint, preview = true)
             }
-        }
-    }
-}
-
-/** Stroke unfolds the width slider. Away while the color panel is open */
-@Composable
-fun FillOverlay(s: FillTool, picture: PipetteSource, open: ToolPopup?, onPopup: (OpenPopup?) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit) = Box(Modifier.fillMaxSize()) {
-    LaunchedEffect(s) { s.preview() }
-    val away = open == ToolPopup.Color
-    val shown = remember { MutableTransitionState(false) }
-    LaunchedEffect(away) { shown.targetState = !away }
-    AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter), PANEL_IN, PANEL_OUT) {
-        val o = s.options
-        val stroke = o.mode.value == FillMode.Stroke
-        BottomPanel(stroke, null, Modifier, buttons = {
-            BoxWithConstraints {
-                val gap = ((maxWidth - BTN * BUTTONS) / (BUTTONS - 1)).coerceIn(0.dp, 16.dp)
-                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(gap), Alignment.CenterVertically) {
-                    ColorBtn(o.color, ColorOpacity(o.opacity), picture, onPopup, Modifier, BTN)
-                    FillMode.entries.forEach { m -> ToggleBtn(m.icon, m == o.mode.value) { o.mode.value = m } }
-                    StrokeSide.entries.forEach { d -> ToggleBtn(d.icon, stroke && d == o.side.value, enabled = stroke) { o.setSide(d) } }
-                    ToolBtn(if (o.roundCorners.value) AppIcons.CornerRadius else AppIcons.SharpCorner, enabled = stroke && s.canRoundCorners) {
-                        o.roundCorners.value = !o.roundCorners.value
-                    }
-                    ConfirmButtons(onCancel, onConfirm)
-                }
-            }
-        }) {
-            PanelSlider({ FieldText(stringResource(R.string.width)) }, o.width.value, o.width.range, Modifier.width(ROW_W), onChange = o::setWidth, onApply = o::setWidth)
         }
     }
 }

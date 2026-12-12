@@ -173,7 +173,7 @@ Live state is read in the draw phase.
 Stamp: a pick places the source mark; the first stroke after it fixes the offset, the next keep it. [idle] — no overlay open: a press that closes one isn't a stroke.
 «С учётом краёв» (BrushOptions.edges): each dab cut to its center's area of the active layer's px without own edge-aware paint (EdgePx) */
 @Stable
-class BrushTool(private val o: ToolOptions, private val idle: () -> Boolean, private val onStroke: (Stroke, () -> Unit) -> Unit) : MaskOverlay {
+class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolean, private val onStroke: (Stroke, () -> Unit) -> Unit) : MaskOverlay {
     private var layer by mutableStateOf<Layer?>(null) // read by has() in the draw phase
     private var cut: EdgePx? = null // the active layer's px edge-aware dabs are cut by
     private var tool by mutableStateOf(Tool.Eraser)

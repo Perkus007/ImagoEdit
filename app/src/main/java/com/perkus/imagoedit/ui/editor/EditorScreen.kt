@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +31,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -39,23 +39,15 @@ import com.perkus.imagoedit.AppViewModel
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.ContentBox
-import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.Correction
-import com.perkus.imagoedit.data.Effect
-import com.perkus.imagoedit.data.EnumOption
 import com.perkus.imagoedit.data.Feedback
 import com.perkus.imagoedit.data.Layer
-import com.perkus.imagoedit.data.LayerOverlay
 import com.perkus.imagoedit.data.Project
-import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.allSelected
 import com.perkus.imagoedit.data.contentBox
 import com.perkus.imagoedit.data.fileH
 import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.hasImage
-import com.perkus.imagoedit.data.loadFonts
-import com.perkus.imagoedit.data.newLayerId
-import com.perkus.imagoedit.data.oriented
 import com.perkus.imagoedit.data.paintable
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
@@ -86,41 +78,23 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     val preview = remember { LayerPreview() }
 
     val context = LocalContext.current
-    val settings = remember { AppSettings(context) }
-    val tool = remember { EnumOption(settings, "tool", Tool.entries) }
-    val options = remember { ToolOptions(settings) }
+    val options = remember(context) { EditorToolOptions(AppSettings(context)) }
     var popup by remember { mutableStateOf<OpenPopup?>(null) }
-    // A press that closes a popover only closes it. A new canvas size — a new tool
-    val select = remember(project.width, project.height) { SelectTool(options.selection, project.width, project.height, { popup == null && layerMenu == null }, vm::select, vm::wand) }
-    val brush = remember { BrushTool(options, { popup == null && layerMenu == null }, vm::stroke) }
+    val idle = remember { { popup == null && layerMenu == null } }
+    val brush = remember(options) { BrushTool(options, idle, vm::stroke) }
     val cursor = remember { CanvasCursor() }
     var pointing by remember { mutableStateOf(false) } // the cursor shown
 
     val target = project.active // in history
 
-    val adding = pending != null
-
-    // Keyed by pending: recreated when an image appears or goes; rebuilt from pending after Activity recreation
-    var move by remember(pending) {
-        mutableStateOf(pending?.let { MoveState(it.index, it.layer.id, project.width, project.height, it.start, it.layer.opacity) })
+    // Pending imports and cuts restore Move after activity recreation.
+    val session = remember(options, pending) {
+        val placement = pending?.let { MoveState(it.index, it.layer.id, project.width, project.height, it.start, it.layer.opacity) }
+        EditorToolSession(vm, options, placement) { popup != null }
     }
-    var crop by remember { mutableStateOf<CropState?>(null) }
-    var text by remember { mutableStateOf<TextState?>(null) }
-    var transform by remember { mutableStateOf<TransformState?>(null) }
-    var fill by remember { mutableStateOf<FillTool?>(null) }
-    var transition by remember { mutableStateOf<TransitionTool?>(null) }
-    var applying by remember { mutableStateOf(false) } // Fill/Stroke or Transition being baked
-    var correction by remember { mutableStateOf<CorrectionTool?>(null) } // the carousel's, while open
-    var effects by remember { mutableStateOf(false) } // the effects' carousel or an effect open
-    var effect by remember { mutableStateOf<LayerOverlay?>(null) } // its panel: an EffectTool or Replace color's CorrectionTool
-    val pickImage = rememberImagePicker(vm::addImage)
-    val scope = rememberCoroutineScope()
-    val placeholder = stringResource(R.string.text)
-
-    val layersScroll = rememberLazyListState(initialFirstVisibleItemIndex = target)
-
-    // Follows the active layer however it changes, after recomposition
-    LaunchedEffect(target) { layersScroll.reveal(target) }
+    val activeTool = session.activeTool
+    val text = activeTool as? TextState
+    val fill = activeTool as? FillStrokeState
 
     val added = remember(pending) { pending?.bitmap?.asImageBitmap() }
     val fillLayer = fill?.layer
@@ -133,7 +107,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             pending.cut?.rest?.first?.let { rest -> stack[pending.index - 1] = stack[pending.index - 1].let { [b, l] -> b.takeIf { rest.file != null } to rest.copy(visible = l.visible) } }
             stack.add(pending.index, added to pending.layer)
         }
-        text?.let { stack.add(it.layer, null to Layer(id = it.id)) }
+        text?.let { stack.add(it.insertIndex, null to Layer(id = it.layerId)) }
         stack.mapNotNull { [b, l] ->
             when {
                 l.visible || (l.id == fillLayer && revealFill) -> Drawn(l.paintable(project.width, project.height), b, vm.mask(l), vm.patch(l))
@@ -144,13 +118,14 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     }
 
     val levels = rememberLevels(layers + listOfNotNull(added))
-    val picture = rememberCanvasPicture(project.width, project.height, drawn, levels, preview, brush)
 
     val targetLayer = project.layers.getOrNull(target)
     val targetBitmap = layers.getOrNull(target)
     val targetMask = targetLayer?.let(vm::mask)
     val targetPatch = targetLayer?.let(vm::patch)
-    val current = tool.value // read in this scope: a tool change reruns the SideEffect
+    val current = options.tool.value
+    val hidden = activeTool != null
+    val selecting = current == Tool.Selection && !hidden
     SideEffect {
         brush.aim(targetLayer?.paintable(project.width, project.height), project.selection, current, targetBitmap?.asAndroidBitmap(), targetMask, targetPatch,
             vm.edgePx(target), project.width, project.height)
@@ -161,87 +136,6 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         value = null
         val l = targetLayer?.takeIf { it.hasImage } ?: return@produceState
         value = withContext(Dispatchers.Default) { contentBox(targetBitmap?.asAndroidBitmap(), l.fileW, l.fileH, targetMask, targetPatch) }
-    }
-
-    fun cancelMove() { if (adding) vm.cancelPending() else move = null }
-
-    /** Reads box at the call: it may come after a selection cut was found unneeded */
-    fun moveLayer() {
-        val l = project.layers[target]
-        if (!l.hasImage) return
-        val b = box ?: return
-        move = MoveState(target, l.id, project.width, project.height, ContentTransform.initial(b.oriented(l.orient), l.x, l.y, l.w, l.h), l.opacity)
-    }
-
-    /** Once the fonts are read (their folder may have changed); uses the current state */
-    fun openText() {
-        scope.launch {
-            val fonts = withContext(Dispatchers.IO) { loadFonts(context) }
-            val p = vm.editing ?: return@launch
-            if (text == null && move == null && crop == null && transform == null && fill == null && transition == null) text = TextState(p.active + 1, newLayerId(), p.width, p.height, options.text, fonts, placeholder) { popup != null }
-        }
-    }
-
-    fun closeText() {
-        text?.save()
-        text = null
-    }
-
-    fun closeTransform() {
-        transform?.save()
-        transform = null
-    }
-
-    /** Without a selection the stroke follows the layer's pixels: scanned first; an empty layer has none (0×0: not scannable). */
-    fun openFill() {
-        val l = targetLayer ?: return
-        val sel = project.selection
-        if (sel != null || !l.hasImage) fill = FillTool(l, options.fill, project.width, project.height, sel)
-        else vm.layerPixels(target) { fill = FillTool(l, options.fill, project.width, project.height, null, it) }
-    }
-
-    /** Shown if hidden, as Move */
-    fun openTransition() {
-        val l = targetLayer ?: return
-        if (!l.visible) vm.toggleVisible(target)
-        transition = TransitionTool(l, options.transition, project.width, project.height, project.selection) { popup != null }
-    }
-
-    /** The carousel, its corrections at none */
-    fun openCorrections() {
-        val l = targetLayer ?: return
-        correction = CorrectionTool(l, project.selection, targetBitmap?.asAndroidBitmap(), targetMask, targetPatch, options.correction)
-    }
-
-    /** A tile's panel; shows the layer if hidden, as Move */
-    fun openCorrection(c: Correction) {
-        if (targetLayer?.visible == false) vm.toggleVisible(target)
-        correction?.open = c
-    }
-
-    /** Baked as a brush stroke, the tool open under the indicator until then; nothing to paint — closes */
-    fun bake(st: Stroke?, close: () -> Unit) {
-        if (st == null) return close()
-        applying = true
-        vm.stroke(st) { applying = false; close() }
-    }
-
-    /** The corrections baked as one brush stroke: the editor's panels are back */
-    fun closeCorrections(s: CorrectionTool) = bake(s.stroke()) { correction = null }
-
-    /** A tap outside the panel closes it, outside the carousel — closeCorrections */
-    fun tapCorrections(s: CorrectionTool) { if (s.open == null) closeCorrections(s) else s.open = null }
-
-    /** Back closes the panel, in the carousel drops the corrections */
-    fun backCorrections(s: CorrectionTool) { if (s.open == null) correction = null else s.open = null }
-
-    /** A tile's panel for the layer as it is now (an effect baked before shows); shows the layer if hidden, as Move */
-    fun openEffect(e: Effect) {
-        val l = targetLayer ?: return
-        if (!l.visible) vm.toggleVisible(target)
-        val bmp = targetBitmap?.asAndroidBitmap()
-        effect = if (e == Effect.ReplaceColor) CorrectionTool(l, project.selection, bmp, targetMask, targetPatch, options.correction, replaces = true)
-        else EffectTool(e, l, options.effect, project.selection, bmp, targetMask, targetPatch, project.width, project.height)
     }
 
     fun requestExit() { if (vm.dirty || vm.baking > 0) dialog = EditorDialog.Exit else vm.closeEditor(false) } // a baking stroke is a change too
@@ -278,37 +172,14 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             SelectAction.Deselect -> vm.select(null)
             SelectAction.Invert -> vm.invertSelection()
             SelectAction.Pixels -> vm.selectPixels(target)
-            SelectAction.Transform -> project.selection?.let { transform = TransformState(project.width, project.height, it, options.transform) }
-        }
-    }
-
-    /** Transition — only on a layer with an image */
-    fun canTools3(a: Tools3Action) = a != Tools3Action.Transition || vm.canCopy(target)
-
-    fun tools3Action(a: Tools3Action) {
-        popup = null
-        when (a) {
-            Tools3Action.Frame -> crop = CropState(project.width, project.height, project.selection?.region?.bounds)
-            Tools3Action.SizeCanvas -> dialog = EditorDialog.SizeCanvas
-            Tools3Action.Rotation -> dialog = EditorDialog.RotateCanvas
-            Tools3Action.Text -> openText()
-            Tools3Action.FillStroke -> openFill()
-            Tools3Action.Transition -> openTransition()
-            Tools3Action.Cursor -> pointing = !pointing
+            SelectAction.Transform -> session.openSelectionTransform()
         }
     }
 
     // Exit is ignored while busy: the result would land in a closed project
     BackHandler { if (!busy) requestExit() }
-    BackHandler(move != null) { if (!busy) cancelMove() } // in the tool Back = Cancel (later → priority)
-    BackHandler(crop != null) { if (!busy) crop = null }
-    BackHandler(text != null) { if (!busy) closeText() }
-    BackHandler(transform != null) { if (!busy) closeTransform() }
-    BackHandler(fill != null) { if (!applying) fill = null }
-    BackHandler(transition != null) { if (!applying) transition = null }
-    BackHandler(correction != null) { if (!applying) correction?.let(::backCorrections) }
-    val closeEffects = { if (effect != null) effect = null else effects = false }
-    BackHandler(effects) { if (!applying) closeEffects() }
+    BackHandler(activeTool != null, onBack = session::cancel)
+
     // A blend mode picked in the menu becomes one history step; committed before closing: the canvas never shows the old one in between
     fun closeLayerMenu() {
         project.layers.getOrNull(target)?.let { l -> preview.picked(l)?.let { vm.setBlend(target, it) } }
@@ -319,49 +190,42 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
 
     CompositionLocalProvider(LocalCursor provides cursor) {
         Box(Modifier.fillMaxSize()) {
-            // The canvas is always fullscreen under the panels: zoom and position survive tools
-            val frame: CanvasTool<*>? = move ?: crop ?: text ?: transform ?: transition
-            val hidden = frame != null || fill != null || correction != null || effects // a tool with its own panel
-            val selecting = tool.value == Tool.Selection && !hidden
-            val tap = if (popup == null && !applying)
-                correction?.let { s -> { tapCorrections(s) } } ?: closeEffects.takeIf { effects }
-            else null
-            CanvasView(picture, frame, select.takeIf { selecting },
-                brush.takeIf { tool.value != Tool.Selection && !hidden || selecting && options.selection.style.value == SelectStyle.Brush },
-                project.selection, targetLayer?.id ?: 0L, fill, correction ?: effect, tap, cursor.takeIf { pointing && correction == null && !effects }, !hidden, Modifier.fillMaxSize())
+            val picture = rememberCanvasPicture(project.width, project.height, drawn, levels, preview, brush)
+            val select = remember(options, project.width, project.height) {
+                SelectTool(options.selection, project.width, project.height, idle, vm::select, vm::wand)
+            }
+            val tap: (() -> Unit)? = if (session.usesCarousel && popup == null && !session.applying) session::tapCanvas else null
+            CanvasView(picture, activeTool, select.takeIf { selecting },
+                brush.takeIf { current != Tool.Selection && !hidden || selecting && options.selection.style.value == SelectStyle.Brush },
+                project.selection, targetLayer?.id ?: 0L, tap, cursor.takeIf { pointing && !session.usesCarousel }, Modifier.fillMaxSize())
             // An unfinished polygon disappears with its style or tool
             if (selecting && options.selection.style.value == SelectStyle.Polygon) DisposableEffect(Unit) { onDispose(select::dropPolygon) }
-            transform?.let { s -> LaunchedEffect(s) { s.preview() } }
-            val m = move
             // Panels stay composed and slide away: the layer list isn't rebuilt
             val slide = animateFloatAsState(if (hidden) 1f else 0f, PANEL_ANIM, label = "panels")
             Column(Modifier.fillMaxSize().clipToBounds()) {
                 Bar(Modifier.panel(slide, hidden, dy = -1)) {
                     IconBtn(AppIcons.Back) { requestExit() }
-                    IconBtn(AppIcons.AddImage, onClick = pickImage)
+                    IconBtn(AppIcons.AddImage, onClick = rememberImagePicker(vm::addImage))
                     ActionMenuBtn(ToolPopup.Edit, AppIcons.CutSquare, EditAction.entries, popup?.kind, ::canEdit, ::edit) { popup = it }
                     ActionMenuBtn(ToolPopup.Selection, AppIcons.DottedLine, SelectAction.entries, popup?.kind, ::canSelect, ::selectAction) { popup = it }
                     Spacer(Modifier.weight(1f))
-                    IconBtn(AppIcons.SlidersHorizontal) { openCorrections() }
-                    IconBtn(AppIcons.SquareSparkles) { effects = true }
-                    ActionMenuBtn(ToolPopup.Tools3, AppIcons.Menu, Tools3Action.entries, popup?.kind, ::canTools3, ::tools3Action, { it == Tools3Action.Cursor && pointing }) { popup = it }
-                    IconBtn(AppIcons.Move) {
-                        if (targetLayer?.hasImage == true && (project.selection != null || box != null)) {
-                            if (!project.layers[target].visible) vm.toggleVisible(target)
-                            // With a selection only its part moves: cut out first (vm.moveSelection)
-                            if (project.selection != null) vm.moveSelection(target, ::moveLayer) else moveLayer()
-                        }
-                    }
+                    IconBtn(AppIcons.SlidersHorizontal, onClick = session::openCorrections)
+                    IconBtn(AppIcons.SquareSparkles, onClick = session::openEffects)
+                    MoreToolsMenu(session, popup?.kind, pointing, { vm.canCopy(target) },
+                        onPopup = { popup = it }, onDialog = { dialog = it }, onToggleCursor = { pointing = !pointing })
+                    IconBtn(AppIcons.Move) { session.openMove { box } }
                 }
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     SideBar(Modifier.panel(slide, hidden, dx = -1)) {
-                        ToolsPanel(tool, options, picture, select, popup?.kind, { popup = it }, Modifier.weight(1f))
+                        ToolSidebar(options, picture, select, popup?.kind, { popup = it }, Modifier.weight(1f))
                         Bar(arrangement = Arrangement.Center) {
                             IconBtn(AppIcons.StepBack, vm.canUndo) { Feedback.tap(); vm.undo() }
                             IconBtn(AppIcons.StepForward, vm.canRedo) { Feedback.tap(); vm.redo() }
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    val layersScroll = rememberLazyListState(initialFirstVisibleItemIndex = target)
+                    LaunchedEffect(target) { layersScroll.reveal(target) }
                     LayersPanel(
                         project, layers, vm::mask, vm::patch, levels, target, layersScroll, menuOpen = layerMenu != null,
                         onSelect = vm::setActive,
@@ -373,53 +237,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
                     )
                 }
             }
-            if (m != null) MoveOverlay(m, onCancel = { cancelMove() }) {
-                // Open under the indicator until the ViewModel applies it; an unchanged cut is undone
-                if (m.changed || (pending != null && pending.cut == null)) {
-                    vm.applyTransform(m.layer, m.t, m.opacity) { move = null }
-                } else cancelMove()
-            }
-            // Likewise until the canvas is cropped
-            crop?.let { c ->
-                if (c.precise) Nudges(c, if (c.expanded) 2 else 1)
-                FramePanel(c, Modifier.align(Alignment.BottomCenter), afterSnap = {
-                    ToggleBtn(AppIcons.Arrows, c.precise) { c.precise = !c.precise }
-                }, onCancel = { crop = null }) {
-                    if (c.changed) vm.cropCanvas(c.rect) { crop = null } else crop = null
-                }
-            }
-            // Likewise until the layer is added; a blank text adds nothing
-            text?.let { s ->
-                TextOverlay(s, picture, popup?.kind, { popup = it }, ::closeText) {
-                    if (s.empty) closeText() else vm.addText(s.layer, s.content::layout, s.color.toArgb(), s.t, s.opacity, ::closeText)
-                }
-            }
-            // Likewise until the selection is replaced; nothing changed — no step
-            transform?.let { s ->
-                TransformOverlay(s, ::closeTransform) {
-                    options.transform.edge = s.edge
-                    if (s.changed) s.edge.let { e -> vm.transformSelection(e.grow, e.blur, e.smooth, s.src, s.t, ::closeTransform) } else closeTransform()
-                }
-            }
-            // Likewise until baked as a brush stroke
-            fill?.let { s ->
-                FillOverlay(s, picture, popup?.kind, { popup = it }, { fill = null }) {
-                    val st = s.stroke()
-                    if (st?.onNewLayer == false && targetLayer?.takeIf { it.id == s.layer && !it.visible } != null) vm.toggleVisible(target)
-                    bake(st) { fill = null }
-                }
-            }
-            transition?.let { s -> TransitionOverlay(s, { popup = it }, { transition = null }) { bake(s.stroke()) { transition = null } } }
-            // A tile's panel takes the carousel's place, closed by a tap on the canvas: zoom stays available; a tap with the carousel shown bakes, open under the
-            // indicator until then
-            TileCarousel(correction.let { it != null && it.open == null }, Correction.entries, Modifier.align(Alignment.BottomCenter), ::openCorrection)
-            correction?.let { CorrectionOverlay(it, picture, popup?.kind) { p -> popup = p } }
-            // One effect at a time: ✓ bakes it (open under the indicator until then), ✓ and Cancel bring the carousel back
-            TileCarousel(effects && effect == null, Effect.entries, Modifier.align(Alignment.BottomCenter), ::openEffect)
-            when (val s = effect) {
-                is EffectTool -> EffectOverlay(s, picture, popup?.kind, { popup = it }, { effect = null }) { bake(s.stroke()) { effect = null } }
-                is CorrectionTool -> ReplaceOverlay(s, options.correction, picture, popup?.kind, { popup = it }) { bake(s.stroke()) { effect = null } }
-            }
+            EditorToolPanels(session, picture, popup?.kind) { popup = it }
             // Popovers' press-outside layer, permanent (see dismissOnPress)
             Box(Modifier.fillMaxSize().dismissOnPress { closeLayerMenu(); popup = null })
             layerMenu?.let { anchor ->
@@ -428,7 +246,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             }
             ToolPopover(popup) { popup = null }
 
-            if (busy || applying) BusyOverlay()
+            if (busy || session.applying) BusyOverlay()
         }
     }
 
@@ -442,6 +260,57 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             EditorDialog.RotateCanvas -> RotateCanvasDialog(busy, close) { angle, flip -> vm.turnCanvas(angle, flip, close) }
             EditorDialog.SizeCanvas -> CanvasSizeDialog(R.string.size_canvas, project.width, project.height, close, busy) { w, h -> vm.resizeCanvas(w, h, close) }
         }
+    }
+}
+
+@Composable
+private fun MoreToolsMenu(
+    session: EditorToolSession, popup: ToolPopup?, pointing: Boolean, canTransition: () -> Boolean,
+    onPopup: (OpenPopup?) -> Unit, onDialog: (EditorDialog) -> Unit, onToggleCursor: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val placeholder = stringResource(R.string.text)
+
+    fun select(action: MoreToolsAction) {
+        onPopup(null)
+        when (action) {
+            MoreToolsAction.Crop -> session.openCrop()
+            MoreToolsAction.SizeCanvas -> onDialog(EditorDialog.SizeCanvas)
+            MoreToolsAction.Rotation -> onDialog(EditorDialog.RotateCanvas)
+            MoreToolsAction.Text -> scope.launch { session.openText(context, placeholder) }
+            MoreToolsAction.FillStroke -> session.openFillStroke()
+            MoreToolsAction.Transition -> session.openTransition()
+            MoreToolsAction.Cursor -> onToggleCursor()
+        }
+    }
+
+    ActionMenuBtn(ToolPopup.MoreTools, AppIcons.Menu, MoreToolsAction.entries, popup,
+        enabled = { it != MoreToolsAction.Transition || canTransition() }, onAction = ::select,
+        selected = { it == MoreToolsAction.Cursor && pointing }, onOpen = onPopup)
+}
+
+@Composable
+private fun BoxScope.EditorToolPanels(session: EditorToolSession, picture: PipetteSource, popup: ToolPopup?, onPopup: (OpenPopup?) -> Unit) {
+    val tool = session.activeTool
+    val bottom = Modifier.align(Alignment.BottomCenter)
+    ToolCarousel(tool is CorrectionState && tool.open == null, Correction.entries, bottom, Correction::title, Correction::image, session::selectCorrection)
+    ToolCarousel(tool == EffectGallery, effectTiles, bottom, Effect::title, Effect::image, session::selectEffect)
+
+    // The preview lives for the whole edit, including time spent in the carousel and color picker.
+    if (tool is BackgroundPreview) LaunchedEffect(tool) { tool.preview() }
+    val cancel = session::cancel
+    val confirm = session::confirm
+    when (tool) {
+        is MoveState -> MoveOverlay(tool, cancel, confirm)
+        is CropState -> CropOverlay(tool, cancel, confirm)
+        is TextState -> TextOverlay(tool, picture, popup, onPopup, cancel, confirm)
+        is SelectionTransformState -> SelectionTransformOverlay(tool, cancel, confirm)
+        is FillStrokeState -> FillStrokeOverlay(tool, picture, popup, onPopup, cancel, confirm)
+        is TransitionState -> TransitionOverlay(tool, onPopup, cancel, confirm)
+        is CorrectionState -> CorrectionOverlay(tool, picture, popup, onPopup)
+        is EffectState -> EffectOverlay(tool, picture, popup, onPopup, cancel, confirm)
+        EffectGallery, null -> Unit
     }
 }
 

@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.RegionIterator
 import android.graphics.Shader
+import androidx.core.graphics.withClip
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -18,6 +19,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+internal const val RADIANS_PER_DEGREE = 0.017453292f
 private const val RESAMPLE_TILE = 512
 
 /** Visible part of the source as fractions of its sides; [empty] — no visible px, the box is the whole source */
@@ -194,11 +196,10 @@ data class ContentTransform(val cx: Float, val cy: Float, val w: Float, val h: F
                 paint.shader = BitmapShader(tile, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                     setLocalMatrix(Matrix().apply { setTranslate(sample.left.toFloat(), sample.top.toFloat()) })
                 }
-                canvas.save()
-                canvas.clipRect(block)
-                canvas.concat(axes)
-                if (clamp) canvas.drawPaint(paint) else canvas.drawRect(image, paint)
-                canvas.restore()
+                canvas.withClip(block) {
+                    concat(axes)
+                    if (clamp) drawPaint(paint) else drawRect(image, paint)
+                }
             } finally { tile.recycle() }
         }
     }

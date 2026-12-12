@@ -141,9 +141,9 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
     fun DrawScope.drawBoard(offset: Offset, scale: Float) = translate(offset.x, offset.y) { drawChecker(checker.value, canvasW * scale, canvasH * scale) }
 
     /** Not shown → all are below it */
-    fun range(part: Part, hot: Long): IntRange {
+    fun range(part: Part, hot: Long?): IntRange {
         val shown = layers.value
-        val h = shown.indexOfFirst { it.layer.id == hot }.let { if (it < 0) shown.size else it }
+        val h = hot?.let { id -> shown.indexOfFirst { it.layer.id == id }.takeIf { it >= 0 } } ?: shown.size
         return when (part) {
             Part.Below -> 0 until h
             Part.Hot -> h until minOf(h + 1, shown.size)
@@ -151,23 +151,24 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
         }
     }
 
-    /** A PlaceState [tool]'s layer drawn with its transform (a text by the tool itself), a TransitionTool's or [overlay]'s (corrections, an effect) with its preview unless
-    live strokes are on it; [fill]'s gets its preview */
-    fun DrawScope.drawLayers(offset: Offset, scale: Float, range: IntRange, tool: CanvasTool<*>? = null, canvasPreview: Boolean = false, fill: FillTool? = null, overlay: LayerOverlay? = null) {
+    /** Draws the layer stack with any placement, mask or Fill/Stroke preview. */
+    fun DrawScope.drawLayers(offset: Offset, scale: Float, range: IntRange, tool: EditorTool? = null, canvasPreview: Boolean = false) {
         val lv = levels.value
         val shown = layers.value
-        val place = tool as? PlaceState<*>
-        val transition = tool as? TransitionTool
+        val placement = tool as? LayerPlacementState<*>
+        val overlay = tool as? LayerOverlay
+        val fill = tool as? FillStrokeState
         translate(offset.x, offset.y) {
             for (i in range) {
                 val d = shown[i]
                 val l = d.layer
-                val active = place?.takeIf { l.id == it.id }
-                val alpha = active?.alpha ?: preview.alpha(l.id, l.opacity)
+                val placed = placement?.takeIf { l.id == it.layerId }
+                val alpha = placed?.alpha ?: preview.alpha(l.id, l.opacity)
                 val blend = preview.blend(l.id, l.blend).mode
-                if (active is TextState) with(active) { drawLive(scale, canvasW, canvasH) }
-                else drawPlaced(d.img, l.fileW, l.fileH, active?.t ?: l.inPlace, scale, canvasW, canvasH, d.img?.let { lv[it.asAndroidBitmap()] }, alpha, l.orient, d.mask, d.patch,
-                    strokes.takeIf { it.has(l.id) } ?: transition?.takeIf { l.id == it.layer } ?: overlay?.takeIf { l.id == it.layer && it.shows }, l, canvasPreview, blend)
+                val content = placed?.contentPreview
+                if (content != null) content(this, scale, canvasW, canvasH)
+                else drawPlaced(d.img, l.fileW, l.fileH, placed?.transform ?: l.inPlace, scale, canvasW, canvasH, d.img?.let { lv[it.asAndroidBitmap()] }, alpha, l.orient, d.mask, d.patch,
+                    strokes.takeIf { it.has(l.id) } ?: overlay?.takeIf { l.id == it.layer && it.shows }, l, canvasPreview, blend)
                 if (fill != null && l.id == fill.layer) with(fill) { drawPreview(alpha, blend, offset, scale, vp.zoomPct > 0) }
             }
         }
@@ -232,13 +233,13 @@ interface SelectionPreview {
     fun outline(s: Selection): Path?
 }
 
-/** [tool] — Move, Text, Crop, Selection transform or Transition while open; [select], [brush] — the active tool's gesture (both for the Selection brush); [selection] — drawn always,
-as a SelectionPreview [tool] makes it; [active] — Layer.id, 0 — none; [fill] — the Fill/Stroke tool while open; [overlay] — the carousel's corrections or the open
-effect; [onTap] — a one-finger touch that didn't move; [cursor] — the virtual cursor while on: a finger holds it instead of touching, its press is such a touch;
-[bars] — the editor's bars and side panels shown */
 @Composable
-fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?, brush: BrushTool?, selection: Selection?, active: Long, fill: FillTool?, overlay: LayerOverlay?,
-    onTap: (() -> Unit)?, cursor: CanvasCursor?, bars: Boolean, modifier: Modifier = Modifier) {
+fun CanvasView(
+    picture: CanvasPicture, activeTool: EditorTool?, select: SelectTool?, brush: BrushTool?, selection: Selection?, activeLayerId: Long,
+    onTap: (() -> Unit)?, cursor: CanvasCursor?, modifier: Modifier = Modifier
+) {
+    val tool = activeTool as? CanvasTool<*>
+    val bars = activeTool == null
     val density = LocalDensity.current
     val margin = with(density) { 24.dp.toPx() }
     // Bars overlay the canvas: fit is for the area between them
@@ -258,9 +259,9 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
     LaunchedEffect(select) {
         snapshotFlow { committed.value != null || select?.shape != null || select?.trace != null || select?.poly != null }.collectLatest { on -> if (on) while (true) { delay(ANTS_STEP_MS.milliseconds); ants.intValue++ } }
     }
-    val move = tool as? PlaceState<*>
+    val placement = tool as? LayerPlacementState<*>
     val preview = tool as? SelectionPreview
-    val hot = move?.id ?: active // moved layer or text, else the active one
+    val hot = placement?.layerId ?: activeLayerId.takeIf { preview == null }
     val grabIcon = rememberVectorPainter(AppIcons.HandGrab)
     val clickIcon = rememberVectorPainter(AppIcons.MousePointerClick)
 
@@ -269,7 +270,7 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
     Box(
         modifier
             .onSizeChanged { s -> vp.fitInto(Rect(sideW, topH, s.width - sideW, s.height.toFloat()), margin, picture.canvasW, picture.canvasH) }
-            .pointerInput(tool, select, brush, onTap, cursor, bars) {
+            .pointerInput(activeTool, select, brush, onTap, cursor) {
                 val slop = viewConfiguration.touchSlop
                 val hit = CURSOR_HIT.toPx()
                 var lastTap = 0L // a lone tap's release, uptime ms; 0 — none to pair with
@@ -379,7 +380,7 @@ fun CanvasView(picture: CanvasPicture, tool: CanvasTool<*>?, select: SelectTool?
                     if (part != Part.Hot) compositingStrategy = if (vp.zoomPct == 0 && picture.range(part, hot).let { !it.isEmpty() && (part == Part.Below || !picture.blends(it)) })
                         CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
-                .drawBehind { with(picture) { drawLayers(vp.offset, vp.scale, range(part, hot), tool, canvasPreview = true, fill = fill, overlay = overlay) } })
+                .drawBehind { with(picture) { drawLayers(vp.offset, vp.scale, range(part, hot), activeTool, canvasPreview = true) } })
         }
         // Offscreen: the cut-out stays in it
         if (preview != null) Spacer(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawBehind {
@@ -453,9 +454,9 @@ private class Press(private val from: Offset, private val vp: Viewport, private 
 @Composable
 private fun CanvasInfoBadge(pct: () -> Int, frame: FrameState<*>?, modifier: Modifier) {
     val p = pct()
-    val action = frame?.action
+    val action = frame?.dragAction
     if (p > 0) CanvasBadge(modifier) { Text("$p%") }
-    else if (frame != null && action != null) CanvasBadge(modifier) { FrameActionFields(frame, action) }
+    else if (frame != null && action != null) CanvasBadge(modifier) { FrameFields(frame, action) }
 }
 
 @Composable

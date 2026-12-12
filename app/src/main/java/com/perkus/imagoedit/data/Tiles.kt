@@ -167,6 +167,25 @@ fun Canvas.drawTiles(tiles: Array<Bitmap?>, cols: Int, unit: Float, paint: Paint
     }
 }
 
+/** These TILE² px (RGBA bytes) averaged 2ⁿ×2ⁿ, as the layer's smaller copies, into [out] (as large) from its px ([ox], [oy]) */
+internal fun ByteArray.shrinkInto(n: Int, out: ByteArray, ox: Int, oy: Int) {
+    if (n == 0) { copyInto(out); return }
+    val m = 1 shl n
+    val half = m * m / 2
+    val q = TILE shr n
+    for (y in 0 until q) for (x in 0 until q) {
+        val o = 4 * ((oy + y) * TILE + ox + x)
+        for (c in 0 until 4) {
+            var sum = half
+            for (j in 0 until m) {
+                val row = 4 * ((y * m + j) * TILE + x * m) + c
+                for (i in 0 until m) sum += this[row + 4 * i].toInt() and 0xFF
+            }
+            out[o + c] = (sum shr 2 * n).toByte()
+        }
+    }
+}
+
 /** One display tile built from full-size RGBA tiles, with the same rounding and edge padding as edited tiles. One scratch tile per level. */
 internal fun Bitmap.sampleTile(w: Int, h: Int, n: Int, tx: Int, ty: Int, scratch: List<ByteArray>, read: (Bitmap, Int, Int) -> Unit) {
     fun fill(level: Int, x: Int, y: Int) {
