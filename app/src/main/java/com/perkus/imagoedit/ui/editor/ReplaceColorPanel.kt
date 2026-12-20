@@ -22,12 +22,12 @@ internal fun ReplaceColorPanel(o: ReplaceColorOptions, picture: PipetteSource, o
     BottomToolPanel(modifier, primaryRow = {
         ColorPick(R.string.correction_sample, o.samples, null, picture, onPopup, used = o.used)
         ColorPick(R.string.correction_replace_with, listOf(o.to), ColorOpacity(o.toOpacity), picture, onPopup, Modifier.weight(1f))
+        ToggleBtn(AppIcons.LinkVertical, o.contiguous, enabled = o.seeds.isNotEmpty(), rotation = { 90f }) { o.contiguous = !o.contiguous }
+        ConfirmBtn(onConfirm)
     }, secondaryRow = {
         AlignedSlider(REPLACE[0], REPLACE, o.amount.value, PERCENT) { o.amount.value = it }
-        ToggleBtn(AppIcons.LinkVertical, o.contiguous, enabled = o.seeds.isNotEmpty(), rotation = { 90f }) { o.contiguous = !o.contiguous }
-    }, fieldsGap = 16.dp) {
+    }) {
         AlignedSlider(REPLACE[1], REPLACE, o.threshold.value, PERCENT) { o.threshold.value = it }
-        ConfirmBtn(onConfirm)
     }
 
 /** [label] and swatches opening the color panel; [opacity] — their opacity slider. [used] — each swatch's (null — always used): a long press toggles it,

@@ -109,7 +109,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 ### Text
 - Multi-line text rendered into a new layer above the active one
 - Fonts: the system default, the bundled Caveat, Handjet, Roboto Slab and Tiny5, your own fonts (`.ttf`, `.otf`, `.ttc`) and a Favorites tab.
-- Alignment, size, letter spacing,
+- Alignment, size, letter spacing, line spacing,
   weight on variable fonts, color, opacity and rotation.
 - Double-tap the canvas to fit the text into it, centered. Double-tap again to return the text to the size it started with, also centered.
 

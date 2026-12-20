@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -167,10 +169,11 @@ fun AppDialog(title: String?, onDismiss: () -> Unit, width: Dp? = DIALOG_W, bord
     titleEnd: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
     CenteredDialog(onDismiss, busy) { DialogCard(title, if (width != null) Modifier.width(width) else Modifier.width(IntrinsicSize.Max), titleEnd, borderColor, content) }
 
-/** Up to 5 lines, then scrolls. [newLines] — Enter types a new line, only OK finishes */
+/** [newLines] — Enter types a new line, only OK finishes */
 @Composable
 fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = false, onResult: (String) -> Unit) {
     val state = rememberTextFieldState(text, TextRange(0, text.length))
+    val scroll = rememberScrollState()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -178,12 +181,13 @@ fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = fal
         DialogCard(null, Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
                 BasicTextField(
-                    state, Modifier.weight(1f).focusRequester(focus),
+                    state, Modifier.weight(1f).scrollbar(scroll, left = true).absolutePadding(left = BAR_ROOM).focusRequester(focus),
                     textStyle = LocalTextStyle.current.copy(color = LocalContentColor.current),
                     // Default in a multi-line field: Enter, not an action key
                     keyboardOptions = KeyboardOptions(imeAction = if (newLines) ImeAction.Default else ImeAction.Done),
                     onKeyboardAction = { onResult(state.text.toString()) },
                     lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                    scrollState = scroll,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)
                 )
                 // matchParentSize: OK takes the row height without Material's minimum

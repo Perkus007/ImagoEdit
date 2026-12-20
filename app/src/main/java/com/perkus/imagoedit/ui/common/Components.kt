@@ -93,7 +93,7 @@ private val BUSY_SHADOW_BLUR = 2.dp
 const val DISABLED_ALPHA = 0.3f // неактивная кнопка и пункт меню
 private val ITEM_SHAPE = RoundedCornerShape(4.dp)
 private val MENU_LIST_H = 260.dp // ~6.5 пунктов: обрезанный снизу подсказывает прокрутку
-private val BAR_ROOM = 8.dp // справа от пунктов, под полосу прокрутки
+internal val BAR_ROOM = 8.dp
 private val THUMB_W = 4.dp
 private val THUMB_MIN = 24.dp
 
@@ -155,18 +155,18 @@ fun Modifier.scrollbar(s: LazyListState) = drawWithContent {
 }
 
 /** Before verticalScroll: over the viewport. Read in the draw phase */
-fun Modifier.scrollbar(s: ScrollState) = drawWithContent {
+fun Modifier.scrollbar(s: ScrollState, left: Boolean = false) = drawWithContent {
     drawContent()
-    drawThumb(s.value.toFloat(), size.height + s.maxValue)
+    drawThumb(s.value.toFloat(), size.height + s.maxValue, left)
 }
 
-/** A thin thumb at the right edge, not interactive: content [all] px tall scrolled by [scrolled]; all fits → none */
-private fun DrawScope.drawThumb(scrolled: Float, all: Float) {
+private fun DrawScope.drawThumb(scrolled: Float, all: Float, left: Boolean = false) {
     if (all <= size.height) return
     val w = THUMB_W.toPx()
-    val len = maxOf(size.height * size.height / all, THUMB_MIN.toPx())
+    val len = maxOf(size.height * size.height / all, THUMB_MIN.toPx()).coerceAtMost(size.height)
+    val x = if (left) w / 2 - 3.dp.toPx() else size.width - w * 1.5f
     val y = scrolled / (all - size.height) * (size.height - len)
-    drawRoundRect(Grey, Offset(size.width - w * 1.5f, y.coerceIn(0f, size.height - len)), Size(w, len), CornerRadius(w / 2))
+    drawRoundRect(Grey, Offset(x, y.coerceIn(0f, size.height - len)), Size(w, len), CornerRadius(w / 2))
 }
 
 @Composable

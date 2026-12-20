@@ -1,13 +1,17 @@
 package com.perkus.imagoedit.ui.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,14 +19,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.MAX_OPACITY
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.BAR_H
+import com.perkus.imagoedit.ui.common.PopoverCard
+import com.perkus.imagoedit.ui.common.SliderRow
+import com.perkus.imagoedit.ui.common.consumeTaps
 import com.perkus.imagoedit.ui.common.rememberCheckerBrush
+import kotlin.math.roundToInt
 
 private val STRIP_W = 200.dp
 private val STRIP_H = 16.dp
@@ -65,7 +73,12 @@ private fun OpacityStrip(s: TransitionState, onPopup: (OpenPopup) -> Unit) = Box
 /** Over the panel, as wide */
 @Composable
 private fun OpacityPopover(s: TransitionState, start: Boolean) =
-    PanelPopover(BAR_H, PANEL_W) {
-        PopoverSlider(AnnotatedString(stringResource(R.string.opacity)), s.options.opacity(start).value, 0..MAX_OPACITY, "%", s::finish,
-            { s.slideOpacity(start, it) }) { s.setOpacity(start, it) }
+    PopoverCard(Modifier.fillMaxSize().padding(bottom = BAR_H + PANEL_GAP).wrapContentSize(Alignment.BottomCenter).consumeTaps().width(PANEL_W)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Text(stringResource(R.string.opacity), fontSize = 14.sp, maxLines = 1)
+            val opacity = s.options.opacity(start)
+            SliderRow(opacity.value, opacity.range, "%", onFinished = s::finish, onChange = { s.slideOpacity(start, it) }) {
+                s.setOpacity(start, it.roundToInt())
+            }
+        }
     }

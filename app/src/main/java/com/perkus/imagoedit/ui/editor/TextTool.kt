@@ -48,7 +48,8 @@ class TextOptions(private val settings: AppSettings) {
     val angle = FloatOption(settings, "text.angle", -180f..180f, 0f)
     val opacity = IntOption(settings, "text.opacity", 0..MAX_OPACITY, MAX_OPACITY)
     val weight = IntOption(settings, "text.weight", FontStyle.FONT_WEIGHT_MIN..FontStyle.FONT_WEIGHT_MAX, FontStyle.FONT_WEIGHT_NORMAL)
-    val spacing = IntOption(settings, "text.spacing", -50..200, 0) // % кегля
+    val spacing = IntOption(settings, "text.spacing", -50..100, 0) // % кегля
+    val lineSpacing = IntOption(settings, "text.lineSpacing", spacing.range, 0)
     val frame = FrameOptions(settings, "text")
     var font = settings.string("text.font") ?: DEFAULT_FONT // AppFont.key
         set(v) { field = v; settings.setString("text.font", v) }
@@ -64,14 +65,14 @@ class TextOptions(private val settings: AppSettings) {
 }
 
 /** [weight] is kept as set, each font clamps it (AppFont.at) */
-data class TextContent(val text: String, val font: AppFont, val weight: Int, val align: TextAlignment, val spacing: Int) {
+data class TextContent(val text: String, val font: AppFont, val weight: Int, val align: TextAlignment, val spacing: Int, val lineSpacing: Int) {
     val typeface get() = font.at(weight)
 
     /** A new one per call: a TextLayout is one thread's. Blank → [placeholder]'s */
-    fun layout(placeholder: String = "") = TextLayout(text.ifBlank { placeholder }, typeface, align.layout, spacing / 100f)
+    fun layout(placeholder: String = "") = TextLayout(text.ifBlank { placeholder }, typeface, align.layout, spacing / 100f, lineSpacing / 100f)
 }
 
-private fun TextOptions.last(fonts: Fonts) = TextContent(text, fonts.find(font), weight.value, align.value, spacing.value)
+private fun TextOptions.last(fonts: Fonts) = TextContent(text, fonts.find(font), weight.value, align.value, spacing.value, lineSpacing.value)
 
 private fun initialTextFrame(cw: Int, ch: Int, l: TextLayout, o: TextOptions): ContentTransform {
     val k = o.size.value / TEXT_REF
@@ -84,6 +85,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
     LayerPlacementState<Triple<ContentTransform, Int, TextContent>>(layerId, cw, ch, initialTextFrame(cw, ch, options.last(fonts).layout(placeholder), options), options.opacity.value) {
     var content by mutableStateOf(options.last(fonts))
         private set
+    var settingsOpen by mutableStateOf(false)
     private val layout by derivedStateOf { content.layout(placeholder) }
 
     override val empty get() = content.text.isBlank()
@@ -118,15 +120,12 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
 
     val weight get() = content.font.weights?.let { content.weight.coerceIn(it) } ?: content.weight
 
-    fun setWeight(w: Int) = edit { refit(content.copy(weight = content.font.weights?.let { w.coerceIn(it) } ?: w)) }
-
     /** One step on finish */
     fun slideWeight(w: Int) = hold { refit(content.copy(weight = w)) }
 
-    fun setSpacing(v: Int) = edit { refit(content.copy(spacing = v.coerceIn(options.spacing.range))) }
-
-    /** One step on finish */
     fun slideSpacing(v: Int) = hold { refit(content.copy(spacing = v)) }
+
+    fun slideLineSpacing(v: Int) = hold { refit(content.copy(lineSpacing = v)) }
 
     /** Keeps the frame's center, angle and stretch */
     private fun refit(c: TextContent) {
@@ -141,6 +140,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
         options.weight.value = content.weight
         options.align.value = content.align
         options.spacing.value = content.spacing
+        options.lineSpacing.value = content.lineSpacing
         options.size.value = size
         options.angle.value = transform.angle
         options.opacity.value = opacity

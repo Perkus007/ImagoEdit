@@ -95,7 +95,7 @@ sealed class FrameState<S>(protected val cw: Int, protected val ch: Int, initial
 
     abstract fun setField(f: FrameField, v: Float)
 
-    fun nudge(dx: Float, dy: Float) = edit { transform = limited(transform.copy(cx = transform.cx + dx, cy = transform.cy + dy)) }
+    fun nudge(dx: Float, dy: Float) = hold { transform = limited(transform.copy(cx = transform.cx + dx, cy = transform.cy + dy)) }
 
     fun restoreFrameOptions(o: FrameOptions) {
         snapOff = o.snapOff.value

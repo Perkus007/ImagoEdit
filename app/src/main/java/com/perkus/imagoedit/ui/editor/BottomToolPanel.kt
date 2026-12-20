@@ -16,12 +16,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -33,7 +29,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.BAR_H
-import com.perkus.imagoedit.ui.common.PopoverCard
 import com.perkus.imagoedit.ui.common.consumeTaps
 import com.perkus.imagoedit.ui.theme.BarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
@@ -96,7 +91,7 @@ internal fun BottomToolPanel(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (expandedRow != null) PanelRow(content = expandedRow)
-                PanelRow(fieldsGap, fields)
+                PanelRow(gap = fieldsGap, content = fields)
             }
         }
     }
@@ -105,9 +100,3 @@ internal fun BottomToolPanel(
 @Composable
 private fun PanelRow(gap: Dp = PANEL_BUTTON_GAP, content: @Composable RowScope.() -> Unit) =
     Row(Modifier.height(BAR_H), Arrangement.spacedBy(gap), Alignment.CenterVertically, content = content)
-
-@Composable
-internal fun PanelPopover(panelHeight: Dp, width: Dp, content: @Composable RowScope.() -> Unit) =
-    PopoverCard(Modifier.fillMaxSize().padding(bottom = panelHeight + PANEL_GAP).wrapContentSize(Alignment.BottomCenter).consumeTaps().width(width)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(PANEL_BUTTON_GAP), Alignment.CenterVertically, content = content)
-    }

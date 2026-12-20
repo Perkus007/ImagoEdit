@@ -44,7 +44,11 @@ internal class EditorToolSession(
     var applying by mutableStateOf(false)
         private set
 
-    val usesCarousel get() = activeTool is CorrectionState || activeTool is EffectState || activeTool == EffectGallery
+    val handlesCanvasTap get() = when (val tool = activeTool) {
+        is CorrectionState, is EffectState, EffectGallery -> true
+        is TextState -> tool.settingsOpen
+        else -> false
+    }
 
     private fun Project.showLayer() {
         if (layers.getOrNull(active)?.visible == false) vm.toggleVisible(active)
@@ -143,6 +147,10 @@ internal class EditorToolSession(
         val tool = activeTool ?: return
         if (tool is CorrectionState && tool.open != null) {
             tool.open = null
+            return
+        }
+        if (tool is TextState && tool.settingsOpen) {
+            tool.settingsOpen = false
             return
         }
         if (tool is MoveState && vm.pending != null) vm.cancelPending()

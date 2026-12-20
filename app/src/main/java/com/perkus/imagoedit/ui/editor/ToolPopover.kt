@@ -26,7 +26,7 @@ private val MENU_ICON_CENTER = 28.dp // отступ Popover 8 + отступ Me
 
 /** [inBar]: a top bar menu; [own]: the content places itself, no card */
 enum class ToolPopup(val inBar: Boolean = false, val own: Boolean = false) {
-    Styles, Corners, Tolerance, Brush, Color(own = true), Font(own = true), Type(own = true), Opacity(own = true), Edit(true), Selection(true), MoreTools(true)
+    Styles, Corners, Tolerance, Brush, Color(own = true), Font(own = true), Opacity(own = true), Edit(true), Selection(true), MoreTools(true)
 }
 
 /** [shown] — the content slides in and out by it */

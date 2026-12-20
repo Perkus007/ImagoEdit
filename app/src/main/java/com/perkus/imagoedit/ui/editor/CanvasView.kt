@@ -239,6 +239,7 @@ fun CanvasView(
     onTap: (() -> Unit)?, cursor: CanvasCursor?, modifier: Modifier = Modifier
 ) {
     val tool = activeTool as? CanvasTool<*>
+    val gestureTool = tool.takeIf { onTap == null }
     val bars = activeTool == null
     val density = LocalDensity.current
     val margin = with(density) { 24.dp.toPx() }
@@ -274,14 +275,14 @@ fun CanvasView(
                 val slop = viewConfiguration.touchSlop
                 val hit = CURSOR_HIT.toPx()
                 var lastTap = 0L // a lone tap's release, uptime ms; 0 — none to pair with
-                fun press(p: Offset) = Press(p, vp, tool, select, brush, committed.value, this, slop)
+                fun press(p: Offset) = Press(p, vp, gestureTool, select, brush, committed.value, this, slop)
 
                 /** A pinch discards [t]; one that didn't move is a tap, the second of a quick pair — the tool's double tap */
                 fun release(t: Press, pinched: Boolean, downAt: Long, upAt: Long) {
                     if (!pinched) t.finish()
                     val paired = downAt - lastTap <= viewConfiguration.doubleTapTimeoutMillis
                     lastTap = 0L
-                    if (!pinched && !t.moving) if (paired && tool != null) tool.doubleTap() else { onTap?.invoke(); lastTap = upAt }
+                    if (!pinched && !t.moving) if (paired && gestureTool != null) gestureTool.doubleTap() else { onTap?.invoke(); lastTap = upAt }
                 }
 
                 fun pinch(e: PointerEvent) {
@@ -392,7 +393,7 @@ fun CanvasView(
             val phase = ants.intValue
             val shift = select?.shift?.toOffset() ?: Offset.Zero
             committed.value?.takeUnless { select?.replacing == true || brush?.replacing == true }?.let { drawAnts(preview?.outline(it) ?: it.outline, vp.offset + shift * s, s, phase) }
-            tool?.run {
+            gestureTool?.run {
                 translate(vp.offset.x, vp.offset.y) {
                     drawOverlay(s, vp.zoomPct > 0)
                     drawGuides(s, cw, ch)

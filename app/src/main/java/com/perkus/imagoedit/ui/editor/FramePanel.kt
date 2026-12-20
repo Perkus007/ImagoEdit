@@ -5,7 +5,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +34,8 @@ import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlin.time.Duration.Companion.milliseconds
 
 /** A frame tool's panel: chevron, [extra], ratio lock, snapping, Undo/Redo, Cancel, ✓; [secondaryRow] — a row under them; the chevron unfolds [expandedRow], then X, Y, W, H, [extraFields].
@@ -123,7 +124,8 @@ fun LayerPlacementFields(s: LayerPlacementState<*>) {
     PanelField(s.opacity.toFloat(), { FieldIcon(AppIcons.Opacity) }, "%", s::setOpacity)
 }
 
-private val NUDGE_START_DELAY = 100.milliseconds
+private val NUDGE_START_DELAY = 300.milliseconds
+private val NUDGE_INTERVAL = 100.milliseconds
 private const val NUDGE_FAST_AFTER = 5_000L
 private const val NUDGE_FASTER_AFTER = 10_000L
 private const val NUDGE_FASTEST_AFTER = 15_000L
@@ -134,47 +136,51 @@ private val NUDGE_FASTEST_INTERVAL = 2.milliseconds
 /** Above the tool's panel, [rows] of BAR_H */
 @Composable
 fun FrameNudges(s: FrameState<*>, rows: Int) = Box(Modifier.fillMaxSize().padding(4.dp)) {
-    Nudge(128.dp, 32.dp, 0f, Modifier.align(Alignment.TopCenter)) { s.nudge(0f, -1f) }
-    Nudge(128.dp, 32.dp, 180f, Modifier.align(Alignment.BottomCenter).padding(bottom = BAR_H * rows)) { s.nudge(0f, 1f) }
-    Nudge(32.dp, 128.dp, -90f, Modifier.align(Alignment.CenterStart)) { s.nudge(-1f, 0f) }
-    Nudge(32.dp, 128.dp, 90f, Modifier.align(Alignment.CenterEnd)) { s.nudge(1f, 0f) }
+    Nudge(s, 0f, -1f, 0f, Modifier.align(Alignment.TopCenter))
+    Nudge(s, 0f, 1f, 180f, Modifier.align(Alignment.BottomCenter).padding(bottom = BAR_H * rows))
+    Nudge(s, -1f, 0f, -90f, Modifier.align(Alignment.CenterStart))
+    Nudge(s, 1f, 0f, 90f, Modifier.align(Alignment.CenterEnd))
 }
 
 @Composable
-private fun Nudge(w: Dp, h: Dp, rotation: Float, modifier: Modifier, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val nudge by rememberUpdatedState(onClick)
-    var repeated by remember { mutableStateOf(false) }
+private fun Nudge(s: FrameState<*>, dx: Float, dy: Float, rotation: Float, modifier: Modifier) {
+    val interaction = remember(s) { MutableInteractionSource() }
+    var repeated by remember(s) { mutableStateOf(false) }
 
-    LaunchedEffect(pressed) {
-        if (!pressed) return@LaunchedEffect
-        repeated = false
-        val started = SystemClock.uptimeMillis()
-        delay(NUDGE_START_DELAY)
-        while (true) {
-            if (!repeated) Feedback.tap()
-            nudge()
+    LaunchedEffect(interaction) {
+        interaction.interactions.filterIsInstance<PressInteraction>().collectLatest { event ->
+            if (event is PressInteraction.Cancel) repeated = false
+            if (event !is PressInteraction.Press) return@collectLatest
+            val started = SystemClock.uptimeMillis()
+            delay(NUDGE_START_DELAY)
             repeated = true
+            Feedback.tap()
+            try {
+                while (true) {
+                    s.nudge(dx, dy)
 
-            val held = SystemClock.uptimeMillis() - started
-            delay(
-                when {
-                    held >= NUDGE_FASTEST_AFTER -> NUDGE_FASTEST_INTERVAL
-                    held >= NUDGE_FASTER_AFTER -> NUDGE_FASTER_INTERVAL
-                    held >= NUDGE_FAST_AFTER -> NUDGE_FAST_INTERVAL
-                    else -> NUDGE_START_DELAY
+                    val held = SystemClock.uptimeMillis() - started
+                    delay(when {
+                        held >= NUDGE_FASTEST_AFTER -> NUDGE_FASTEST_INTERVAL
+                        held >= NUDGE_FASTER_AFTER -> NUDGE_FASTER_INTERVAL
+                        held >= NUDGE_FAST_AFTER -> NUDGE_FAST_INTERVAL
+                        else -> NUDGE_INTERVAL
+                    })
                 }
-            )
+            } finally {
+                s.finish()
+            }
         }
     }
 
+    val button = if (dx == 0f) modifier.size(128.dp, 32.dp) else modifier.size(32.dp, 128.dp)
     Box(
-        modifier.size(w, h).clip(SmallShape).background(BtnGray.copy(alpha = 0.6f))
+        button.clip(SmallShape).background(BtnGray.copy(alpha = 0.6f))
             .clickable(interactionSource = interaction, indication = null) {
                 if (!repeated) {
                     Feedback.tap()
-                    nudge()
+                    s.nudge(dx, dy)
+                    s.finish()
                 }
                 repeated = false
             },

@@ -22,7 +22,7 @@ fun SelectionTransformOverlay(s: SelectionTransformState, onCancel: () -> Unit, 
     if (s.preciseMove) FrameNudges(s, if (s.expanded) UNFOLDED else FOLDED)
     SlidingToolPanel {
         FramePanel(s, Modifier, extra = { RotatableFrameButtons(s) }, extraFields = { AngleField(s) }, fieldsGap = 16.dp, secondaryRow = {
-            EdgeSlider(s, { FieldText(stringResource(R.string.expand)) }, s.edge.grow, SELECTION_GROW_RANGE, Modifier.width(ROW_W), resettable = true) { copy(grow = it) }
+            EdgeSlider(s, { FieldText(stringResource(R.string.expand)) }, s.edge.grow, SELECTION_GROW_RANGE, Modifier.width(ROW_W), resetValue = 0) { copy(grow = it) }
         }, expandedRow = {
             Row(Modifier.width(ROW_W), Arrangement.spacedBy(16.dp)) {
                 EdgeSlider(s, { FieldIcon(AppIcons.Opacity, Modifier.rotate(180f)) }, s.edge.blur, 0..MAX_FEATHER, Modifier.weight(1f)) { copy(blur = it) }
@@ -34,5 +34,5 @@ fun SelectionTransformOverlay(s: SelectionTransformState, onCancel: () -> Unit, 
 
 /** One edge value: [label], field and slider; [set] — the edge with it */
 @Composable
-private fun EdgeSlider(s: SelectionTransformState, label: @Composable () -> Unit, value: Int, range: IntRange, modifier: Modifier, resettable: Boolean = false, set: SelectionEdgeSettings.(Int) -> SelectionEdgeSettings) =
-    PanelSlider(label, value, range, modifier, resettable = resettable, onFinished = s::finish, onChange = { s.slideEdge(s.edge.set(it)) }) { s.setEdgeSettings(s.edge.set(it)) }
+private fun EdgeSlider(s: SelectionTransformState, label: @Composable () -> Unit, value: Int, range: IntRange, modifier: Modifier, resetValue: Int? = null, set: SelectionEdgeSettings.(Int) -> SelectionEdgeSettings) =
+    PanelSlider(label, value, range, modifier, resetValue = resetValue, onFinished = s::finish, onChange = { s.slideEdge(s.edge.set(it)) }) { s.setEdgeSettings(s.edge.set(it)) }

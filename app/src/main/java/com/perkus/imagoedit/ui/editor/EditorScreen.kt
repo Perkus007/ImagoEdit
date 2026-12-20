@@ -194,10 +194,11 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             val select = remember(options, project.width, project.height) {
                 SelectTool(options.selection, project.width, project.height, idle, vm::select, vm::wand)
             }
-            val tap: (() -> Unit)? = if (session.usesCarousel && popup == null && !session.applying) session::tapCanvas else null
+            val handlesTap = session.handlesCanvasTap
+            val tap: (() -> Unit)? = if (handlesTap && popup == null && !session.applying) session::tapCanvas else null
             CanvasView(picture, activeTool, select.takeIf { selecting },
                 brush.takeIf { current != Tool.Selection && !hidden || selecting && options.selection.style.value == SelectStyle.Brush },
-                project.selection, targetLayer?.id ?: 0L, tap, cursor.takeIf { pointing && !session.usesCarousel }, Modifier.fillMaxSize())
+                project.selection, targetLayer?.id ?: 0L, tap, cursor.takeIf { pointing && !handlesTap }, Modifier.fillMaxSize())
             // An unfinished polygon disappears with its style or tool
             if (selecting && options.selection.style.value == SelectStyle.Polygon) DisposableEffect(Unit) { onDispose(select::dropPolygon) }
             // Panels stay composed and slide away: the layer list isn't rebuilt

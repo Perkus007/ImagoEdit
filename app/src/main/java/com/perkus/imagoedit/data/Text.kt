@@ -54,14 +54,16 @@ private fun letterSpacingEdgeFactor(spacing: Float): Float {
 
 /** [text] at TEXT_REF px, a line per paragraph, [align]ed; [spacing] in em. [w]×[h] — the ink's box (no ink → the lines'). The frame stretches it.
 The paint is mutable → one thread per instance */
-class TextLayout(text: String, typeface: Typeface, align: Layout.Alignment, spacing: Float) {
+class TextLayout(text: String, typeface: Typeface, align: Layout.Alignment, spacing: Float, lineSpacing: Float) {
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         this.typeface = typeface
         textSize = TEXT_REF
         letterSpacing = spacing
     }
     private val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, ceil(Layout.getDesiredWidth(text, paint)).toInt().coerceAtLeast(1))
-        .setAlignment(align).build()
+        .setAlignment(align)
+        .setLineSpacing(0f, 1f + lineSpacing)
+        .build()
     private val box = RectF().apply {
         val r = Rect()
         val shift = if (spacing == 0f) 0f else (if (spacing > 0f) posEdgeFactor else negEdgeFactor) * spacing * TEXT_REF
