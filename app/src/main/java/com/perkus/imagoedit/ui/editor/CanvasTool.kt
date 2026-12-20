@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 
 internal const val DRAG_MOVE = -1
 internal const val DRAG_NONE = -2
+internal val POINT_HIT = 16.dp
 private const val MAX_TOOL_STEPS = 100
 private val SNAP = 6.dp
 
@@ -42,7 +43,8 @@ sealed class CanvasTool<S> : EditorTool {
     val canUndo get() = past.isNotEmpty()
     val canRedo get() = future.isNotEmpty()
 
-    private var before: S? = null
+    protected var before: S? = null
+        private set
     protected var p0 = Offset.Zero // the touch, canvas px
     protected var scale = 1f
     protected var thr = 0f // snapping threshold, canvas px

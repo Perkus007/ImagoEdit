@@ -3,12 +3,15 @@ package com.perkus.imagoedit.data
 import android.graphics.Bitmap
 import androidx.annotation.Keep
 import java.nio.ByteBuffer
+import java.nio.FloatBuffer
 import java.nio.IntBuffer
 
 /** Native pixel loops */
 @Keep
 internal object Kernels {
     init { System.loadLibrary("imagoedit") }
+
+    external fun deform(src: Bitmap, dst: Bitmap, mesh: FloatBuffer, divisions: Int, left: Int, top: Int, step: Int, first: Int, end: Int)
 
     /** [sums] carries the unrounded row if its source footprint spans multiple decoded strips. */
     external fun lanczos(src: Bitmap, dst: Bitmap, left: Double, top: Double, dx: Double, dy: Double, dstY: Int, rows: Int,

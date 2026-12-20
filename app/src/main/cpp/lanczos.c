@@ -1,8 +1,5 @@
-#include <android/bitmap.h>
+#include "resample.h"
 #include <jni.h>
-#include <limits.h>
-#include <math.h>
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,13 +13,6 @@ typedef struct {
     float* weights;
     int length, widest;
 } Axis;
-
-static double lanczos3(double x) {
-    if (x == 0.0) return 1.0;
-    if (fabs(x) >= 3.0) return 0.0;
-    double a = 3.14159265358979323846 * x;
-    return sin(a) * sin(a / 3.0) / (a * a / 3.0);
-}
 
 static int edge(int64_t i, int length) {
     return i < 0 ? 0 : i >= length ? length - 1 : (int)i;
@@ -93,13 +83,6 @@ static void filter_line(const Axis* axis, int start, int count, const uint8_t* l
     }
 }
 
-static uint8_t rounded(float value, uint8_t max) {
-    if (value <= 0.f) return 0;
-    if (value >= (float)max) return max;
-    int whole = (int)value;
-    return (uint8_t)(whole + (value - (float)whole >= 0.5f));
-}
-
 static int resample(const Axis* x, const Axis* y, const uint8_t* src, size_t pixel, size_t line,
                     uint8_t* dst, size_t out_pixel, size_t out_line, int channels,
                     int first_row, int past_row, float* partial, int finish) {
@@ -153,11 +136,6 @@ static int resample(const Axis* x, const Axis* y, const uint8_t* src, size_t pix
     int ok = cache && sum && tags;
     free(tags); free(sum); free(cache);
     return ok;
-}
-
-static int valid_bitmap(const AndroidBitmapInfo* info, int channels) {
-    return info->width && info->height && info->height <= INT_MAX && info->width <= INT_MAX &&
-           info->width <= info->stride / channels && info->height <= SIZE_MAX / info->stride;
 }
 
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_lanczos(JNIEnv* env, jobject self, jobject src, jobject dst,

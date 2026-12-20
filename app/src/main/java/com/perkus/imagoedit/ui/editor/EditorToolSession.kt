@@ -18,6 +18,8 @@ import com.perkus.imagoedit.data.loadFonts
 import com.perkus.imagoedit.data.newLayerId
 import com.perkus.imagoedit.data.oriented
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 sealed interface EditorTool
@@ -63,15 +65,16 @@ internal class EditorToolSession(
         val project = vm.editing ?: return
         val index = project.active
         val layer = project.layers.getOrNull(index)?.takeIf { it.hasImage } ?: return
-        if (project.selection == null && bounds() == null) return
+        val cut = project.selection != null
+        if (!cut && bounds() == null) return
         project.showLayer()
 
-        fun moveLayer() {
+        fun placeLayer() {
             val box = bounds() ?: return
             val start = ContentTransform.initial(box.oriented(layer.orient), layer.x, layer.y, layer.w, layer.h)
-            activeTool = MoveState(index, layer.id, project.width, project.height, start, layer.opacity)
+            activeTool = MoveState(index, project.target() ?: return, project.width, project.height, start)
         }
-        if (project.selection == null) moveLayer() else vm.moveSelection(index, ::moveLayer)
+        if (cut) vm.moveSelection(index, ::placeLayer) else placeLayer()
     }
 
     fun openCrop() {
@@ -137,6 +140,13 @@ internal class EditorToolSession(
         }
     }
 
+    suspend fun preview(tool: BackgroundPreview) {
+        runCatching { tool.preview() }.onFailure {
+            currentCoroutineContext().ensureActive()
+            vm.reportFailure("preview", it)
+        }
+    }
+
     fun tapCanvas() {
         val tool = activeTool
         if (tool is CorrectionState && tool.open == null) confirm() else cancel()
@@ -153,7 +163,7 @@ internal class EditorToolSession(
             tool.settingsOpen = false
             return
         }
-        if (tool is MoveState && vm.pending != null) vm.cancelPending()
+        if (vm.pending != null) vm.cancelPending()
         close(tool)
     }
 
@@ -169,10 +179,13 @@ internal class EditorToolSession(
         val done = { close(tool) }
         when (tool) {
             is MoveState -> {
-                val pending = vm.pending
-                if (tool.changed || (pending != null && pending.cut == null)) {
-                    vm.applyLayerTransform(tool.layerIndex, tool.transform, tool.opacity, done)
-                } else cancel()
+                if (tool.changed || vm.pending?.isCut == false) {
+                    vm.applyLayerTransform(tool.layerIndex, tool.transform, tool.opacity, tool.bake(), done)
+                } else {
+                    vm.cancelPending()
+                    vm.select(null)
+                    done()
+                }
             }
             is CropState -> if (tool.changed) vm.cropCanvas(tool.rect, done) else done()
             is TextState -> if (tool.empty) done() else {

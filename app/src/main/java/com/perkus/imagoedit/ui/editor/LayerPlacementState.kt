@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.ui.editor
 
+import android.graphics.BlendMode
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,7 +12,6 @@ import com.perkus.imagoedit.data.MAX_OPACITY
 import com.perkus.imagoedit.data.toOpacity
 import kotlin.math.roundToInt
 
-/** A layer's frame and opacity, previewed under [layerId]. */
 @Stable
 sealed class LayerPlacementState<S>(val layerId: Long, cw: Int, ch: Int, initial: ContentTransform, initialOpacity: Int) :
     RotatableFrameState<S>(cw, ch, initial) {
@@ -19,7 +19,7 @@ sealed class LayerPlacementState<S>(val layerId: Long, cw: Int, ch: Int, initial
         protected set
     val alpha get() = opacity / MAX_OPACITY.toFloat()
 
-    internal open val contentPreview: (DrawScope.(Float, Int, Int) -> Unit)? get() = null
+    internal abstract fun DrawScope.drawContent(s: Float, blend: BlendMode, zooming: Boolean): Boolean
 
     protected abstract val originalSize: Size
 

@@ -45,7 +45,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -190,7 +189,7 @@ fun ParamRow(label: String, o: IntOption, suffix: String = "", set: (Int) -> Uni
 
 @Composable
 fun SwitchCell(o: BoolOption, label: String) = Column(
-    Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(o.value, interactionSource = null, indication = null, role = Role.Switch) { o.value = it },
+    Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(o.value, interactionSource = null, indication = null) { o.value = it },
     horizontalAlignment = Alignment.CenterHorizontally
 ) {
     AppSwitch(o.value)

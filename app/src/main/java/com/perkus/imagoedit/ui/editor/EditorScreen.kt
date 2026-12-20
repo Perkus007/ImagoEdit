@@ -87,30 +87,32 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
 
     val target = project.active // in history
 
-    // Pending imports and cuts restore Move after activity recreation.
+    val added = remember(pending) { pending?.bitmap?.asImageBitmap() }
     val session = remember(options, pending) {
-        val placement = pending?.let { MoveState(it.index, it.layer.id, project.width, project.height, it.start, it.layer.opacity) }
+        val placement = pending?.let {
+            MoveState(it.index, Drawn(it.layer, added, null, null), project.width, project.height, it.start)
+        }
         EditorToolSession(vm, options, placement) { popup != null }
     }
     val activeTool = session.activeTool
+    val selection = project.selection.takeUnless { activeTool is MoveState && pending?.isCut != false }
     val text = activeTool as? TextState
     val fill = activeTool as? FillStrokeState
 
-    val added = remember(pending) { pending?.bitmap?.asImageBitmap() }
     val fillLayer = fill?.layer
-    val revealFill = fill?.onNewLayer == false
+    val reveal = fillLayer.takeIf { fill?.onNewLayer == false }
 
     // Visible layers with masks and patches (empty ones too: one may take a stroke), the added image and text at their future places, a cut's source with its rest
-    val drawn = remember(layers, project.layers, added, pending, text, fillLayer, revealFill) {
+    val drawn = remember(layers, project.layers, added, pending, text, fillLayer, reveal) {
         val stack = layers.zip(project.layers).toMutableList()
         if (pending != null && added != null) {
-            pending.cut?.rest?.first?.let { rest -> stack[pending.index - 1] = stack[pending.index - 1].let { [b, l] -> b.takeIf { rest.file != null } to rest.copy(visible = l.visible) } }
+            pending.rest?.first?.let { rest -> stack[pending.index - 1] = stack[pending.index - 1].let { [b, l] -> b.takeIf { rest.file != null } to rest.copy(visible = l.visible) } }
             stack.add(pending.index, added to pending.layer)
         }
         text?.let { stack.add(it.insertIndex, null to Layer(id = it.layerId)) }
         stack.mapNotNull { [b, l] ->
             when {
-                l.visible || (l.id == fillLayer && revealFill) -> Drawn(l.paintable(project.width, project.height), b, vm.mask(l), vm.patch(l))
+                l.visible || l.id == reveal -> Drawn(l.paintable(project.width, project.height), b, vm.mask(l), vm.patch(l))
                 l.id == fillLayer -> Drawn(Layer(id = l.id), null, null, null)
                 else -> null
             }
@@ -127,7 +129,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     val hidden = activeTool != null
     val selecting = current == Tool.Selection && !hidden
     SideEffect {
-        brush.aim(targetLayer?.paintable(project.width, project.height), project.selection, current, targetBitmap?.asAndroidBitmap(), targetMask, targetPatch,
+        brush.aim(targetLayer?.paintable(project.width, project.height), selection, current, targetBitmap?.asAndroidBitmap(), targetMask, targetPatch,
             vm.edgePx(target), project.width, project.height)
     }
 
@@ -198,7 +200,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             val tap: (() -> Unit)? = if (handlesTap && popup == null && !session.applying) session::tapCanvas else null
             CanvasView(picture, activeTool, select.takeIf { selecting },
                 brush.takeIf { current != Tool.Selection && !hidden || selecting && options.selection.style.value == SelectStyle.Brush },
-                project.selection, targetLayer?.id ?: 0L, tap, cursor.takeIf { pointing && !handlesTap }, Modifier.fillMaxSize())
+                selection, targetLayer?.id ?: 0L, tap, cursor.takeIf { pointing && !handlesTap }, Modifier.fillMaxSize())
             // An unfinished polygon disappears with its style or tool
             if (selecting && options.selection.style.value == SelectStyle.Polygon) DisposableEffect(Unit) { onDispose(select::dropPolygon) }
             // Panels stay composed and slide away: the layer list isn't rebuilt
@@ -299,7 +301,7 @@ private fun BoxScope.EditorToolPanels(session: EditorToolSession, picture: Pipet
     ToolCarousel(tool == EffectGallery, effectTiles, bottom, Effect::title, Effect::image, session::selectEffect)
 
     // The preview lives for the whole edit, including time spent in the carousel and color picker.
-    if (tool is BackgroundPreview) LaunchedEffect(tool) { tool.preview() }
+    if (tool is BackgroundPreview) LaunchedEffect(tool) { session.preview(tool) }
     val cancel = session::cancel
     val confirm = session::confirm
     when (tool) {

@@ -3,6 +3,8 @@ package com.perkus.imagoedit.ui.editor
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +47,11 @@ fun ToolPopover(p: OpenPopup?, onDismiss: () -> Unit) {
     }
     if (p != null && p.shown == null) {
         if (p.kind.own) { OpenerGuard(p.anchor, onDismiss); p.content() }
-        else Popover(p.anchor, onDismiss, Modifier.placedFor(p, LocalFrame.current)) { p.content() }
+        else {
+            val placed = Modifier.placedFor(p, LocalFrame.current)
+            val card = if (p.kind == ToolPopup.MoreTools) placed.verticalScroll(rememberScrollState(), overscrollEffect = null) else placed
+            Popover(p.anchor, onDismiss, card) { p.content() }
+        }
     }
 }
 

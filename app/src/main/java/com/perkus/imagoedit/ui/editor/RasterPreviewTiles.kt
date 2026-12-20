@@ -25,12 +25,12 @@ import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.log2
 
-private const val PREVIEW_PIXELS = 1 shl 22
+internal const val RASTER_PREVIEW_PIXELS = 1 shl 22
 
 internal fun previewLevel(area: Rect): Int {
     if (area.isEmpty) return 0
     val pixels = area.width().toFloat() * area.height()
-    return maxOf(0, ceil(log2(pixels / PREVIEW_PIXELS) / 2).toInt())
+    return maxOf(0, ceil(log2(pixels / RASTER_PREVIEW_PIXELS) / 2).toInt())
 }
 
 internal data class PreviewRegion(val rect: Rect, val level: Int)

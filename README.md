@@ -100,6 +100,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 
 ### Move and transform
 - Move, scale and rotate a layer, or only its selected part, with handles.
+- Mesh deformation with 13 control points: freely move corners, bend edges and warp the interior of the image, with a live preview.
 - Flip horizontally and vertically.
 - Exact values: X, Y, width, height, angle and opacity, entered with the built-in number pad.
 - Aspect ratio locking, snapping to canvas edges, rotation with precise degree adjustment, and accurate 1-pixel movement.

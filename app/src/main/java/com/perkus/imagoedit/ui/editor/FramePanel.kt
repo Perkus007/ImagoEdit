@@ -112,7 +112,7 @@ fun RotatableFrameButtons(s: RotatableFrameState<*>) {
 
 @Composable
 fun PreciseMoveButton(s: FrameState<*>) {
-    ToggleBtn(AppIcons.Arrows, s.preciseMove) { s.preciseMove = !s.preciseMove }
+    ToggleBtn(AppIcons.Arrows, s.preciseMove, onClick = s::togglePreciseMove)
 }
 
 @Composable

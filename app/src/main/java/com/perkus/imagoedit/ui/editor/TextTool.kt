@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.ui.editor
 
+import android.graphics.BlendMode
 import android.graphics.fonts.FontStyle
 import android.text.Layout
 import androidx.compose.runtime.Stable
@@ -147,13 +148,9 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
         saveFrameOptions(options.frame)
     }
 
-    override val contentPreview: DrawScope.(Float, Int, Int) -> Unit = { scale, width, height ->
-        drawTextPreview(scale, width, height)
-    }
-
     /** As TextLayout.render bakes it; opacity applies to the text as a whole */
-    private fun DrawScope.drawTextPreview(s: Float, cw: Int, ch: Int) {
-        if (empty) return
+    override fun DrawScope.drawContent(s: Float, blend: BlendMode, zooming: Boolean): Boolean {
+        if (empty) return true
         val l = layout
         val frame = transform
         clipRect(0f, 0f, cw * s, ch * s) {
@@ -171,5 +168,6 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
                 if (a < 255) c.restore()
             }
         }
+        return true
     }
 }

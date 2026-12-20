@@ -19,7 +19,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withMatrix
 import androidx.core.graphics.withTranslation
 import com.perkus.imagoedit.data.AppSettings
@@ -48,9 +47,6 @@ private const val CENTER = 2
 private const val RADIUS = 3
 private const val SIDE = 4
 private const val MIN_AXIS = 1f // px холста: короче полуось не задаёт направление
-private val POINT_HIT = 16.dp // радиус касания точки
-private val HALO_W = 3.dp // тёмная подложка линий: видны на любом фоне
-private val guidePaint = Paint().apply { isAntiAlias = true } // main thread only
 
 /** name is persisted */
 enum class TransitionMode { Linear, Radial }
@@ -247,9 +243,9 @@ class TransitionState(l: Layer, val options: TransitionOptions, cw: Int, ch: Int
         val from = p[if (radial) CENTER else 0] * s
         val to = p[if (radial) RADIUS else 1] * s
         val u = p[RADIUS] - p[CENTER]
-        fun guides() {
+        drawHandleLines { guidePaint ->
             c.drawLine(from.x, from.y, to.x, to.y, guidePaint)
-            if (!radial) return
+            if (!radial) return@drawHandleLines
             val a = u.getDistance() * s
             val b = (p[SIDE] - p[CENTER]).getDistance() * s
             c.withTranslation(from.x, from.y) {
@@ -257,11 +253,6 @@ class TransitionState(l: Layer, val options: TransitionOptions, cw: Int, ch: Int
                 drawOval(-a, -b, a, b, guidePaint)
             }
         }
-        guidePaint.setHandleOutline(HALO_W.toPx())
-        guides()
-        guidePaint.setHandleOutline(HANDLE_LINE_WIDTH.toPx())
-        guidePaint.color = android.graphics.Color.WHITE
-        guides()
         for (i in handles) drawHandle(p[i] * s)
     }
 }

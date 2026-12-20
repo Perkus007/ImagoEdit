@@ -32,6 +32,14 @@ internal fun Paint.setHandleOutline(width: Float) {
     color = BarBg.toArgb()
 }
 
+internal inline fun DrawScope.drawHandleLines(width: Dp = HANDLE_LINE_WIDTH, draw: (Paint) -> Unit) {
+    handlePaint.setHandleOutline(3f * width.toPx())
+    draw(handlePaint)
+    handlePaint.strokeWidth = width.toPx()
+    handlePaint.color = Color.WHITE
+    draw(handlePaint)
+}
+
 private val invertedPaint = Paint().apply { isAntiAlias = false; color = Color.WHITE; blendMode = BlendMode.DIFFERENCE }
 private val invertedPath = Path()
 

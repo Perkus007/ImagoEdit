@@ -145,6 +145,16 @@ fun Canvas.drawMasked(bmp: Bitmap?, w: Int, h: Int, mask: LayerMask?, patch: Til
     }
 }
 
+internal fun Layer.pixels(mem: Bitmap?, mask: LayerMask?, patch: Tiles?, r: Rect): Bitmap {
+    val out = mem?.blankLike(r.width(), r.height()) ?: createBitmap(r.width(), r.height())
+    Canvas(out).run {
+        translate(-r.left.toFloat(), -r.top.toFloat())
+        concat(fileToCanvas())
+        drawMasked(mem, fileW, fileH, mask, patch, 1f, 255, false, MaskPaints())
+    }
+    return out
+}
+
 /** An offscreen over the whole clip. Not saveLayer(null): Android takes it as the clip's local bounds rounded to whole units — zoomed in, short of the clip by up
 to half a unit, a strip at its edges left undrawn */
 fun Canvas.saveClipLayer(p: Paint?) = clipBounds.let { saveLayer(it.left - 1f, it.top - 1f, it.right + 1f, it.bottom + 1f, p) }

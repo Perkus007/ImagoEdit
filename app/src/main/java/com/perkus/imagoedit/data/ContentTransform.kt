@@ -49,21 +49,24 @@ data class ContentTransform(val cx: Float, val cy: Float, val w: Float, val h: F
     fun matrix(srcW: Int, srcH: Int, orient: Int): Matrix {
         val ow = orientW(orient, srcW, srcH)
         val oh = orientH(orient, srcW, srcH)
-        return orientMatrix(orient, srcW, srcH).apply {
-            // The visible part's center to the origin: it's the frame center
-            postTranslate(-box.centerX * ow, -box.centerY * oh)
-            postScale(w / (box.width * ow) * (if (flipH) -1f else 1f), h / (box.height * oh) * (if (flipV) -1f else 1f))
-            postRotate(angle)
-            postTranslate(cx, cy)
-        }
+        return matrix(box.centerX * ow, box.centerY * oh, box.width * ow, box.height * oh, orientMatrix(orient, srcW, srcH))
+    }
+
+    internal fun matrix(x: Float, y: Float, width: Float, height: Float, into: Matrix = Matrix()) = into.apply {
+        postTranslate(-x, -y)
+        postScale(w / width * (if (flipH) -1f else 1f), h / height * (if (flipV) -1f else 1f))
+        postRotate(angle)
+        postTranslate(cx, cy)
     }
 
     /** The frame [r] gets when [src] gets this one; both rects of the same source px */
-    fun framing(src: Rect, r: Rect): ContentTransform {
+    fun framing(src: Rect, r: Rect) = framing(RectF(src), RectF(r))
+
+    internal fun framing(src: RectF, r: RectF): ContentTransform {
         val kx = w / src.width()
         val ky = h / src.height()
-        val dx = (r.exactCenterX() - src.exactCenterX()) * kx * (if (flipH) -1 else 1)
-        val dy = (r.exactCenterY() - src.exactCenterY()) * ky * (if (flipV) -1 else 1)
+        val dx = (r.centerX() - src.centerX()) * kx * (if (flipH) -1 else 1)
+        val dy = (r.centerY() - src.centerY()) * ky * (if (flipV) -1 else 1)
         val a = Math.toRadians(angle.toDouble())
         val c = cos(a).toFloat()
         val s = sin(a).toFloat()
@@ -105,10 +108,10 @@ data class ContentTransform(val cx: Float, val cy: Float, val w: Float, val h: F
     /** A pixel copy suffices, no resampling */
     private fun isPixelCopy(srcW: Int, srcH: Int) = sameSize(srcW, srcH) && axisAligned
 
-    /** [src] with the same file if this only rearranges px and stays on the canvas; else null — baking needed. Rounded to the grid as baking is */
     fun placed(src: Layer, canvasW: Int, canvasH: Int): Layer? {
         if (!isPixelCopy(src.w, src.h)) return null
-        return src.laid(matrix(src.fileW, src.fileH, src.orient).apply { roundToGrid() }).takeIf { it.x >= 0 && it.y >= 0 && it.x + it.w <= canvasW && it.y + it.h <= canvasH }
+        return src.laid(matrix(src.fileW, src.fileH, src.orient).apply { roundToGrid() })
+            .takeIf { it.x >= 0 && it.y >= 0 && it.x + it.w <= canvasW && it.y + it.h <= canvasH }
     }
 
     /** Canvas px → where its pixels carry them, rounded as in [placed] and [render] */

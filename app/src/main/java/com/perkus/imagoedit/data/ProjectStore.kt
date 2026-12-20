@@ -174,20 +174,12 @@ class ProjectStore {
     }
 
     /** [l] flattened into a new upright file over canvas rect [r] (Stroke.room), opacity not baked. Returns the layer and its pixels */
-    fun grownLayer(l: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?, r: Rect): Pair<Layer, Bitmap> {
-        val out = mem?.blankLike(r.width(), r.height()) ?: createBitmap(r.width(), r.height())
-        Canvas(out).run {
-            translate(-r.left.toFloat(), -r.top.toFloat())
-            concat(l.fileToCanvas())
-            drawMasked(mem, l.fileW, l.fileH, mask, patch, 1f, 255, false, MaskPaints())
-        }
-        return writeLayer(out, r)
-    }
+    fun grownLayer(l: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?, r: Rect) = writeLayer(l.pixels(mem, mask, patch, r), r)
 
     private fun Layer.patchArea(patch: Tiles) = Rect().also { toCanvas(patch.bounds()).round(it) }
 
     /** [l]'s px that [sel] selects (null — all), mask and patch applied, opacity not baked, cropped. Copied as stored: the orientation goes to the new layer */
-    fun cropLayer(l: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?, sel: Selection?): Pair<Layer, Bitmap?> {
+    fun cropLayer(l: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?, sel: Selection?, skipEmpty: Boolean = false): Pair<Layer, Bitmap?> {
         val r = l.region().apply { if (sel != null) op(sel.reach, Region.Op.INTERSECT) }
         if (mem == null) patch?.let { r.op(l.patchArea(it), Region.Op.INTERSECT) }
         if (r.isEmpty) return Layer() to null
@@ -206,6 +198,10 @@ class ProjectStore {
                 drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             }
             sel?.feather?.draw(this, keepPaint())
+        }
+        if (skipEmpty && contentBox(bmp, bmp.width, bmp.height).empty) {
+            bmp.recycle()
+            return Layer() to null
         }
         return writeLayer(bmp, rect, m.toOrient())
     }

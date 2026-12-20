@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageDecoder
 import android.graphics.Rect
-import android.graphics.Region
 import android.net.Uri
 import android.util.Size
 import androidx.exifinterface.media.ExifInterface
@@ -24,13 +23,11 @@ class BadImageSize(val width: Int, val height: Int) : RuntimeException()
 /** An import over the canvas limits: [size] as is, [fit] reduced; imported only once the user agrees */
 class TooLarge(val size: Size, val fit: Size) : RuntimeException()
 
-/** A new layer awaiting the Move tool's ✓, then inserted at [index]; its file is its own. [cut] — cut from the layer below (moveSelection). Create off the main thread */
-class PendingImage(val layer: Layer, val bitmap: Bitmap, val index: Int, val cut: Cut? = null) {
+/** A new layer awaiting placement at [index]. [rest] is the layer below after a cut and its new rasters. */
+class PendingImage(val layer: Layer, val bitmap: Bitmap, val index: Int, val rest: Pair<Layer, List<Tiles>>? = null) {
+    val isCut get() = rest != null
     val start = ContentTransform.initial(contentBox(bitmap, bitmap.width, bitmap.height).oriented(layer.orient), layer.x, layer.y, layer.w, layer.h)
 }
-
-/** [rest] — the source without [area] and its new rasters (RAM only), or an empty layer; [area] — the cut part, canvas px */
-class Cut(val rest: Pair<Layer, List<Tiles>>, val area: Region)
 
 /** Software pixels, EXIF orientation applied; [header] may set a target size */
 fun File.decodeImage(mutable: Boolean = false, header: (ImageDecoder, Size) -> Unit = { _, _ -> }): Bitmap =

@@ -22,7 +22,6 @@ import androidx.lifecycle.viewModelScope
 import kotlin.time.Duration.Companion.milliseconds
 import com.perkus.imagoedit.data.Blend
 import com.perkus.imagoedit.data.ContentTransform
-import com.perkus.imagoedit.data.Cut
 import com.perkus.imagoedit.data.EdgePx
 import com.perkus.imagoedit.data.ExportSettings
 import com.perkus.imagoedit.data.Feedback
@@ -186,13 +185,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun uniqueName(base: String) = (sequenceOf(base) + generateSequence(1) { it + 1 }.map { "${base}_$it" })
         .first { n -> projects.none { it.name == n } }
 
+    internal fun reportFailure(tag: String, failure: Throwable) {
+        error = failure
+        Log.w(TAG, "$tag failed", failure)
+    }
+
     private fun <T> runBusy(dispatcher: CoroutineDispatcher, tag: String, work: () -> T, onOk: (T) -> Unit) {
         if (busy || (baking > 0)) return // one at a time
         busy = true
         viewModelScope.launch {
             withContext(dispatcher) { runCatching(work) }
                 .onSuccess(onOk)
-                .onFailure { error = it; Log.w(TAG, "$tag failed", it) }
+                .onFailure { reportFailure(tag, it) }
             busy = false
         }
     }
@@ -349,34 +353,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         release(listOfNotNull(pend.layer.file))
     }
 
-    /** [t] only rearranging pixels on the canvas (ContentTransform.placed) keeps file, mask, patch: a light step; else baked (ProjectStore.bakeLayer).
-    With an image [pending] it becomes a new layer at [i] (a cut leaves its source the rest). The selection moves with the pixels; a soft one becomes hard over its reach */
-    fun applyLayerTransform(i: Int, t: ContentTransform, opacity: Int, onDone: () -> Unit) {
+    /** Commit a cut, its new layer and deselection together. */
+    fun applyLayerTransform(i: Int, t: ContentTransform, opacity: Int, render: (() -> Pair<Bitmap, Rect>?)?, onDone: () -> Unit) {
         val p = editing ?: return
         val pend = pending
         val cur = pend?.layer ?: p.layers.getOrNull(i)?.takeIf { it.hasImage } ?: return
         val src = pend?.bitmap ?: layers.getOrNull(i)?.asAndroidBitmap()
-        val moved = t.placed(cur, p.width, p.height)?.copy(opacity = opacity)
-        val area = if (pend == null) split(i)?.first else pend.cut?.area
-        if (moved != null && area == null) {
-            if (pend != null) putLayer(i, moved, src?.asImageBitmap(), insert = true) else editLayer(i) { moved }
-            pending = null; onDone(); return
-        }
-        val mask = mask(cur)
-        val patch = patch(cur)
-        // Off the main thread: a complex selection takes a while
-        runBusy(Dispatchers.IO, "transform", {
-            val r = moved?.let { Triple(it, src, emptyList()) } ?: store.bakeLayer(p, cur, src, mask, patch, t)
-            // Baking leaves soft edges just past the carried outline: the selection takes them, so a next Move takes the whole layer
-            r to area?.let { t.carry(it, cur) }?.apply {
-                if (moved == null) op(store.visibleRegion(r.first, r.second, r.third.firstOrNull { it.id == r.first.mask }, r.third.firstOrNull { it.id == r.first.patch }), Region.Op.UNION)
-            }?.toSelection()
-        }) { [r, sel] ->
-            r.third.forEach { tiles[it.id] = it }
-            putLayer(i, r.first.copy(opacity = opacity, blend = cur.blend), r.second?.asImageBitmap(), insert = pend != null, pend?.cut?.rest, if (area != null) sel else selection)
+        val moved = if (render == null) t.placed(cur, p.width, p.height) else null
+        fun commit(layer: Layer, bmp: Bitmap?) {
+            val placed = layer.copy(opacity = opacity, blend = cur.blend)
+            if (pend == null && moved != null && selection == null) editLayer(i) { placed }
+            else putLayer(i, placed, bmp?.asImageBitmap(), insert = pend != null, rest = pend?.rest,
+                sel = if (pend?.isCut == false) selection else null)
             pending = null
             if (moved == null) release(listOfNotNull(cur.file))
             onDone()
+        }
+        if (moved != null) return commit(moved, src)
+        if (render != null) return runBusy(Dispatchers.IO, "deformation", {
+            render()?.let { [bmp, rect] -> store.writeLayer(bmp, rect) }
+        }) { result ->
+            commit(result?.first ?: Layer(), result?.second)
+        }
+        val mask = mask(cur)
+        val patch = patch(cur)
+        runBusy(Dispatchers.IO, "transform", { store.bakeLayer(p, cur, src, mask, patch, t) }) { [layer, bmp, rasters] ->
+            rasters.forEach { tiles[it.id] = it }
+            commit(layer, bmp)
         }
     }
 
@@ -606,23 +609,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!inside.isEmpty) crop(i, keep = false, erase = true) { [_, rest] -> rest?.let { putRest(i, it) } }
     }
 
-    /** Move on a selection: its part of layer [i] is cut out right away and becomes a pending image right above (the rest gets a new mask or patch).
-    Nothing outside the selection → no cut, [onWhole] moves the layer itself. Strokes with no tiles inside → nothing to move */
+    /** Stage a cut above [i], or reuse the layer when all visible pixels are selected. */
     fun moveSelection(i: Int, onWhole: () -> Unit) {
         val [inside, outside] = split(i) ?: return
         if (inside.isEmpty) return
         if (outside.isEmpty) return onWhole()
         val s = selection ?: return
         withLayer(i, "selection", { l, img, m, pt ->
-            if (isClear(l, img, m, pt, outside)) null
-            else cropLayer(l, img, m, pt, s).let { [piece, bmp] ->
-                bmp?.let { PendingImage(piece.copy(opacity = l.opacity, blend = l.blend), it, i + 1, Cut(cleared(l, m, pt, s, stagedName(MASK), stagedName(PATCH)), inside)) } ?: Unit
-            }
+            if (isClear(l, img, m, pt, outside)) return@withLayer null
+            val [piece, bmp] = cropLayer(l, img, m, pt, s, skipEmpty = true)
+            if (bmp == null) return@withLayer Unit
+            val rest = cleared(l, m, pt, s, stagedName(MASK), stagedName(PATCH))
+            PendingImage(piece.copy(opacity = l.opacity, blend = l.blend), bmp, i + 1, rest)
         }) {
             when (it) {
                 null -> onWhole()
                 is PendingImage -> {
-                    it.cut?.rest?.second?.forEach { t -> tiles[t.id] = t }
+                    it.rest?.second?.forEach { t -> tiles[t.id] = t }
                     pending = it
                 }
             }
@@ -737,7 +740,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun <T> bakeOff(work: () -> T, put: (T) -> Boolean) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.Default) { runCatching(work) }
-            r.onFailure { error = it; Log.w(TAG, "stroke failed", it) }
+            r.onFailure { reportFailure("stroke", it) }
             if (r.isSuccess && !put(r.getOrThrow())) bakeNext() else baked()
         }
     }
@@ -863,7 +866,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     Project (non-staging) files are left to save()'s pruning */
     private fun release(names: Collection<String>) {
         val used = (history.snapshots + listOfNotNull(editing)).flatMapTo(HashSet()) { it.layers.files() }
-        pending?.cut?.rest?.first?.let { used += listOfNotNull(it.mask, it.patch) }
+        pending?.rest?.first?.let { used += listOfNotNull(it.mask, it.patch) }
         tiles.keys.retainAll(used)
         val free = names.filter { it !in used }
         free.forEach { parked.remove(it) }

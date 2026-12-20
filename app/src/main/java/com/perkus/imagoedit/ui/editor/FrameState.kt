@@ -86,6 +86,7 @@ sealed class FrameState<S>(protected val cw: Int, protected val ch: Int, initial
     override var snapOff by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var preciseMove by mutableStateOf(false)
+        protected set
     var dragAction by mutableStateOf<FrameAction?>(null)
         private set
 
@@ -94,6 +95,8 @@ sealed class FrameState<S>(protected val cw: Int, protected val ch: Int, initial
     private var dragTarget = DRAG_MOVE
 
     abstract fun setField(f: FrameField, v: Float)
+
+    open fun togglePreciseMove() { preciseMove = !preciseMove }
 
     fun nudge(dx: Float, dy: Float) = hold { transform = limited(transform.copy(cx = transform.cx + dx, cy = transform.cy + dy)) }
 

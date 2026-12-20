@@ -99,7 +99,10 @@ sealed class RotatableFrameState<S>(cw: Int, ch: Int, initial: ContentTransform)
     }
 
     override fun DrawScope.drawOverlay(s: Float, zooming: Boolean) {
-        if (preciseMove || empty || zooming) return
+        if (!preciseMove && !empty && !zooming) drawHandles(this, s)
+    }
+
+    protected open fun drawHandles(scope: DrawScope, s: Float) = with(scope) {
         drawFrameHandles(transform, s)
         val c = drawContext.canvas.nativeCanvas
         val rc = transform.rotationHandlePoint(s, ROT_DIST.toPx())
