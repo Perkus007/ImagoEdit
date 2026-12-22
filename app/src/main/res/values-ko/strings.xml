@@ -135,6 +135,7 @@
     <string name="correction_temperature">색온도</string>
     <string name="correction_replace_color">색상 대체</string>
     <string name="correction_shadows_highlights">어두운/밝은 영역</string>
+    <string name="correction_levels">레벨</string>
     <string name="correction_color_balance">색상 균형</string>
     <string name="correction_sharpness">선명도</string>
     <string name="correction_shade">틴트</string>

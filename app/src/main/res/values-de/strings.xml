@@ -135,6 +135,7 @@
     <string name="correction_temperature">Temperatur</string>
     <string name="correction_replace_color">Farbe ersetzen</string>
     <string name="correction_shadows_highlights">Tiefen und Lichter</string>
+    <string name="correction_levels">Tonwertkorrektur</string>
     <string name="correction_color_balance">Farbbalance</string>
     <string name="correction_sharpness">Schärfe</string>
     <string name="correction_shade">Tönung</string>

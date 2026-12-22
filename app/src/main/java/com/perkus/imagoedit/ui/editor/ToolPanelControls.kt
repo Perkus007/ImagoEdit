@@ -148,7 +148,7 @@ fun PanelSlider(label: @Composable () -> Unit, value: Float, range: IntRange, mo
     Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Box(if (resetValue != null) Modifier.doubleTapped(onApply) { onApply(resetValue.toFloat()) } else Modifier) { label() }
         PanelField(value, {}, suffix, onApply)
-        AppSlider(value, onChange, range, Modifier.weight(1f).width(300.dp).height(PANEL_BUTTON_SIZE), onFinished = onFinished)
+        AppSlider(value, onChange, range, Modifier.weight(1f).width(PANEL_SLIDER_WIDTH).height(PANEL_BUTTON_SIZE), onFinished = onFinished)
     }
 
 @Composable

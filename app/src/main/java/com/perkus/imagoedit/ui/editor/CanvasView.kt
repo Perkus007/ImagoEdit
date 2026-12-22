@@ -167,7 +167,7 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
                 val blend = preview.blend(l.id, l.blend).mode
                 if (placed?.run { drawContent(scale, blend, vp.zoomPct > 0) } == true) continue
                 drawPlaced(d.img, l.fileW, l.fileH, placed?.transform ?: l.inPlace, scale, canvasW, canvasH, d.img?.let { lv[it.asAndroidBitmap()] }, alpha, l.orient, d.mask, d.patch,
-                    strokes.takeIf { it.has(l.id) } ?: overlay?.takeIf { l.id == it.layer && it.shows }, l, canvasPreview, blend)
+                    strokes.takeIf { it.has(l.id) } ?: overlay?.takeIf { l.id == it.layer }, l, canvasPreview, blend)
                 if (fill != null && l.id == fill.layer) with(fill) { drawPreview(alpha, blend, offset, scale, vp.zoomPct > 0) }
             }
         }

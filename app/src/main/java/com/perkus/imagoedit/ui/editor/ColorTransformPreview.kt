@@ -142,13 +142,12 @@ internal abstract class ColorTransformPreview(target: Drawn, private val sel: Se
 
     private val seen = Rect()
 
-    /** Asks for a sharper preview of the part in view than [fine] when [whole]'s px are coarser than the layer's at level [n] */
-    private fun aim(c: Canvas, n: Int, whole: PreviewTiles, fine: PreviewTiles?) {
-        if (n >= whole.at.level) { view.value = null; return }
-        if (!c.getClipBounds(seen)) return
+    /** Track the visible region before the first adjustment so its first frame includes detail. */
+    fun aim(c: Canvas, n: Int) {
+        if (n >= overview.level || !c.getClipBounds(seen)) { view.value = null; return }
         seen.inset(-1, -1) // rounded to whole px, not out
-        if (!seen.intersect(area)) return
-        if (fine?.at?.let { it.level <= n && it.rect.contains(seen) } == true) return
+        if (!seen.intersect(area)) { view.value = null; return }
+        if (view.value?.let { it.level <= n && it.rect.contains(seen) } == true) return
         val dx = seen.width() / VIEW_MARGIN
         val dy = seen.height() / VIEW_MARGIN
         view.value = PreviewRegion(Rect(maxOf(area.left, seen.left - dx), maxOf(area.top, seen.top - dy),
@@ -164,7 +163,6 @@ internal abstract class ColorTransformPreview(target: Drawn, private val sel: Se
     override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
         val g = coarse
         val fn = fine
-        if (g != null) aim(c, level, g, fn)
         val t = tone
         if (g == null && t == null) return
         c.replaceSelected(sel, toFile, fromFile, t) { u ->

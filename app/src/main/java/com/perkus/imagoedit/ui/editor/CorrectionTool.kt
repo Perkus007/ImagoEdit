@@ -4,12 +4,14 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.graphics.toArgb
 import com.perkus.imagoedit.data.Base
+import com.perkus.imagoedit.data.ChannelLevels
 import com.perkus.imagoedit.data.Correction
 import com.perkus.imagoedit.data.CorrectionTemplate
 import com.perkus.imagoedit.data.DetailFilter
@@ -31,27 +33,35 @@ internal class CorrectionState(target: Drawn, selection: Selection?, val shade: 
     ColorTransformPreview(target, selection), StrokeTool {
     var open by mutableStateOf<Correction?>(null)
     var templatesOpen by mutableStateOf(false)
+    var channel by mutableIntStateOf(0)
+    val levels = List(ChannelLevels.CHANNELS) { ChannelLevels.neutral }.toMutableStateList()
     private val values = Correction.entries.map { List(it.sliders.size) { 0 }.toMutableStateList() }
     private val tones = values[Correction.ShadowsHighlights.ordinal]
     override val tone by derivedStateOf { toneOf(values, shade.value.toArgb()) }
 
     fun value(correction: Correction, index: Int) = values[correction.ordinal][index]
 
+    fun changed(correction: Correction) = when (correction) {
+        Correction.Levels -> levels.any { it != ChannelLevels.neutral }
+        else -> values[correction.ordinal].any { it != 0 }
+    }
+
     fun setValue(correction: Correction, index: Int, value: Int) {
         values[correction.ordinal][index] = value.coerceIn(correction.range)
     }
 
     fun template(name: String, id: String = UUID.randomUUID().toString()) =
-        CorrectionTemplate(name, values.map { it.toList() }, shade.hue.value, shade.sat.value, shade.bright.value, id)
+        CorrectionTemplate(name, values.map { it.toList() }, levels.toList(), shade.hue.value, shade.sat.value, shade.bright.value, id)
 
     fun restore(template: CorrectionTemplate) {
         Correction.entries.forEach { k -> template.values[k.ordinal].forEachIndexed { i, v -> setValue(k, i, v) } }
+        template.levels.forEachIndexed { i, v -> levels[i] = v }
         shade.hue.value = template.hue
         shade.sat.value = template.saturation
         shade.bright.value = template.brightness
     }
 
-    private fun relight() = tones.map { it / MAX_PCT.toFloat() }.let { [h, s, l, d] -> Relight(h, s, l, d) }
+    private fun relight() = tones.map { it / MAX_PCT.toFloat() }.let { [h, s, l, d] -> Relight(h, s, l, d, levels.toList()) }
 
     private fun detailFilter(): DetailFilter? {
         val sharpness = value(Correction.Sharpness, 0)

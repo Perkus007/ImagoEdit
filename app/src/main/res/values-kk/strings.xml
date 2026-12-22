@@ -135,6 +135,7 @@
     <string name="correction_temperature">Температура</string>
     <string name="correction_replace_color">Түсті ауыстыру</string>
     <string name="correction_shadows_highlights">Көлеңкелер мен жарық тұстар</string>
+    <string name="correction_levels">Деңгейлер</string>
     <string name="correction_color_balance">Түс балансы</string>
     <string name="correction_sharpness">Айқындық</string>
     <string name="correction_shade">Реңк</string>

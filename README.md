@@ -8,7 +8,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 
 - Up to **100 MP** canvases, **16 000 px** per side.
 - Layers with blend modes, selections, drawing, clone stamp, healing brush, eraser, blur brush, text, opacity transition.
-- Image corrections and effects: brightness, contrast, sharpness, grain, saturation, temperature, shadows/highlights, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
+- Image corrections and effects: brightness, contrast, sharpness, grain, saturation, temperature, shadows/highlights, levels, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
 - Export to **PNG, JPEG, WebP, AVIF**
 - **PSD** import and export.
 
@@ -141,7 +141,9 @@ Turn on snapping in the tool's controls to see the guides while you drag.
 The guides invert the colors underneath them and disappear when you lift your finger. The next drag uses the object's new starting position.
 
 ### Corrections and effects
-- **Invert**, **Black & white**, **Saturation**, **Brightness**, **Contrast**, **Sharpness**, **Grain**, **Temperature**, **Shadows/Highlights**, **Color balance**, **Tint**.
+- **Invert**, **Black & white**, **Saturation**, **Brightness**, **Contrast**, **Sharpness**, **Grain**, **Temperature**, **Shadows/Highlights**, **Levels**, **Color balance**, **Tint**.
+- A pulsing yellow glow in the upper-right corner of a correction tile indicates that at least one setting differs from its default. The glow disappears when you reset all settings for that correction.
+- **Levels** lets you adjust the black point, white point and midtones (gamma) on the upper slider and set the output range on the lower slider. Adjust RGB as a whole or fine-tune red, green and blue individually. Reset the selected channel or all four sets of controls at once. You can combine Levels with other corrections.
 - **Correction templates**: save and reuse a complete set of image correction settings. The menu above the correction carousel lets you apply, overwrite, rename and delete templates. Tap the selected template again to restore the previous correction settings.
   Templates are stored in `.imagoedit/color_correction_templates` and survive app uninstallation.
 - **Replace color**: up to five samples picked with the eyedropper, a new color with its opacity, intensity and tolerance.

@@ -135,6 +135,7 @@
     <string name="correction_temperature">Температура</string>
     <string name="correction_replace_color">Замінити колір</string>
     <string name="correction_shadows_highlights">Тіні/Світло</string>
+    <string name="correction_levels">Рівні</string>
     <string name="correction_color_balance">Колірний баланс</string>
     <string name="correction_sharpness">Різкість</string>
     <string name="correction_shade">Відтінок</string>

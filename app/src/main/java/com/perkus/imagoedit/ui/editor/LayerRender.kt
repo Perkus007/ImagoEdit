@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.Layer
 import com.perkus.imagoedit.data.LayerMask
+import com.perkus.imagoedit.data.LayerOverlay
 import com.perkus.imagoedit.data.MaskOverlay
 import com.perkus.imagoedit.data.MaskPaints
 import com.perkus.imagoedit.data.Tiles
@@ -128,8 +129,11 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
             val original = if (overlay is BrushTool) img?.asAndroidBitmap() else null
             val source = original?.takeIf { it.colorSpace?.isSrgb == false }?.let { originalBitmap -> bmp?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: originalBitmap }
             // A smaller copy is stretched over the file's px
-            drawContext.canvas.nativeCanvas.drawMasked(bmp, fw, fh, mask, patch, k, (alpha * 255).roundToInt(), filtered(minOf(kx, ky)),
-                paints, overlay, drawn, blend, level, source)
+            val canvas = drawContext.canvas.nativeCanvas
+            if (overlay is ColorTransformPreview) overlay.aim(canvas, level)
+            val active = overlay.takeUnless { it is LayerOverlay && !it.shows }
+            canvas.drawMasked(bmp, fw, fh, mask, patch, k, (alpha * 255).roundToInt(), filtered(minOf(kx, ky)),
+                paints, active, drawn, blend, level, source)
         }
     }
 }

@@ -18,6 +18,7 @@ internal fun CorrectionOverlay(s: CorrectionState, picture: PipetteSource, open:
         SlidingToolPanel(hidden = open == ToolPopup.Color) {
             val width = Modifier.width(IntrinsicSize.Max)
             when {
+                correction == Correction.Levels -> LevelsPanel(s, width)
                 correction == Correction.Shade -> ShadePanel(s, picture, onPopup, width)
                 correction.sliders.size > 3 -> PagedPanel(s, correction, width)
                 else -> SlidersPanel(s, correction, width)

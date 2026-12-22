@@ -135,6 +135,7 @@
     <string name="correction_temperature">तापमान</string>
     <string name="correction_replace_color">रंग बदलें</string>
     <string name="correction_shadows_highlights">शैडो और हाइलाइट</string>
+    <string name="correction_levels">स्तर</string>
     <string name="correction_color_balance">रंग संतुलन</string>
     <string name="correction_sharpness">शार्पनेस</string>
     <string name="correction_shade">टिंट</string>

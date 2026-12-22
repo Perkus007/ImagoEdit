@@ -135,6 +135,7 @@
     <string name="correction_temperature">色温</string>
     <string name="correction_replace_color">替换颜色</string>
     <string name="correction_shadows_highlights">阴影/高光</string>
+    <string name="correction_levels">色阶</string>
     <string name="correction_color_balance">色彩平衡</string>
     <string name="correction_sharpness">锐度</string>
     <string name="correction_shade">色调</string>

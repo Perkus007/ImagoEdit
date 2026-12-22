@@ -1,6 +1,11 @@
 package com.perkus.imagoedit.ui.editor
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +26,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -60,26 +70,46 @@ the first opening and kept, so opening and scrolling don't stutter; the scroll p
 @Composable
 internal fun <T> ToolCarousel(
     shown: Boolean, tiles: List<T>, modifier: Modifier,
-    title: (T) -> Int, image: (T) -> Int, onPick: (T) -> Unit
+    title: (T) -> Int, image: (T) -> Int, onPick: (T) -> Unit, changed: (T) -> Boolean = { false }
 ) {
     val res = LocalResources.current
     var images by remember { mutableStateOf<List<ImageBitmap>?>(null) }
     val scroll = rememberLazyListState()
     if (shown && images == null) LaunchedEffect(Unit) { images = withContext(Dispatchers.IO) { tiles.map { ImageBitmap.imageResource(res, image(it)) } } }
     AnimatedVisibility(shown, modifier, PANEL_IN, PANEL_OUT) {
+        val pulse = if (tiles.any(changed)) rememberInfiniteTransition(label = "Corrections").animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "Glow"
+        ) else null
         // Its scrolling takes the presses: they don't reach the press-outside layer under it
         LazyRow(Modifier.toolPanel().fillMaxWidth().height(CAROUSEL_H).background(BarBg), scroll, PaddingValues(GAP), horizontalArrangement = Arrangement.spacedBy(GAP),
             overscrollEffect = null) {
-            itemsIndexed(tiles) { i, t -> CarouselTile(title(t), images?.get(i)) { onPick(t) } }
+            itemsIndexed(tiles) { i, t -> CarouselTile(title(t), images?.get(i), pulse?.takeIf { changed(t) }) { onPick(t) } }
         }
     }
 }
 
 /** A two-line title takes the image's bottom: the image keeps its scale, cut below */
 @Composable
-private fun CarouselTile(title: Int, image: ImageBitmap?, onClick: () -> Unit) =
+private fun CarouselTile(title: Int, image: ImageBitmap?, pulse: State<Float>?, onClick: () -> Unit) =
     Column(Modifier.width(TILE_W).fillMaxHeight().clip(SmallShape).border(1.dp, TranslucentGray, SmallShape).plainClickable(onClick)) {
-        val area = Modifier.fillMaxWidth().weight(1f)
+        val base = Modifier.fillMaxWidth().weight(1f)
+        val area = if (pulse == null) base else base.drawWithCache {
+            val radius = 12.dp.toPx()
+            val center = Offset(size.width - radius, radius)
+            val amber = Color(0xFFFFC52E)
+            val glow = Brush.radialGradient(
+                0f to Color(0xFFFFE990), 0.5f to amber, 0.68f to amber.copy(alpha = 0.18f),
+                1f to amber.copy(alpha = 0f), center = center, radius = radius
+            )
+            onDrawWithContent {
+                drawContent()
+                val strength = pulse.value
+                scale(0.7f + 0.3f * strength, pivot = center) {
+                    drawCircle(glow, radius, center, alpha = 0.8f + 0.2f * strength)
+                }
+            }
+        }
         if (image != null) Image(image, null, area, alignment = Alignment.TopCenter, contentScale = ContentScale.Crop) else Spacer(area)
         TileTitle(stringResource(title), Modifier.fillMaxWidth().heightIn(min = LABEL_H).padding(LABEL_PAD))
     }

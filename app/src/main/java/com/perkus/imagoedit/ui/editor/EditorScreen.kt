@@ -297,7 +297,9 @@ private fun MoreToolsMenu(
 private fun BoxScope.EditorToolPanels(session: EditorToolSession, picture: PipetteSource, popup: ToolPopup?, onPopup: (OpenPopup?) -> Unit) {
     val tool = session.activeTool
     val bottom = Modifier.align(Alignment.BottomCenter)
-    ToolCarousel(tool is CorrectionState && tool.open == null, Correction.entries, bottom, Correction::title, Correction::image, session::selectCorrection)
+    ToolCarousel(tool is CorrectionState && tool.open == null, Correction.entries, bottom, Correction::title, Correction::image, session::selectCorrection) {
+        tool is CorrectionState && tool.changed(it)
+    }
     ToolCarousel(tool == EffectGallery, effectTiles, bottom, Effect::title, Effect::image, session::selectEffect)
 
     // The preview lives for the whole edit, including time spent in the carousel and color picker.

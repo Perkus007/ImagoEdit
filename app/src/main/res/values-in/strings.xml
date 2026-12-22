@@ -135,6 +135,7 @@
     <string name="correction_temperature">Suhu</string>
     <string name="correction_replace_color">Ganti warna</string>
     <string name="correction_shadows_highlights">Bayangan &amp; sorotan</string>
+    <string name="correction_levels">Level</string>
     <string name="correction_color_balance">Keseimbangan warna</string>
     <string name="correction_sharpness">Ketajaman</string>
     <string name="correction_shade">Pewarnaan</string>

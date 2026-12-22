@@ -87,6 +87,7 @@ val BAR_H = 40.dp // верхняя полоса, ряд кнопок, стор�
 private val FIELD_W = 56.dp // вмещает «100px»
 private val FIELD_SHAPE = RoundedCornerShape(4.dp)
 private val GRADIENT_TRACK_H = 16.dp
+internal val SLIDER_THUMB_SIZE = 28.dp
 val LABELED_SLIDER_W = 200.dp // одной длины во всех строках окна; своя длина ползунка панели
 private val BUSY_SHADOW_OFFSET = 1.dp
 private val BUSY_SHADOW_BLUR = 2.dp
@@ -233,6 +234,14 @@ fun SliderRow(value: Int, range: IntRange, suffix: String, label: String? = null
 fun SliderField(value: Int, suffix: String, onApply: (Float) -> Unit) =
     NumField(value.toString(), Modifier.width(FIELD_W).background(LightFieldBg, FIELD_SHAPE).border(1.dp, LightFieldBorder, FIELD_SHAPE), PaddingValues(4.dp), suffix, fontSize = 16.sp, lineHeight = 16.sp, onApply = onApply)
 
+@Composable
+internal fun SliderThumb(modifier: Modifier = Modifier, color: Color = BtnGray) =
+    Box(modifier.size(SLIDER_THUMB_SIZE).background(color, CircleShape).border(2.dp, Color.White, CircleShape))
+
+@Composable
+internal fun GradientTrack(gradient: Brush, under: Brush? = null) =
+    Box(Modifier.fillMaxWidth().height(GRADIENT_TRACK_H).then(if (under != null) Modifier.background(under, CircleShape) else Modifier).background(gradient, CircleShape))
+
 /** [gradient] replaces the track; it spans the thumb center's travel: the color under the thumb matches */
 @Composable
 fun AppSlider(value: Number, onChange: (Int) -> Unit, range: IntRange, modifier: Modifier = Modifier, enabled: Boolean = true, onFinished: (() -> Unit)? = null, gradient: Brush? = null,
@@ -242,9 +251,9 @@ fun AppSlider(value: Number, onChange: (Int) -> Unit, range: IntRange, modifier:
     state.value = value.toFloat()
     Slider(
         state = state, onValueChange = { onChange(it.roundToInt()) }, modifier = modifier, enabled = enabled, onValueChangeFinished = onFinished, colors = colors,
-        thumb = { Box(Modifier.size(28.dp).background(if (enabled) colors.thumbColor else colors.disabledThumbColor, CircleShape).border(2.dp, Color.White, CircleShape)) },
+        thumb = { SliderThumb(color = if (enabled) colors.thumbColor else colors.disabledThumbColor) },
         track = {
-            if (gradient != null) Box(Modifier.fillMaxWidth().height(GRADIENT_TRACK_H).then(if (under != null) Modifier.background(under, CircleShape) else Modifier).background(gradient, CircleShape))
+            if (gradient != null) GradientTrack(gradient, under)
             else SliderDefaults.Track(it, enabled = enabled, colors = colors, drawStopIndicator = null, thumbTrackGapSize = 0.dp)
         }
     )

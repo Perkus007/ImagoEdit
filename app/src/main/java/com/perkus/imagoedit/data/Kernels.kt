@@ -57,8 +57,8 @@ internal object Kernels {
     external fun points(whites: Float, blacks: Float): FloatArray
 
     /** Relight.adjust: [src]'s px (ARGB_8888; its px (0, 0) at file px ([x], [y]), each [s] file px a side) into [dst] (as large; null — only tells; may be src):
-    by [gains] at the surroundings' lightness from [base] with [cells] (Base) or null, then by [points] or null. true — some px change */
-    external fun relight(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, gains: FloatArray?, base: FloatArray?, cells: IntArray?, points: FloatArray?): Boolean
+    by [gains] at the surroundings' lightness, then [points], then [levels] (three 256-byte channel tables). true — some px change */
+    external fun relight(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, gains: FloatArray?, base: FloatArray?, cells: IntArray?, points: FloatArray?, levels: ByteArray?): Boolean
 
     /** Relight's Guide: [out] gets Σα, ΣαL, ΣαL² (L — lightness) of each of [src]'s cells 2ⁿ px a side (a row of them ⌈width / 2ⁿ⌉) over src's px
     [x0]..[x1) × [y0]..[y1), the rest 0 */

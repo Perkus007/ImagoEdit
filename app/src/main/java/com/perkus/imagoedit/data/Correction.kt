@@ -116,6 +116,7 @@ enum class Correction(val title: Int, val image: Int, val sliders: List<Int> = l
     Temperature(R.string.correction_temperature, R.drawable.correction_temperature, tone = { v, _ -> listOf(matrix { setScale(1 + TEMP * v[0], 1f, 1 - TEMP * v[0], 1f) }) }),
     ShadowsHighlights(R.string.correction_shadows_highlights, R.drawable.correction_shadows_highlights,
         listOf(R.string.correction_highlights, R.string.correction_shadows, R.string.correction_whites, R.string.correction_blacks)),
+    Levels(R.string.correction_levels, R.drawable.correction_levels, emptyList()),
     ColorBalance(R.string.correction_color_balance, R.drawable.correction_color_balance, listOf(R.string.color_red, R.string.color_green, R.string.color_blue),
         tone = { v, _ -> listOfNotNull(balanced(v)?.let { m -> listOf(m) }) }),
     Shade(R.string.correction_shade, R.drawable.correction_shade, listOf(R.string.effect_glow, R.string.intensity), PERCENT, { v, color -> shaded(v[0], v[1], color) })
@@ -148,8 +149,9 @@ fun toneOf(values: List<List<Int>>, shade: Int): Tone? {
         if (last != null && s.size == 1) last.postConcat(s[0]) else stages.add(s)
     }
     for (c in Correction.entries) {
+        val transform = c.tone ?: continue
         val v = values[c.ordinal]
-        if (v.any { it != 0 }) c.tone?.let { t -> t(v.map { it / MAX_PCT.toFloat() }, shade).forEach { add(it) } }
+        if (v.any { it != 0 }) transform(v.map { it / MAX_PCT.toFloat() }, shade).forEach { add(it) }
     }
     return if (stages.isEmpty()) null else Tone(stages)
 }
@@ -218,20 +220,47 @@ fun Selection?.fileRect(l: Layer): Rect = Rect(0, 0, l.fileW, l.fileH).also { a 
     if (b != null && !a.intersect(b)) a.setEmpty()
 }
 
+/** Tenths of a channel step. [mid] is relative to the interval between [black] and [white]. */
+data class ChannelLevels(val black: Int = 0, val mid: Int = MAX / 2, val white: Int = MAX, val low: Int = 0, val high: Int = MAX) {
+    private val exponent = 10.0.pow(2.0 * mid / MAX - 1.0)
+
+    internal fun map(value: Double): Double {
+        if (this == neutral) return value
+        val input = ((value - black) / (white - black)).coerceIn(0.0, 1.0)
+        return low + (high - low) * input.pow(exponent)
+    }
+
+    companion object {
+        const val SCALE = 10
+        const val MAX = 255 * SCALE
+        const val CHANNELS = 4
+        val neutral = ChannelLevels()
+    }
+}
+
 /** Shadows/Highlights, −1..1: [highlights], [shadows] — by the lightness of each px' surroundings (Base), its local contrast kept; [whites] — the white point,
 [blacks] — the black point (−) or the darkest tones, black kept (+), by its own lightness. Native (kernels.c) */
-data class Relight(val highlights: Float, val shadows: Float, val whites: Float, val blacks: Float) {
-    val idle get() = highlights == 0f && shadows == 0f && whites == 0f && blacks == 0f
+data class Relight(val highlights: Float, val shadows: Float, val whites: Float, val blacks: Float, val levels: List<ChannelLevels>) {
+    private val hasLevels = levels.any { it != ChannelLevels.neutral }
+    val idle get() = !local && whites == 0f && blacks == 0f && !hasLevels
 
     /** Needs the surroundings */
     val local get() = highlights != 0f || shadows != 0f
 
     private val gains by lazy { if (local) Kernels.gains(highlights, shadows) else null }
     private val points by lazy { if (whites != 0f || blacks != 0f) Kernels.points(whites, blacks) else null }
+    private val lut by lazy {
+        if (!hasLevels) null else ByteArray(3 * 256) { i ->
+            val channel = levels[1 + i / 256]
+            val value = channel.map((i % 256 * ChannelLevels.SCALE).toDouble())
+            (levels[0].map(value) / ChannelLevels.SCALE).roundToInt().toByte()
+        }
+    }
 
     /** [src]'s px into [dst] (as large; null — only tells; may be [src]); src's px (0, 0) at file px ([x], [y]), each [s] file px a side. [base] — the
     surroundings (null — Highlights and Shadows skipped). true — some change. Any thread */
-    fun adjust(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, base: Base?) = Kernels.relight(src, dst, x, y, s, base?.let { gains }, base?.ab, base?.cells, points)
+    fun adjust(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, base: Base?) =
+        Kernels.relight(src, dst, x, y, s, base?.let { gains }, base?.ab, base?.cells, points, lut)
 }
 
 /** The lightness of each px' surroundings: A·L + B of its own lightness L, a self-guided filter's weighed by alpha — edge-aware: a step past EDGE stays a step,

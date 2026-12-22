@@ -135,6 +135,7 @@
     <string name="correction_temperature">Sıcaklık</string>
     <string name="correction_replace_color">Rengi değiştir</string>
     <string name="correction_shadows_highlights">Gölgeler ve vurgular</string>
+    <string name="correction_levels">Düzeyler</string>
     <string name="correction_color_balance">Renk dengesi</string>
     <string name="correction_sharpness">Keskinlik</string>
     <string name="correction_shade">Renklendirme</string>

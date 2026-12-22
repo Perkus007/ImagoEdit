@@ -1,4 +1,4 @@
-// Pixel loops of brush strokes (Stroke.kt Dab: visits), of Replace color, Shadows/Highlights, Sharpness and Grain
+// Pixel loops of brush strokes (Stroke.kt Dab: visits), of Replace color, Shadows/Highlights, Levels, Sharpness and Grain
 // (Correction.kt), of directional blur (Effect.kt Streaked), of the brushes' edge-aware mode (Edges.kt); Kotlin side — Kernels.kt
 #include <android/bitmap.h>
 #include <jni.h>
@@ -360,12 +360,14 @@ static void swap_init(Swap* w, const jint* from, int n, jint to, float opacity, 
     w->opacity = opacity;
 }
 
+static inline uint32_t straight_byte(uint32_t v, uint32_t a) {
+    v = (v * UNPREMUL[a] + 32768) >> 16;
+    return v > 255 ? 255 : v;
+}
+
 /* Px c (premultiplied RGBA, alpha a > 0): linear p */
 static inline void unpremul(uint32_t c, uint32_t a, float* p) {
-    for (int i = 0; i < 3; i++) {
-        uint32_t v = (((c >> (8 * i)) & 0xFF) * UNPREMUL[a] + 32768) >> 16;
-        p[i] = LIN[v > 255 ? 255 : v];
-    }
+    for (int i = 0; i < 3; i++) p[i] = LIN[straight_byte((c >> (8 * i)) & 255, a)];
 }
 
 /* Linear p (0..1) at alpha a > 0: a premultiplied RGBA px */
@@ -664,8 +666,21 @@ JNIEXPORT jfloatArray JNICALL Java_com_perkus_imagoedit_data_Kernels_points(JNIE
     return table(env, t, POINT_N + 1);
 }
 
-/* Px c (premultiplied RGBA, alpha > 0): by gains at its surroundings' lightness a·L + b (gains NULL — none), then by points (NULL — none) */
-static uint32_t relit(uint32_t c, const float* gains, float a, float b, const float* points) {
+/* Apply the tables to straight sRGB, optionally from the relit linear color before premultiplication. */
+static inline uint32_t leveled(uint32_t c, const float* linear_rgb, const uint8_t* levels) {
+    uint32_t a = c >> 24, out = a << 24;
+    for (int i = 0; i < 3; i++) {
+        uint32_t v = (c >> (8 * i)) & 255;
+        if (linear_rgb) v = srgb(linear_rgb[i]);
+        else if (a != 255) v = straight_byte(v, a);
+        v = levels[256 * i + v];
+        out |= ((v * a + 127) / 255) << (8 * i);
+    }
+    return out;
+}
+
+/* Px c (premultiplied RGBA, alpha > 0): gains at the surroundings' lightness a·L + b, then points and levels. */
+static uint32_t relit(uint32_t c, const float* gains, float a, float b, const float* points, const uint8_t* levels) {
     uint32_t al = c >> 24;
     float p[3], k = 1.f;
     unpremul(c, al, p);
@@ -674,14 +689,14 @@ static uint32_t relit(uint32_t c, const float* gains, float a, float b, const fl
     if (points) k = y > 0.f ? sample(points, POINT_N, lightness(y * k) * (POINT_N / POINT_MAX)) / y : 0.f;
     for (int i = 0; i < 3; i++) p[i] *= k;
     into_gamut(p);
-    return pack(p, al);
+    return levels ? leveled(c, p, levels) : pack(p, al);
 }
 
 /* Relight.adjust: src's px (its px (0, 0) at file px (x, y), each s file px a side) into dst (as large; NULL — only tells, stopping at the first change; may be
 src). gains — by the surroundings' lightness from base (A, B a cell; cells: gw, gh, gx, gy, n — gw × gh cells 2ⁿ px a side from cell (gx, gy), bilinear between
 their centers), NULL — none; points — NULL — none. Returns whether some px change */
 JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv* env, jobject thiz, jobject src, jobject dst, jint x, jint y, jint s,
-    jfloatArray gains, jfloatArray base, jintArray cells, jfloatArray points) {
+    jfloatArray gains, jfloatArray base, jintArray cells, jfloatArray points, jbyteArray levels) {
     AndroidBitmapInfo si, di;
     jint at[5] = { 0 };
     const char* bad = NULL;
@@ -693,6 +708,7 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv
         }
     }
     if (!bad && points && (*env)->GetArrayLength(env, points) != POINT_N + 1) bad = "Bad points";
+    if (!bad && levels && (*env)->GetArrayLength(env, levels) != 3 * 256) bad = "Bad levels";
     int apart = dst && !(*env)->IsSameObject(env, src, dst);
     void* sp = lock_px(env, src, &si);
     void* dp = sp && apart ? lock_px(env, dst, &di) : NULL;
@@ -701,12 +717,14 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv
     float* g = !err && gains ? HOLD(gains) : NULL;
     float* ab = g ? HOLD(base) : NULL;
     float* pt = !err && points && (!gains || ab) ? HOLD(points) : NULL;
-    if (!err && (!gains || ab) && (!points || pt)) {
+    uint8_t* lut = !err && levels && (!gains || ab) && (!points || pt) ? HOLD(levels) : NULL;
+    if (!err && (!gains || ab) && (!points || pt) && (!levels || lut)) {
         int gw = at[0], gh = at[1];
         float inv = ldexpf(1.f, -at[4]), ox = (float) at[2] + 0.5f, oy = (float) at[3] + 0.5f;
         uint8_t* out = apart ? dp : dst ? sp : NULL;
         uint32_t stride = apart ? di.stride : si.stride;
-        uint32_t keys[1 << CACHE_BITS] = { 0 }, vals[1 << CACHE_BITS] = { 0 }; /* without gains: px → relit */
+        uint32_t keys[1 << CACHE_BITS], vals[1 << CACHE_BITS];
+        if (pt && !ab) memset(keys, 0, sizeof(keys)); /* only nontransparent keys are looked up */
         for (uint32_t j = 0; j < si.height && !(changed && !out); j++) {
             const uint32_t* row = (const uint32_t*) ((const uint8_t*) sp + (size_t) j * si.stride);
             uint32_t* d = out ? (uint32_t*) (out + (size_t) j * stride) : NULL;
@@ -729,16 +747,16 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv
                         const float *p00 = r0 + 2 * u0, *p01 = r0 + 2 * u1, *p10 = r1 + 2 * u0, *p11 = r1 + 2 * u1;
                         float a0 = p00[0] + fu * (p01[0] - p00[0]), a1 = p10[0] + fu * (p11[0] - p10[0]);
                         float b0 = p00[1] + fu * (p01[1] - p00[1]), b1 = p10[1] + fu * (p11[1] - p10[1]);
-                        r = relit(c, g, a0 + fv * (a1 - a0), b0 + fv * (b1 - b0), pt);
-                    } else {
+                        r = relit(c, g, a0 + fv * (a1 - a0), b0 + fv * (b1 - b0), pt, lut);
+                    } else if (pt) {
                         uint32_t h = (c * 2654435761u) >> (32 - CACHE_BITS);
                         if (keys[h] == c) r = vals[h];
                         else {
-                            r = relit(c, NULL, 0.f, 0.f, pt);
+                            r = relit(c, NULL, 0.f, 0.f, pt, lut);
                             keys[h] = c;
                             vals[h] = r;
                         }
-                    }
+                    } else if (lut) r = leveled(c, NULL, lut);
                 }
                 if (r != c) {
                     changed = JNI_TRUE;
@@ -748,6 +766,7 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv
             }
         }
     }
+    FREE(levels, lut, JNI_ABORT);
     FREE(points, pt, JNI_ABORT);
     FREE(base, ab, JNI_ABORT);
     FREE(gains, g, JNI_ABORT);
@@ -997,10 +1016,7 @@ static void alike_table(uint8_t* t, int tolerance, int limit) {
 static inline void straight(const uint8_t* p, int* c) {
     uint32_t a = p[3];
     c[3] = (int) a;
-    for (int i = 0; i < 3; i++) {
-        uint32_t v = (p[i] * UNPREMUL[a] + 32768) >> 16;
-        c[i] = v > 255 ? 255 : (int) v;
-    }
+    for (int i = 0; i < 3; i++) c[i] = (int) straight_byte(p[i], a);
 }
 
 /* Likeness (by table t) of premultiplied p to the straight sample s */

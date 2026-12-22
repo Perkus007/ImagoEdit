@@ -46,6 +46,7 @@ val PANEL_OUT = slideOutVertically(tween(PANEL_ANIM_DURATION_MS)) { it } + fadeO
 internal val PANEL_BUTTON_SIZE = 32.dp
 internal val PANEL_BUTTON_GAP = 16.dp
 internal val PANEL_PADDING = 8.dp
+internal val PANEL_SLIDER_WIDTH = 300.dp
 
 internal fun panelRowWidth(buttons: Int) = PANEL_BUTTON_SIZE * buttons + PANEL_BUTTON_GAP * (buttons - 1)
 
