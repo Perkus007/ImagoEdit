@@ -142,6 +142,8 @@ The guides invert the colors underneath them and disappear when you lift your fi
 
 ### Corrections and effects
 - **Invert**, **Black & white**, **Saturation**, **Brightness**, **Contrast**, **Sharpness**, **Grain**, **Temperature**, **Shadows/Highlights**, **Color balance**, **Tint**.
+- **Correction templates**: save and reuse a complete set of image correction settings. The menu above the correction carousel lets you apply, overwrite, rename and delete templates. Tap the selected template again to restore the previous correction settings.
+  Templates are stored in `.imagoedit/color_correction_templates` and survive app uninstallation.
 - **Replace color**: up to five samples picked with the eyedropper, a new color with its opacity, intensity and tolerance.
   Can replace only the area connected to the picked points.
 - **Gaussian blur** and **Directional blur**

@@ -10,6 +10,7 @@ import com.perkus.imagoedit.AppViewModel
 import com.perkus.imagoedit.data.ContentBox
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.Correction
+import com.perkus.imagoedit.data.CorrectionTemplate
 import com.perkus.imagoedit.data.Project
 import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
@@ -118,12 +119,19 @@ internal class EditorToolSession(
         activeTool = CorrectionState(project.target() ?: return, project.selection, options.shade)
     }
 
-    fun selectCorrection(correction: Correction) {
+    private inline fun editCorrection(edit: CorrectionState.() -> Unit) {
         val state = activeTool as? CorrectionState ?: return
         if (state.open != null || applying) return
         vm.editing?.showLayer()
-        state.open = correction
+        state.edit()
     }
+
+    fun selectCorrection(correction: Correction) = editCorrection {
+        templatesOpen = false
+        open = correction
+    }
+
+    fun selectTemplate(template: CorrectionTemplate) = editCorrection { restore(template) }
 
     fun openEffects() {
         activeTool = EffectGallery
@@ -149,13 +157,14 @@ internal class EditorToolSession(
 
     fun tapCanvas() {
         val tool = activeTool
-        if (tool is CorrectionState && tool.open == null) confirm() else cancel()
+        if (tool is CorrectionState && tool.open == null && !tool.templatesOpen) confirm() else cancel()
     }
 
     fun cancel() {
         if (applying || vm.busy) return
         val tool = activeTool ?: return
-        if (tool is CorrectionState && tool.open != null) {
+        if (tool is CorrectionState && (tool.open != null || tool.templatesOpen)) {
+            tool.templatesOpen = false
             tool.open = null
             return
         }

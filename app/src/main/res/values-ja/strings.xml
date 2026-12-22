@@ -157,4 +157,7 @@
     <string name="psd_import_error">プロジェクトにサポートされていない解像度（%1$d×%2$d px、%3$.1f MP）のレイヤーが含まれています。インポートできません。</string>
     <string name="grain">粒子</string>
     <string name="bias">オフセット</string>
+    <string name="correction_template_overwritten">上書きしました</string>
+    <string name="correction_template_delete">%1$sを削除しますか？</string>
+    <string name="correction_template_overwrite">%1$sを上書きしますか？</string>
 </resources>

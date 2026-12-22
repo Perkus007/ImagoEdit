@@ -171,8 +171,10 @@ fun AppDialog(title: String?, onDismiss: () -> Unit, width: Dp? = DIALOG_W, bord
 
 /** [newLines] — Enter types a new line, only OK finishes */
 @Composable
-fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = false, onResult: (String) -> Unit) {
+fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = false, valid: ((String) -> Boolean)? = null, onResult: (String) -> Unit) {
     val state = rememberTextFieldState(text, TextRange(0, text.length))
+    val enabled = valid?.invoke(state.text.toString()) ?: true
+    val submit = { if (enabled) onResult(state.text.toString()) }
     val scroll = rememberScrollState()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -185,13 +187,13 @@ fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = fal
                     textStyle = LocalTextStyle.current.copy(color = LocalContentColor.current),
                     // Default in a multi-line field: Enter, not an action key
                     keyboardOptions = KeyboardOptions(imeAction = if (newLines) ImeAction.Default else ImeAction.Done),
-                    onKeyboardAction = { onResult(state.text.toString()) },
+                    onKeyboardAction = { submit() },
                     lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                     scrollState = scroll,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)
                 )
                 // matchParentSize: OK takes the row height without Material's minimum
-                Box(Modifier.width(56.dp).fillMaxHeight()) { DialogButton(stringResource(R.string.ok), BtnGreen, Modifier.matchParentSize()) { onResult(state.text.toString()) } }
+                Box(Modifier.width(56.dp).fillMaxHeight()) { DialogButton(stringResource(R.string.ok), BtnGreen, Modifier.matchParentSize(), enabled, submit) }
             }
         }
     }

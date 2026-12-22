@@ -11,6 +11,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.graphics.toArgb
 import com.perkus.imagoedit.data.Base
 import com.perkus.imagoedit.data.Correction
+import com.perkus.imagoedit.data.CorrectionTemplate
 import com.perkus.imagoedit.data.DetailFilter
 import com.perkus.imagoedit.data.Guide
 import com.perkus.imagoedit.data.MAX_PCT
@@ -23,11 +24,13 @@ import com.perkus.imagoedit.data.toneOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 @Stable
 internal class CorrectionState(target: Drawn, selection: Selection?, val shade: ColorOptions) :
     ColorTransformPreview(target, selection), StrokeTool {
     var open by mutableStateOf<Correction?>(null)
+    var templatesOpen by mutableStateOf(false)
     private val values = Correction.entries.map { List(it.sliders.size) { 0 }.toMutableStateList() }
     private val tones = values[Correction.ShadowsHighlights.ordinal]
     override val tone by derivedStateOf { toneOf(values, shade.value.toArgb()) }
@@ -36,6 +39,16 @@ internal class CorrectionState(target: Drawn, selection: Selection?, val shade: 
 
     fun setValue(correction: Correction, index: Int, value: Int) {
         values[correction.ordinal][index] = value.coerceIn(correction.range)
+    }
+
+    fun template(name: String, id: String = UUID.randomUUID().toString()) =
+        CorrectionTemplate(name, values.map { it.toList() }, shade.hue.value, shade.sat.value, shade.bright.value, id)
+
+    fun restore(template: CorrectionTemplate) {
+        Correction.entries.forEach { k -> template.values[k.ordinal].forEachIndexed { i, v -> setValue(k, i, v) } }
+        shade.hue.value = template.hue
+        shade.sat.value = template.saturation
+        shade.bright.value = template.brightness
     }
 
     private fun relight() = tones.map { it / MAX_PCT.toFloat() }.let { [h, s, l, d] -> Relight(h, s, l, d) }

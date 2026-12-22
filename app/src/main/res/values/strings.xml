@@ -158,4 +158,7 @@
     <string name="psd_import_error">The project contains layers with an unsupported resolution of %1$d×%2$d px (%3$.1f MP). Import is not possible.</string>
     <string name="grain">Grain</string>
     <string name="bias">Offset</string>
+    <string name="correction_template_overwritten">Overwritten</string>
+    <string name="correction_template_delete">Delete %1$s?</string>
+    <string name="correction_template_overwrite">Overwrite %1$s?</string>
 </resources>

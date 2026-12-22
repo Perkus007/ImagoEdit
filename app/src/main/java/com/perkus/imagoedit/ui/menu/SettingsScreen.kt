@@ -199,8 +199,8 @@ fun SettingsScreen(onClose: () -> Unit) {
 
 @Composable
 private fun LanguageMenu(anchor: Rect, selectedTag: String, settings: AppSettings, activity: Activity?, onDismiss: () -> Unit) {
-    Popover(anchor, onDismiss, Modifier.anchored(anchor, LocalFrame.current) { a, w, _ -> Offset(a.right - w, a.bottom + 4.dp.toPx()) }) {
-        MenuList {
+    Popover(anchor, onDismiss, Modifier.anchored(anchor, LocalFrame.current) { a, w, _ -> Offset(a.right - w, 0f) }) {
+        MenuList(Modifier.fillMaxHeight()) {
             LANGUAGES.forEach { [tag, flag, name] ->
                 MenuItem(name, tag == selectedTag, onClick = {
                     onDismiss()

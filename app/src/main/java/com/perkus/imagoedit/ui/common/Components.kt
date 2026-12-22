@@ -139,11 +139,10 @@ fun MenuItem(text: String, selected: Boolean = false, enabled: Boolean = true, i
     }
 }
 
-/** A popover's MenuItems: taller than MENU_LIST_H — scroll */
 @Composable
-fun MenuList(content: @Composable ColumnScope.() -> Unit) {
+fun MenuList(modifier: Modifier = Modifier.heightIn(max = MENU_LIST_H), content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
-    Column(Modifier.heightIn(max = MENU_LIST_H).scrollbar(scroll).verticalScroll(scroll, overscrollEffect = null).padding(end = BAR_ROOM), Arrangement.spacedBy(4.dp), content = content)
+    Column(modifier.scrollbar(scroll).verticalScroll(scroll, overscrollEffect = null).padding(end = BAR_ROOM), Arrangement.spacedBy(4.dp), content = content)
 }
 
 /** Read in the draw phase: scrolling doesn't recompose. Rows of one height */

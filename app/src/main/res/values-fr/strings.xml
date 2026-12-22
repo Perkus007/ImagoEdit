@@ -157,4 +157,7 @@
     <string name="psd_import_error">Le projet contient des calques avec une résolution non prise en charge de %1$d×%2$d px (%3$.1f MP). L\'importation est impossible.</string>
     <string name="grain">Grain</string>
     <string name="bias">Décalage</string>
+    <string name="correction_template_overwritten">Écrasé</string>
+    <string name="correction_template_delete">Supprimer %1$s ?</string>
+    <string name="correction_template_overwrite">Écraser %1$s ?</string>
 </resources>

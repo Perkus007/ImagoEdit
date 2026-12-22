@@ -48,7 +48,7 @@ import com.perkus.imagoedit.ui.theme.TranslucentGray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val CAROUSEL_H = 128.dp
+internal val CAROUSEL_H = 128.dp
 private val GAP = 8.dp
 private val TILE_W = 136.dp
 private val IMAGE_H = 84.dp // картинка плитки: 408×252 px в drawable-xxhdpi

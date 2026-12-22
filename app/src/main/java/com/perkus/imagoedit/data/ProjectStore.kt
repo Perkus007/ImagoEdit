@@ -45,7 +45,7 @@ private fun JSONObject.toProject(id: Long): Project {
 }
 
 /** fsync, then an atomic swap: a failure at any moment leaves the previous version intact */
-private fun File.writeAtomic(text: String) {
+internal fun File.writeAtomic(text: String) {
     val tmp = File(parentFile, "$name.tmp")
     FileOutputStream(tmp).use { it.write(text.toByteArray()); it.fd.sync() }
     Files.move(tmp.toPath(), toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

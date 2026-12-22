@@ -157,4 +157,7 @@
     <string name="psd_import_error">El proyecto contiene capas con una resolución no compatible de %1$d×%2$d px (%3$.1f MP). No es posible importar.</string>
     <string name="grain">Grano</string>
     <string name="bias">Desplazamiento</string>
+    <string name="correction_template_overwritten">Sobrescrito</string>
+    <string name="correction_template_delete">¿Eliminar %1$s?</string>
+    <string name="correction_template_overwrite">¿Sobrescribir %1$s?</string>
 </resources>

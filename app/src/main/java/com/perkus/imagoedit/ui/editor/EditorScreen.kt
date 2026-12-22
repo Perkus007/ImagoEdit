@@ -311,7 +311,10 @@ private fun BoxScope.EditorToolPanels(session: EditorToolSession, picture: Pipet
         is SelectionTransformState -> SelectionTransformOverlay(tool, cancel, confirm)
         is FillStrokeState -> FillStrokeOverlay(tool, picture, popup, onPopup, cancel, confirm)
         is TransitionState -> TransitionOverlay(tool, onPopup, cancel, confirm)
-        is CorrectionState -> CorrectionOverlay(tool, picture, popup, onPopup)
+        is CorrectionState -> {
+            CorrectionTemplates(tool, Modifier.align(Alignment.BottomEnd), session::selectTemplate)
+            CorrectionOverlay(tool, picture, popup, onPopup)
+        }
         is EffectState -> EffectOverlay(tool, picture, popup, onPopup, cancel, confirm)
         EffectGallery, null -> Unit
     }

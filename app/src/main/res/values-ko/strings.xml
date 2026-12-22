@@ -157,4 +157,7 @@
     <string name="psd_import_error">프로젝트에 지원되지 않는 %1$d×%2$d px (%3$.1f MP) 해상도의 레이어가 포함되어 있습니다. 가져올 수 없습니다.</string>
     <string name="grain">그레인</string>
     <string name="bias">오프셋</string>
+    <string name="correction_template_overwritten">덮어썼습니다</string>
+    <string name="correction_template_delete">%1$s 삭제하시겠습니까?</string>
+    <string name="correction_template_overwrite">%1$s 덮어쓰시겠습니까?</string>
 </resources>

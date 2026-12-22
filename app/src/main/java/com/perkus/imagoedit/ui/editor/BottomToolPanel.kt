@@ -35,7 +35,9 @@ import com.perkus.imagoedit.ui.theme.SmallShape
 
 const val PANEL_ANIM_DURATION_MS = 300 // шеврон, ряды, уход и выезд панелей
 val PANEL_ANIM = tween<Float>(PANEL_ANIM_DURATION_MS)
-private val PANEL_RESIZE = tween<IntSize>(PANEL_ANIM_DURATION_MS)
+internal val PANEL_RESIZE = tween<IntSize>(PANEL_ANIM_DURATION_MS)
+private val PANEL_EXPAND = expandVertically(PANEL_RESIZE) + fadeIn(PANEL_ANIM)
+private val PANEL_SHRINK = shrinkVertically(PANEL_RESIZE) + fadeOut(PANEL_ANIM)
 
 /** Slides by its own height and fades */
 val PANEL_IN = slideInVertically(tween(PANEL_ANIM_DURATION_MS)) { it } + fadeIn(PANEL_ANIM)
@@ -55,6 +57,12 @@ internal fun BoxScope.SlidingToolPanel(hidden: Boolean = false, content: @Compos
 }
 
 @Composable
+internal fun PanelChevron(expanded: Boolean, onClick: () -> Unit) {
+    val angle = animateFloatAsState(if (expanded) 180f else 0f, PANEL_ANIM, label = "chevron")
+    ToolBtn(AppIcons.ChevronUp, rotation = { angle.value }, onClick = onClick)
+}
+
+@Composable
 internal fun BottomToolPanel(
     modifier: Modifier = Modifier,
     expanded: Boolean = true,
@@ -67,10 +75,7 @@ internal fun BottomToolPanel(
     fields: (@Composable RowScope.() -> Unit)? = null
 ) {
     val chevron = @Composable {
-        if (onExpand != null) {
-            val angle = animateFloatAsState(if (expanded) 180f else 0f, PANEL_ANIM, label = "chevron")
-            ToolBtn(AppIcons.ChevronUp, rotation = { angle.value }, onClick = onExpand)
-        }
+        if (onExpand != null) PanelChevron(expanded, onExpand)
     }
     Column(
         modifier.toolPanel().clip(SmallShape).background(BarBg).padding(horizontal = PANEL_PADDING).consumeTaps(),
@@ -86,8 +91,8 @@ internal fun BottomToolPanel(
         }
         if (fields != null) AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(PANEL_RESIZE) + fadeIn(PANEL_ANIM),
-            exit = shrinkVertically(PANEL_RESIZE) + fadeOut(PANEL_ANIM)
+            enter = PANEL_EXPAND,
+            exit = PANEL_SHRINK
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (expandedRow != null) PanelRow(content = expandedRow)

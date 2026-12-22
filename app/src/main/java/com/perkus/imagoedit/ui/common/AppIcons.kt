@@ -86,7 +86,7 @@ object AppIcons {
     // допуск
     val ChartIncreasing = svg(d = "M5 21v-6M12 21V9M19 21V3", strokeWidth = 2f)
     // для кнопки "Деформация"
-    val Grid = svg("M4 3.25h16v1.5H4zM4 11.25h16v1.5H4zM4 19.25h16v1.5H4zM3.25 4h1.5v16H3.25zM11.25 4h1.5v16H11.25zM19.25 4h1.5v16H19.25zM2 2h4v4H2zM10 2h4v4h-4zM18 2h4v4h-4zM2 10h4v4H2zM10 10h4v4h-4zM18 10h4v4h-4zM2 18h4v4H2zM10 18h4v4h-4zM18 18h4v4h-4z")
+    val Grid = svg("M4 3.25h16v1.5H4zM4 11.25h16v1.5H4zM4 19.25h16v1.5H4zM3.25 4h1.5v16H3.25zM11.25 4h1.5v16H11.25zM19.25 4h1.5v16H19.25zM4 2a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM12 2a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM20 2a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM4 10a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM12 10a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM20 10a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM4 18a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM12 18a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM20 18a2 2 0 1 1 0 4a2 2 0 1 1 0-4z")
     // для кнопки отмены выделенных маркеров
     val SquareCross = svg("M2 2H16V9.8l-1 1 -4-4 -4.2 4.2 4 4 -1 1H2zM11 8l4 4 4-4 3 3 -4 4 4 4 -3 3 -4-4 -4 4 -3-3 4-4 -4-4z")
     // Плавная дуга с квадратной точкой
@@ -101,7 +101,13 @@ object AppIcons {
     val VerticalArrows = svg("M7 2v20M4 6l3-4 3 4M4 18l3 4 3-4M17 2v8M14 6l3 4 3-4M17 22v-8M14 18l3-4 3 4", strokeWidth = 2f)
     // Жирность текста
     val Boldness = svg("M1.4 19L4.9 5h1.2l3.5 14H8.4l-1-4H3.6l-1 4ZM5.5 6.8L3.9 13.8h3.2ZM11.5 19L15 5h4l3.5 14h-3l-0.7-2.8h-3.6l-0.7 2.8ZM17 8.6L15.8 13.8h2.4Z")
-
+    // Карандашик
+    val Pencil = svg("M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5l4 4", strokeWidth = 2f)
+    // Сохранить
+    val Save = svg("M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7", strokeWidth = 2f)
+    // Сбросить
+    val RotateCcw = svg("M12 21A9 9 0 0 0 12 3a9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5", strokeWidth = 2f)
+    
     /** Кнопки инструмента "Move" */
     val Move = svg("M12 2v20M2 12h20M9 5l3-3 3 3M15 19l-3 3-3-3M5 9l-3 3 3 3M19 9l3 3-3 3", strokeWidth = 2f)
     val Inversion = svg("M2 12h2m4 0h2m4 0h2m4 0h2M8 2h8l-4 6zM8 22h8l-4-6z", strokeWidth = 2f)

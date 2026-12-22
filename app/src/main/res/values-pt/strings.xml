@@ -157,4 +157,7 @@
     <string name="psd_import_error">O projeto contém camadas com uma resolução não suportada de %1$d×%2$d px (%3$.1f MP). Não é possível importar.</string>
     <string name="grain">Granulado</string>
     <string name="bias">Deslocamento</string>
+    <string name="correction_template_overwritten">Sobrescrito</string>
+    <string name="correction_template_delete">Excluir %1$s?</string>
+    <string name="correction_template_overwrite">Sobrescrever %1$s?</string>
 </resources>

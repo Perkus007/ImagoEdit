@@ -62,7 +62,7 @@ internal class MoveState(val layerIndex: Int, source: Drawn, cw: Int, ch: Int, p
     override fun hitHandle(p: Offset, scale: Float, d: Density) =
         if (deforming) grid.hit(p, scale, d) else super.hitHandle(p, scale, d)
 
-    override fun action(mode: Int) = if (deforming) null else super.action(mode)
+    override fun action(mode: Int) = if (deforming && mode != DRAG_MOVE) null else super.action(mode)
 
     override fun dragged(mode: Int, start: ContentTransform, p0: Offset, p: Offset, thr: Float): ContentTransform {
         moving = true
