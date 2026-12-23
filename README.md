@@ -212,8 +212,9 @@ Images over the canvas limits can't be imported as is: the app offers to reduce 
 - Android 11 (minSdk 30) or newer
 - Any ABI: arm64-v8a, armeabi-v7a, x86_64, x86
 - Permissions:
-  - **All files access**: projects and fonts are kept in `.imagoedit` in shared storage,
-    and exports go to `Pictures`. Without it the app shows an access request instead of the project list
+  - **All files access**: ImagoEdit stores projects, fonts and image correction templates in `.imagoedit`
+    in shared storage and exports images to `Pictures/ImagoEdit`. Without this permission, the app
+    shows an access request instead of the project list.
   - **Vibration**: haptic feedback
 
 ## Download
@@ -231,7 +232,9 @@ Internal storage/
 │   │   ├── thumb.webp       thumbnail
 │   │   └── layers/          layer images, eraser masks, brush patches
 │   ├── .staging/            unsaved changes and the recovery state
-│   └── .fonts/              your fonts: .ttf, .otf, .ttc
+│   ├── .fonts/              your fonts: .ttf, .otf, .ttc
+│   └── color_correction_templates/
+│       └── <id>.json        saved image correction settings for one template
 └── Pictures/ImagoEdit/      exported images
 ```
 The project list is just the contents of `.imagoedit`, there is no index. A project folder
