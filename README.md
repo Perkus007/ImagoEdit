@@ -269,9 +269,13 @@ can be backed up, copied to another device or deleted with a file manager.
 - **Native encoders**: C code in `app/src/main/cpp`, called through JNI.
 
 ## Contributing
-Bug reports and pull requests are welcome in [Issues](../../issues). Bug reports in Russian can also go to the
-[4PDA topic](https://4pda.to/forum/index.php?showtopic=1129270). By contributing you agree that
-your contributions are licensed under GPL-3.0-or-later.
+
+[Report a bug](https://github.com/Perkus007/ImagoEdit/issues/new?template=bug_report.yml) or
+[request a feature](https://github.com/Perkus007/ImagoEdit/issues/new?template=feature_request.yml).
+You can also report bugs in Russian on [4PDA](https://4pda.to/forum/index.php?showtopic=1129270).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for translation guidelines, pull requests, and licensing terms.
+To report a vulnerability privately, follow the [security policy](SECURITY.md).
 
 ## Third-party
 - [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo) — IJG, BSD-3-Clause, zlib.
