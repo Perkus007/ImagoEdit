@@ -6,6 +6,8 @@
 A **multi-layered**, **raster** image editor for Android. An alternative to Photoshop.
 No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 
+**[Download the latest APK](https://github.com/Perkus007/ImagoEdit/releases/latest)** · Select the `.apk` file under **Assets**.
+
 - Up to **100 MP** canvases, **16 000 px** per side.
 - Layers with blend modes, selections, drawing, clone stamp, healing brush, eraser, blur brush, text, opacity transition.
 - Image corrections and effects: brightness, contrast, sharpness, grain, saturation, temperature, shadows/highlights, levels, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
