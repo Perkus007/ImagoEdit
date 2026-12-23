@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a new tool or an improvement to ImagoEdit.
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Describe the editing task and what makes it difficult today.
+      placeholder: I often need to align several layers with the left edge of the canvas.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How would you like ImagoEdit to work?
+      description: Describe the change and how you would use it.
+      placeholder: In the Move tool, I would like to align the active layer to the left edge in one tap.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround
+      description: How do you handle this task today? What could be easier?
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples or sketches
+      description: You can attach a sketch or a before-and-after example. Only share images you are comfortable making public.
