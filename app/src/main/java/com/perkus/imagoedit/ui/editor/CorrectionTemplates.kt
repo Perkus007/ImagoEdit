@@ -48,7 +48,6 @@ import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.common.DialogButton
-import com.perkus.imagoedit.ui.common.ErrorDialog
 import com.perkus.imagoedit.ui.common.TextInputDialog
 import com.perkus.imagoedit.ui.common.consumeTaps
 import com.perkus.imagoedit.ui.common.plainClickable
@@ -60,11 +59,12 @@ import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 private enum class TemplateDialog { Add, Rename, Overwrite, Delete }
 
 @Composable
-internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onPick: (CorrectionTemplate) -> Unit): Unit = key(s) {
+internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailure: (Throwable) -> Unit, onPick: (CorrectionTemplate) -> Unit): Unit = key(s) {
     val scope = rememberCoroutineScope()
     val scroll = rememberLazyListState()
     var templates by remember { mutableStateOf<List<CorrectionTemplate>?>(null) }
@@ -73,7 +73,6 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onPick:
     var dialog by remember { mutableStateOf<TemplateDialog?>(null) }
     var busy by remember { mutableStateOf(false) }
     var overwrite by remember { mutableStateOf<Any?>(null) }
-    var error by remember { mutableStateOf<Throwable?>(null) }
     val current = selected
     val list = templates.orEmpty()
     val ready = templates != null
@@ -82,7 +81,7 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onPick:
 
     overwrite?.let { event ->
         LaunchedEffect(event) {
-            delay(3000)
+            delay(3.seconds)
             overwrite = null
         }
     }
@@ -95,7 +94,7 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onPick:
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e
+                onFailure(e)
             } finally {
                 busy = false
             }
@@ -113,7 +112,7 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onPick:
         dialog = null
         runIO {
             val target = next ?: requireNotNull(current)
-            if (next == null) target.delete() else target.save()
+            if (next == null) target.delete() else target.save(current?.takeIf { it.id == target.id })
             val remaining = list.filterNot { it.id == target.id }
             val updated = if (next == null) remaining else (remaining + next).sortedWith(CorrectionTemplate.byName)
             if (next == null) deselect() else {
@@ -200,9 +199,10 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onPick:
             val question = stringResource(if (overwriting) R.string.correction_template_overwrite else R.string.correction_template_delete)
             Text(
                 buildAnnotatedString {
-                    append(question.substringBefore("%1\$s"))
+                    val placeholder = $$"%1$s"
+                    append(question.substringBefore(placeholder))
                     withStyle(SpanStyle(color = BtnGreen)) { append(target.name) }
-                    append(question.substringAfter("%1\$s"))
+                    append(question.substringAfter(placeholder))
                 },
                 fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
             )
@@ -212,5 +212,4 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onPick:
         }
         null -> Unit
     }
-    error?.let { ErrorDialog(it) { error = null } }
 }

@@ -41,7 +41,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -141,9 +145,9 @@ fun MenuItem(text: String, selected: Boolean = false, enabled: Boolean = true, i
 }
 
 @Composable
-fun MenuList(modifier: Modifier = Modifier.heightIn(max = MENU_LIST_H), content: @Composable ColumnScope.() -> Unit) {
+fun MenuList(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
-    Column(modifier.scrollbar(scroll).verticalScroll(scroll, overscrollEffect = null).padding(end = BAR_ROOM), Arrangement.spacedBy(4.dp), content = content)
+    Column(modifier.heightIn(max = MENU_LIST_H).scrollbar(scroll).verticalScroll(scroll, overscrollEffect = null).padding(end = BAR_ROOM), Arrangement.spacedBy(4.dp), content = content)
 }
 
 /** Read in the draw phase: scrolling doesn't recompose. Rows of one height */
@@ -169,12 +173,26 @@ private fun DrawScope.drawThumb(scrolled: Float, all: Float, left: Boolean = fal
     drawRoundRect(Grey, Offset(x, y.coerceIn(0f, size.height - len)), Size(w, len), CornerRadius(w / 2))
 }
 
+internal val LocalBusyOperations = staticCompositionLocalOf<MutableIntState> { error("ScreenFrame missing") }
+
 @Composable
-fun BusyOverlay() =Box(Modifier.fillMaxSize().consumeTaps(), Alignment.Center) {
-    val shadow = with(LocalDensity.current) { Shadow(Color.Black, Offset(BUSY_SHADOW_OFFSET.toPx(), BUSY_SHADOW_OFFSET.toPx()), BUSY_SHADOW_BLUR.toPx()) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator(color = Color.White)
-        Text(stringResource(R.string.busy), color = Color.White, fontSize = 14.sp, style = TextStyle(shadow = shadow))
+internal fun ReportBusyOperation() {
+    val operations = LocalBusyOperations.current
+    DisposableEffect(operations) {
+        operations.intValue++
+        onDispose { operations.intValue-- }
+    }
+}
+
+@Composable
+internal fun BusyOverlay() {
+    if (LocalBusyOperations.current.intValue == 0 || !LocalWindowInfo.current.isWindowFocused) return
+    Box(Modifier.fillMaxSize().consumeTaps(), Alignment.Center) {
+        val shadow = with(LocalDensity.current) { Shadow(Color.Black, Offset(BUSY_SHADOW_OFFSET.toPx(), BUSY_SHADOW_OFFSET.toPx()), BUSY_SHADOW_BLUR.toPx()) }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = Color.White)
+            Text(stringResource(R.string.busy), color = Color.White, fontSize = 14.sp, style = TextStyle(shadow = shadow))
+        }
     }
 }
 

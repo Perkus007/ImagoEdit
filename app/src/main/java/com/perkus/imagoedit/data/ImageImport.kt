@@ -30,8 +30,8 @@ class PendingImage(val layer: Layer, val bitmap: Bitmap, val index: Int, val res
 }
 
 /** Software pixels, EXIF orientation applied; [header] may set a target size */
-fun File.decodeImage(mutable: Boolean = false, header: (ImageDecoder, Size) -> Unit = { _, _ -> }): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(this)) { d, info, _ ->
+fun ImageDecoder.Source.decodeImage(mutable: Boolean = false, header: (ImageDecoder, Size) -> Unit = { _, _ -> }): Bitmap =
+    ImageDecoder.decodeBitmap(this) { d, info, _ ->
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         d.isMutableRequired = mutable
         header(d, info.size)
@@ -94,7 +94,7 @@ private fun ProjectStore.importResized(src: File, header: Header, target: Size):
             val sums = if (slice < bottom - top) FloatArray(width * 4) else null
             for (start in top until bottom step slice) {
                 val stop = start + minOf(slice, bottom - start)
-                val decoded = if (decoder == null) src.decodeImage() else
+                val decoded = if (decoder == null) ImageDecoder.createSource(src).decodeImage() else
                     decoder.decodeRegion(Rect(0, start, original.width, stop), options) ?: throw IOException("Cannot decode image region")
                 try {
                     decoded.withLanczosPixels { pixels ->
@@ -117,25 +117,41 @@ private fun ProjectStore.importResized(src: File, header: Header, target: Size):
 /** A layer at (0, 0) and its pixels: the original copied byte-for-byte, unless reduced or 16-bit — then its 8-bit pixels (a layer's file decodes exactly to them).
 [size] null: as is, over the limits → TooLarge; else decoded at [size] (the image's proportions, within the limits) */
 fun ProjectStore.importImage(resolver: ContentResolver, uri: Uri, size: Size?): Pair<Layer, Bitmap> {
-    val src = newStaged(resolver.getType(uri))
-    return src.deleteOnFailure {
-        resolver.openInputStream(uri)!!.use { i -> src.outputStream().use { i.copyTo(it, IO_BUFFER) } }
+    val src = scratch(resolver, uri)
+    try {
         if (size != null) {
             val header = ImageDecoder.createSource(src).header()
-            if (size != header.size) return@deleteOnFailure importResized(src, header, size).also { src.delete() }
+            if (size != header.size) return importResized(src, header, size)
         }
-        val img = src.decodeImage { _, s ->
+        val img = ImageDecoder.createSource(src).decodeImage { _, s ->
             if (size == null) fitted(s).also { if (it != s) throw TooLarge(s, it) }
         }
         val bmp = if (img.config != Bitmap.Config.RGBA_F16) img else (img.copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()).also { img.recycle() }
-        if (bmp === img) Layer(src.name, w = bmp.width, h = bmp.height) to bmp
-        else writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height)).also { src.delete() }
-    }
+        return if (bmp === img) Layer(stage(src, resolver.getType(uri)), w = bmp.width, h = bmp.height) to bmp
+        else writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height))
+    } finally { src.delete() }
 }
 
-inline fun <T> File.deleteOnFailure(block: () -> T): T = try {
-    block()
-} catch (e: Throwable) {
-    delete()
-    throw e
+internal fun ProjectStore.scratch(resolver: ContentResolver, uri: Uri): File {
+    val file = File.createTempFile("import_", ".tmp", cacheDir)
+    try {
+        val limit = minOf(2L shl 30, storage.getAllocatableBytes(storage.getUuidForPath(cacheDir)) / 2)
+        (resolver.openInputStream(uri) ?: throw IOException("Cannot open import")).use { input ->
+            file.outputStream().use { out ->
+                val buffer = ByteArray(IO_BUFFER)
+                var size = 0L
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    size += n
+                    if (size > limit) throw IOException("Import exceeds cache limit")
+                    out.write(buffer, 0, n)
+                }
+            }
+        }
+        return file
+    } catch (e: Throwable) {
+        file.delete()
+        throw e
+    }
 }

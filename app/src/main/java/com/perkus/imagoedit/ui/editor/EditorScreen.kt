@@ -52,9 +52,9 @@ import com.perkus.imagoedit.data.paintable
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.Bar
-import com.perkus.imagoedit.ui.common.BusyOverlay
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.IconBtn
+import com.perkus.imagoedit.ui.common.ReportBusyOperation
 import com.perkus.imagoedit.ui.common.SideBar
 import com.perkus.imagoedit.ui.common.dismissOnPress
 import com.perkus.imagoedit.ui.menu.CanvasSizeDialog
@@ -95,6 +95,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         EditorToolSession(vm, options, placement) { popup != null }
     }
     val activeTool = session.activeTool
+    if (busy || session.applying) ReportBusyOperation()
     val selection = project.selection.takeUnless { activeTool is MoveState && pending?.isCut != false }
     val text = activeTool as? TextState
     val fill = activeTool as? FillStrokeState
@@ -248,8 +249,6 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
                     { vm.deleteLayer(target) }, { layerMenu = null; dialog = EditorDialog.Merge }, ::closeLayerMenu)
             }
             ToolPopover(popup) { popup = null }
-
-            if (busy || session.applying) BusyOverlay()
         }
     }
 
@@ -257,10 +256,10 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         val close = { dialog = null }
         when (d) {
             EditorDialog.Exit -> ExitDialog(vm.saved, close, vm::closeEditor)
-            EditorDialog.AddLayer -> AddLayerDialog(vm.canCopy(target) && vm.selection != null, busy, close, { vm.layerFromSelection(target) }) { vm.addLayer(target, it) }
-            EditorDialog.Merge -> MergeDialog(project.layers, target, busy, close, vm::mergeLayers)
+            EditorDialog.AddLayer -> AddLayerDialog(vm.canCopy(target) && vm.selection != null, close, { vm.layerFromSelection(target) }) { vm.addLayer(target, it) }
+            EditorDialog.Merge -> MergeDialog(project.layers, target, close, vm::mergeLayers)
             // Open under the indicator until the canvas is turned or resized
-            EditorDialog.RotateCanvas -> RotateCanvasDialog(busy, close) { angle, flip -> vm.turnCanvas(angle, flip, close) }
+            EditorDialog.RotateCanvas -> RotateCanvasDialog(close) { angle, flip -> vm.turnCanvas(angle, flip, close) }
             EditorDialog.SizeCanvas -> CanvasSizeDialog(R.string.size_canvas, project.width, project.height, close, busy) { w, h -> vm.resizeCanvas(w, h, close) }
         }
     }
@@ -314,7 +313,7 @@ private fun BoxScope.EditorToolPanels(session: EditorToolSession, picture: Pipet
         is FillStrokeState -> FillStrokeOverlay(tool, picture, popup, onPopup, cancel, confirm)
         is TransitionState -> TransitionOverlay(tool, onPopup, cancel, confirm)
         is CorrectionState -> {
-            CorrectionTemplates(tool, Modifier.align(Alignment.BottomEnd), session::selectTemplate)
+            CorrectionTemplates(tool, Modifier.align(Alignment.BottomEnd), session::templateFailure, session::selectTemplate)
             CorrectionOverlay(tool, picture, popup, onPopup)
         }
         is EffectState -> EffectOverlay(tool, picture, popup, onPopup, cancel, confirm)
@@ -355,8 +354,8 @@ private fun ExitDialog(saved: Boolean, onDismiss: () -> Unit, onClose: (save: Bo
 }
 
 @Composable
-private fun AddLayerDialog(canFromSelection: Boolean, busy: Boolean, onDismiss: () -> Unit, onFromSelection: () -> Unit, onAdd: (duplicate: Boolean) -> Unit) =
-    AppDialog(stringResource(R.string.add_layer), onDismiss, width = null, busy = busy) {
+private fun AddLayerDialog(canFromSelection: Boolean, onDismiss: () -> Unit, onFromSelection: () -> Unit, onAdd: (duplicate: Boolean) -> Unit) =
+    AppDialog(stringResource(R.string.add_layer), onDismiss, width = null) {
         val w = Modifier.fillMaxWidth()
         DialogButton(stringResource(R.string.empty_layer), BtnGray, w) { onAdd(false) }
         DialogButton(stringResource(R.string.duplicate_layer), BtnGray, w) { onAdd(true) }
@@ -365,7 +364,7 @@ private fun AddLayerDialog(canFromSelection: Boolean, busy: Boolean, onDismiss: 
 
 /** Active only with ≥ 2 layers to merge. All and visible close the dialog; with the previous one it stays open */
 @Composable
-private fun MergeDialog(layers: List<Layer>, target: Int, busy: Boolean, onDismiss: () -> Unit, onMerge: (indices: List<Int>, onDone: () -> Unit) -> Unit) = AppDialog(stringResource(R.string.merging_layers), onDismiss, width = null, busy = busy) {
+private fun MergeDialog(layers: List<Layer>, target: Int, onDismiss: () -> Unit, onMerge: (indices: List<Int>, onDone: () -> Unit) -> Unit) = AppDialog(stringResource(R.string.merging_layers), onDismiss, width = null) {
     val w = Modifier.fillMaxWidth()
     listOf(
         Triple(R.string.merge_all_layers, layers.indices.toList(), onDismiss),
@@ -376,7 +375,7 @@ private fun MergeDialog(layers: List<Layer>, target: Int, busy: Boolean, onDismi
 
 /** Each choice: an angle clockwise after an optional horizontal flip (vertical = horizontal + 180°) */
 @Composable
-private fun RotateCanvasDialog(busy: Boolean, onDismiss: () -> Unit, onTurn: (angle: Int, flip: Boolean) -> Unit) = AppDialog(stringResource(R.string.rotate_canvas), onDismiss, width = null, busy = busy) {
+private fun RotateCanvasDialog(onDismiss: () -> Unit, onTurn: (angle: Int, flip: Boolean) -> Unit) = AppDialog(stringResource(R.string.rotate_canvas), onDismiss, width = null) {
     val w = Modifier.fillMaxWidth()
     listOf(
         Triple(R.string.rotate_right_90, 90, false), Triple(R.string.rotate_left_90, 270, false), Triple(R.string.rotate_180, 180, false),

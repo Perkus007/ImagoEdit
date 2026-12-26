@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,8 +52,12 @@ fun ScreenFrame(content: @Composable () -> Unit) {
         override val minimumTouchTargetSize = DpSize(16.dp, 16.dp)
         override val longPressTimeoutMillis = 250L
     } }
-    CompositionLocalProvider(LocalFrame provides frame, LocalViewConfiguration provides viewConfig) {
-        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(frame)) { NumPadHost(content) }
+    val busyOperations = remember { mutableIntStateOf(0) }
+    CompositionLocalProvider(LocalFrame provides frame, LocalViewConfiguration provides viewConfig, LocalBusyOperations provides busyOperations) {
+        Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(frame)) {
+            NumPadHost(content)
+            BusyOverlay()
+        }
     }
 }
 

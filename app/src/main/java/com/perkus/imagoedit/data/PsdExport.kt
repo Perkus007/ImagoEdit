@@ -9,6 +9,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.io.OutputStream
 
 private val SIG_8BPS = "8BPS".toByteArray(Charsets.US_ASCII)
 private val SIG_8BIM = "8BIM".toByteArray(Charsets.US_ASCII)
@@ -289,7 +290,7 @@ private fun buildLayerRecords(metas: List<PsdLayerMeta>): ByteArray {
 }
 
 /** Writes a Photoshop-compatible 8-bit RGB PSD with layers, masks, blend modes, ICC profile, and white-matted composite */
-internal fun ProjectStore.writePsd(p: Project, dst: File, cacheDir: File) {
+internal fun ProjectStore.writePsd(p: Project, dst: OutputStream, cacheDir: File) {
     val layers = p.layers.ifEmpty { listOf(Layer()) }
     if (layers.size > Short.MAX_VALUE) throw IOException("Too many layers for PSD")
     val paints = MaskPaints()
@@ -407,7 +408,7 @@ internal fun ProjectStore.writePsd(p: Project, dst: File, cacheDir: File) {
         val section4Len = 4L + layerInfoLen + 4L
         if (section4Len > 0xFFFFFFFFL) throw IOException("PSD file is too large")
 
-        DataOutputStream(dst.outputStream().buffered(IO_BUFFER)).use { out ->
+        DataOutputStream(dst).let { out ->
             // Section 1: File Header (26 bytes)
             out.write(SIG_8BPS)
             out.writeShort(1)

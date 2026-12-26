@@ -9,6 +9,7 @@ import android.util.Size
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,9 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
 import com.perkus.imagoedit.data.Feedback
+import com.perkus.imagoedit.data.ProjectTree
+import com.perkus.imagoedit.ui.common.CenteredDialog
+import com.perkus.imagoedit.ui.menu.StorageCard
 import com.perkus.imagoedit.data.TooLarge
 import com.perkus.imagoedit.data.withAppLanguage
 import com.perkus.imagoedit.ui.common.ErrorDialog
@@ -32,6 +36,18 @@ import com.perkus.imagoedit.ui.theme.ImagoEditTheme
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        vm.pickerReturned(if (result.resultCode == RESULT_OK) result.data ?: Intent() else null)
+    }
+
+    private fun connectFolder() {
+        try {
+            folderPicker.launch(ProjectTree.picker())
+        } catch (_: android.content.ActivityNotFoundException) {
+            vm.pickerReturned(null)
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.withAppLanguage())
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,9 +61,12 @@ class MainActivity : ComponentActivity() {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         val editing = vm.editing
                         // Keyed: the editor's remembered state belongs to one project
-                        if (editing != null) key(editing.id) { EditorScreen(vm, editing) } else MainMenuScreen(vm)
-                        if ((vm.recovered != null) && (!vm.busy)) RecoveryDialog(vm::resolveRecovery) // not while busy: open() wouldn't start
-                        vm.reducing?.let { [size, fit] ->
+                        if (editing != null) {
+                            key(editing.id) { EditorScreen(vm, editing) }
+                            if (!vm.hasAccess && vm.error == null) CenteredDialog(onDismiss = {}) { StorageCard(vm, ::connectFolder) }
+                        } else MainMenuScreen(vm, ::connectFolder)
+                        if (vm.hasAccess && vm.recovered != null && !vm.busy) RecoveryDialog(vm::resolveRecovery) // not while busy: open() wouldn't start
+                        if (vm.hasAccess) vm.reducing?.let { [size, fit] ->
                             CanvasSizeDialog(R.string.import_reduce_title, fit.width, fit.height, { vm.resolveImport(null) }, image = size) { w, h -> vm.resolveImport(Size(w, h)) }
                         }
                         vm.error?.let { if (it is TooLarge) TooLargeDialog(it, vm::resolveTooLarge) else ErrorDialog(it, vm::dismissError) }
@@ -62,20 +81,18 @@ class MainActivity : ComponentActivity() {
         openSharedImage(intent)
     }
 
-    /** applicationContext: the resolver outlives the Activity */
     private fun openSharedImage(intent: Intent) {
         val uri = intent.data ?: IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
-        vm.openExternal(applicationContext.contentResolver, uri)
+        vm.openExternal(uri)
     }
 
     override fun onStart() { super.onStart(); Feedback.visible = true }
     // The pending recovery write goes now: the process may be killed in the background
     override fun onStop() { super.onStop(); Feedback.visible = false; vm.flushAutosave() }
 
-    /** Also the return from "All files access" settings */
     override fun onResume() {
         super.onResume()
-        vm.refreshAccess()
+        vm.onResume()
     }
 
     /** Dialogs and the swipe shade may bring system bars back */

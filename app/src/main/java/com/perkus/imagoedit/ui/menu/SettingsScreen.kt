@@ -232,8 +232,8 @@ private fun LinkText(link: LinkAnnotation, text: String, prefix: String = "") =
 
 /** Android 13+ confirms the copy itself; before — a toast */
 @Suppress("UsePropertyAccessSyntax")
-private fun Context.copyToClipboard(label: String, text: String) {
+internal fun Context.copyToClipboard(label: String, text: String, showToast: Boolean = true, feedback: Boolean = true) {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
-    Feedback.tap()
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+    if (feedback) Feedback.tap()
+    if (showToast && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
 }

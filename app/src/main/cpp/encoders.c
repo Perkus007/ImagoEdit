@@ -3,6 +3,7 @@
 #include <jni.h>
 #include <setjmp.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <jpeglib.h>
 #include <webp/encode.h>
 #include <webp/mux.h>
@@ -118,26 +119,31 @@ static const char* encode_webp(JNIEnv* env, jobject bitmap, int quality, int los
     return err;
 }
 
-static void run(JNIEnv* env, Encoder encode, jobject bitmap, jint quality, jboolean mode, jbyteArray icc, jstring path) {
-    const char* p = (*env)->GetStringUTFChars(env, path, NULL);
-    FILE* f = fopen(p, "wb");
-    (*env)->ReleaseStringUTFChars(env, path, p);
+static void run(JNIEnv* env, Encoder encode, jobject bitmap, jint quality, jboolean mode, jbyteArray icc, jint fd) {
+    int copy = dup(fd);
+    FILE* f = copy < 0 ? NULL : fdopen(copy, "wb");
+    if (!f && copy >= 0) close(copy);
     char msg[JMSG_LENGTH_MAX];
     const char* err = "Can't create the file";
     if (f) {
         setvbuf(f, NULL, _IOFBF, 1 << 16); // as IO_BUFFER: fewer system calls on shared storage (FUSE)
         jbyte* profile = (*env)->GetByteArrayElements(env, icc, NULL);
+        if (!profile) {
+            fclose(f);
+            return;
+        }
         err = encode(env, bitmap, quality, mode, (const uint8_t*) profile, (unsigned) (*env)->GetArrayLength(env, icc), f, msg);
         (*env)->ReleaseByteArrayElements(env, icc, profile, JNI_ABORT);
+        if (ferror(f) && !err) err = "Write failed";
         if (fclose(f) && !err) err = "Can't write the file";
     }
     if (err) (*env)->ThrowNew(env, (*env)->FindClass(env, "java/io/IOException"), err);
 }
 
-JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Encoders_jpeg(JNIEnv* env, jobject thiz, jobject bitmap, jint quality, jboolean full_chroma, jbyteArray icc, jstring path) {
-    run(env, encode_jpeg, bitmap, quality, full_chroma, icc, path);
+JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Encoders_jpeg(JNIEnv* env, jobject thiz, jobject bitmap, jint quality, jboolean full_chroma, jbyteArray icc, jint fd) {
+    run(env, encode_jpeg, bitmap, quality, full_chroma, icc, fd);
 }
 
-JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Encoders_webp(JNIEnv* env, jobject thiz, jobject bitmap, jint quality, jboolean lossless, jbyteArray icc, jstring path) {
-    run(env, encode_webp, bitmap, quality, lossless, icc, path);
+JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Encoders_webp(JNIEnv* env, jobject thiz, jobject bitmap, jint quality, jboolean lossless, jbyteArray icc, jint fd) {
+    run(env, encode_webp, bitmap, quality, lossless, icc, fd);
 }

@@ -11,7 +11,8 @@ import android.graphics.RegionIterator
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Collections
@@ -395,8 +396,8 @@ private fun Bitmap.pack(): ByteArray {
 }
 
 /** Level 0 only: coarser levels are rebuilt on reading */
-fun Tiles.write(f: File) = f.deleteOnFailure {
-    DataOutputStream(f.outputStream().buffered(IO_BUFFER)).use { out ->
+fun Tiles.write(stream: OutputStream) {
+    DataOutputStream(stream).let { out ->
         val tiles = levels[0]
         out.writeInt(tiles.count { it != null })
         tiles.forEachIndexed { k, t ->
@@ -409,16 +410,16 @@ fun Tiles.write(f: File) = f.deleteOnFailure {
     }
 }
 
-fun File.readTiles(id: String, w: Int, h: Int, blank: () -> Bitmap): Tiles? {
+fun InputStream.readTiles(id: String, w: Int, h: Int, blank: () -> Bitmap): Tiles? {
     val tiles = arrayOfNulls<Bitmap>(tilesAlong(w, 0) * tilesAlong(h, 0))
     val raw = ByteArray(TILE_BYTES)
     val inf = Inflater()
     try {
-        DataInputStream(inputStream().buffered(IO_BUFFER)).use { inp ->
+        DataInputStream(buffered(IO_BUFFER)).use { inp ->
             repeat(inp.readInt()) {
                 val k = inp.readInt()
                 val b = ByteArray(inp.readInt()).also { inp.readFully(it) }
-                if (k !in tiles.indices) throw IOException("Bad tiles $name")
+                if (k !in tiles.indices) throw IOException("Bad tiles $id")
                 val t = blank()
                 val size = t.byteCount
                 inf.reset()
@@ -426,10 +427,10 @@ fun File.readTiles(id: String, w: Int, h: Int, blank: () -> Bitmap): Tiles? {
                 var n = 0
                 while (n < size && !inf.finished()) {
                     val got = inf.inflate(raw, n, size - n)
-                    if (got == 0 && inf.needsInput()) throw IOException("Bad tiles $name")
+                    if (got == 0 && inf.needsInput()) throw IOException("Bad tiles $id")
                     n += got
                 }
-                if (n < size) throw IOException("Bad tiles $name")
+                if (n < size) throw IOException("Bad tiles $id")
                 tiles[k] = t.apply { copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, size)) }.also { if (it.packable) packed[it] = b }
             }
         }

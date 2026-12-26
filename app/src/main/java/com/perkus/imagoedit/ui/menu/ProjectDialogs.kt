@@ -108,7 +108,7 @@ fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit,
         dims[1 - i] = ((dims[i] * a + b / 2) / b).toInt().coerceIn(MIN_SIDE, minOf(MAX_SIDE, MAX_PIXELS / dims[i]))
     }
 
-    AppDialog(stringResource(title), onDismiss, width = null, busy = busy, titleEnd = { IconBtn(AppIcons.Info, enabled = !busy) { info = true } }) {
+    AppDialog(stringResource(title), onDismiss, width = null, titleEnd = { IconBtn(AppIcons.Info, enabled = !busy) { info = true } }) {
         if (image != null) Text(stringResource(R.string.import_original, image.width, image.height, image.width.toLong() * image.height / 1e6f), fontSize = 16.sp, textAlign = TextAlign.Center)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

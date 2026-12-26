@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.Region
@@ -50,7 +51,8 @@ import com.perkus.imagoedit.data.fileToCanvas
 import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.files
 import com.perkus.imagoedit.data.fitted
-import com.perkus.imagoedit.data.fontsDir
+import com.perkus.imagoedit.data.ProjectTree
+import com.perkus.imagoedit.data.PublishedExport
 import com.perkus.imagoedit.data.grown
 import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.imageSize
@@ -73,21 +75,22 @@ import com.perkus.imagoedit.data.wandRegion
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.Executors
 
 private const val THUMB_CACHE_SIZE = 48 // каждая ≤ 384×384×4 Б
 private const val PARKED_BYTES = SAFE_PIXELS * 4 // пиксели для Undo/Redo: один bitmap SAFE_PIXELS; что не влезло — с диска
 private const val AUTOSAVE_DELAY_MS = 3000L // запись восстановления после паузы в правках
 private const val TAG = "AppViewModel"
 
-private var stagingSwept = false // file-level: a recreated ViewModel's predecessor may still be saving — a sweep would take its files
+enum class StorageState { Checking, Disconnected, Ready, Unavailable }
+internal enum class StorageNotice { Setup, WrongFolder, HiddenFiles, Reconnect, RootUnavailable }
+
 private fun <T> List<T>.moved(from: Int, to: Int) = toMutableList().apply { add(to, removeAt(from)) }
 private fun <T> List<T>.putAt(i: Int, item: T) = toMutableList().apply { set(i, item) }
 private fun <T> List<T>.inserted(i: Int, item: T) = toMutableList().apply { add(i, item) }
@@ -95,17 +98,24 @@ private fun <T> List<T>.removed(i: Int) = toMutableList().apply { removeAt(i) }
 private fun <T> List<T>.merged(idx: List<Int>, item: T) = filterIndexed { i, _ -> i !in idx }.inserted(idx.first(), item)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = ProjectStore()
-    private val writer = Executors.newSingleThreadExecutor() // single thread: writes in order, not cancelled with the ViewModel
-    private val io = writer.asCoroutineDispatcher() // reads share it: never overtake an unfinished save
+    private val store = ProjectStore(app)
+    private val io = ProjectTree.io
+    private var checking = false
+    private var recheck = false
+    private var selectionResult: Intent? = null
+    private var external: Uri? = null
+    private var closing = false
+    private var flushRequested = false
+    var storage by mutableStateOf(StorageState.Checking)
+        private set
+    internal var storageNotice by mutableStateOf(StorageNotice.Setup)
+        private set
+    val hasAccess get() = storage == StorageState.Ready
 
     override fun onCleared() {
-        keepClip(null) // the next ViewModel of this process won't sweep staging
-        writer.shutdown()
+        flushAutosave()
+        keepClip(null)
     }
-
-    var hasAccess by mutableStateOf(store.hasAccess())
-        private set
 
     var projects by mutableStateOf<List<Project>>(emptyList())
         private set
@@ -129,7 +139,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var recovered by mutableStateOf<Project?>(null)
         private set
 
-    @Volatile private var unsaved: Pair<Project, List<Tiles>>? = null // for the recovery file, see autosave
+    private var unsaved: Pair<Project, List<Tiles>>? = null // for the recovery file, see autosave
     private var autosaving: Job? = null
     private val doomed = HashSet<String>() // discarded after the next recovery write (see release)
 
@@ -139,8 +149,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var reducing by mutableStateOf<Pair<Size, Size>?>(null)
         private set
 
-    var busy by mutableStateOf(value = false)
-        private set
+    private var operation by mutableStateOf<String?>(null)
+    val busy get() = operation != null
+    val renamingProject get() = operation == "rename"
     var error by mutableStateOf<Throwable?>(null) // also written from the write queue
         private set
 
@@ -174,12 +185,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val thumbs = LruCache<Pair<Long, Long>, ImageBitmap>(THUMB_CACHE_SIZE)
     private val Project.thumbKey get() = id to updated
 
-    /** Sole entry into the write queue: an uncaught exception there would kill the process. Failures are shown */
-    private fun write(op: ProjectStore.() -> Unit) = writer.execute { runCatching { store.op() }.onFailure { error = it; Log.e(TAG, "write failed", it) } }
-
-    private fun commit(list: List<Project>, op: ProjectStore.() -> Unit) {
-        projects = list
-        write(op)
+    private fun write(op: ProjectStore.() -> Unit) = ProjectTree.writer.execute {
+        runCatching { store.op() }.onFailure { e -> viewModelScope.launch { reportFailure("write", e) } }
     }
 
     private fun uniqueName(base: String) = (sequenceOf(base) + generateSequence(1) { it + 1 }.map { "${base}_$it" })
@@ -188,16 +195,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     internal fun reportFailure(tag: String, failure: Throwable) {
         error = failure
         Log.w(TAG, "$tag failed", failure)
+        if (tag == "delete" || failure is IllegalStateException ||
+            generateSequence(failure) { it.cause }.any { it is IOException || it is SecurityException }) refreshAccess()
     }
 
     private fun <T> runBusy(dispatcher: CoroutineDispatcher, tag: String, work: () -> T, onOk: (T) -> Unit) {
-        if (busy || (baking > 0)) return // one at a time
-        busy = true
+        if (!hasAccess || busy || baking > 0 || (recovered != null && tag != "recovery")) return
+        operation = tag
         viewModelScope.launch {
             withContext(dispatcher) { runCatching(work) }
                 .onSuccess(onOk)
                 .onFailure { reportFailure(tag, it) }
-            busy = false
+            operation = null
+            if (closing) {
+                closing = false
+                if (editing != null) {
+                    external = null
+                    autosave()
+                }
+            }
+            resumeWork()
         }
     }
 
@@ -212,78 +229,177 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun tilesOf(p: Project) = p.layers.asSequence().flatMap { listOfNotNull(mask(it), patch(it)) }.distinct().toList()
 
-    /** The first call with access in a process also sweeps orphaned staging, sparing the previous session's unsaved state; creates the user's fonts folder */
-    fun refreshAccess() {
-        hasAccess = store.hasAccess()
-        if (!hasAccess) return
-        write { fontsDir.mkdirs() }
-        if (!stagingSwept) {
-            stagingSwept = true
-            viewModelScope.launch {
-                withContext(io) { runCatching { store.recover() } }
-                    .onSuccess { recovered = it }
-                    .onFailure { Log.w(TAG, "recover failed", it) }
-            }
-        }
+    fun pickerReturned(result: Intent?) {
+        if (result == null) storageNotice = StorageNotice.HiddenFiles
+        refreshAccess(result)
+    }
+
+    fun onResume() {
+        if (!hasAccess || editing != null) return refreshAccess()
         viewModelScope.launch {
-            withContext(io) { runCatching { store.load() } }
-                .onSuccess { projects = it }
-                .onFailure { Log.w(TAG, "load failed", it) }
+            val valid = withContext(io) { runCatching { ProjectTree.verifyRoot() }.isSuccess }
+            if (!valid && hasAccess) refreshAccess()
         }
+    }
+
+    fun refreshAccess(result: Intent? = null) {
+        if (result != null) selectionResult = result
+        if (checking && result == null) return
+        if (checking || busy || baking > 0) {
+            recheck = true
+            return
+        }
+        checking = true
+        recheck = false
+        val grant = selectionResult
+        selectionResult = null
+        val reconnecting = !hasAccess
+        val live = editing
+        val original = projects.find { it.id == live?.id }
+        val snapshots = history.snapshots + listOfNotNull(live)
+        val needed = HashSet<String>()
+        pending?.layer?.file?.let { needed += it }
+        clip?.first?.file?.let { needed += it }
+        storage = StorageState.Checking
+        viewModelScope.launch {
+            val checkResult = withContext(io) {
+                runCatching {
+                    if (!ProjectTree.connect(getApplication(), grant)) return@runCatching null
+                    val [recovery, loaded] = store.initialize()
+                    snapshots.forEach { it.layers.mapNotNullTo(needed) { layer -> layer.file } }
+                    if (live != null) {
+                        val current = loaded.find { it.id == live.id }
+                        if (current != original && current?.copy(updated = live.updated) != live.persisted) throw IOException("Project changed")
+                        current?.let(store::verify)
+                        store.verifyImages(live.id, needed)
+                    } else if (needed.isNotEmpty()) store.verifyImages(0, needed)
+                    recovery to loaded
+                }
+            }
+            checking = false
+            if (recheck) {
+                refreshAccess()
+                return@launch
+            }
+            checkResult.onSuccess { data ->
+                if (data == null) storage = StorageState.Disconnected else {
+                    if (live == null) recovered = data.first
+                    projects = data.second
+                    storage = StorageState.Ready
+                    storageNotice = StorageNotice.Reconnect
+                    if (live != null && (reconnecting || flushRequested)) {
+                        autosave()
+                        if (flushRequested) flushAutosave()
+                    }
+                }
+            }.onFailure { e ->
+                storageNotice = when (e) {
+                    is ProjectTree.WrongFolder -> StorageNotice.WrongFolder
+                    is ProjectTree.RootUnavailable -> StorageNotice.RootUnavailable
+                    else -> StorageNotice.Reconnect
+                }
+                storage = if (e is ProjectTree.WrongFolder || e is SecurityException) StorageState.Disconnected else StorageState.Unavailable
+                if (storage == StorageState.Unavailable && e !is ProjectTree.RootUnavailable) error = e
+                Log.w(TAG, "storage", e)
+            }
+            resumeWork()
+        }
+    }
+
+    private fun resumeWork() {
+        if (busy || baking > 0 || checking) return
+        if (recheck) return refreshAccess()
+        val uri = external ?: return
+        if (!hasAccess || recovered != null || reducing != null || error != null) return
+        if (editing != null) {
+            closeEditor(save = dirty)
+            return
+        }
+        external = null
+        importImage(getApplication<Application>().contentResolver, uri, false)
     }
 
     fun rename(id: Long, name: String) {
+        if (editing != null) return
         val old = projects.firstOrNull { it.id == id } ?: return
-        val p = old.copy(name = name.trim().ifEmpty { old.name }) // updated untouched: list order kept
-        commit(projects.map { if (it.id == id) p else it }) { save(p) }
+        val title = name.trim()
+        if (title.isEmpty() || title == old.name) return
+        runBusy(io, "rename", { store.rename(old, title) }) { renamed ->
+            projects = projects.map { if (it.id == id) renamed else it }
+        }
     }
 
-    fun delete(ids: Set<Long>) = commit(projects.filterNot { it.id in ids }) { remove(ids) }
+    fun delete(ids: Set<Long>) {
+        if (editing != null) return
+        val selected = projects.filter { it.id in ids }
+        runBusy(io, "delete", { store.remove(selected) }) { projects = projects.filterNot { it.id in ids } }
+    }
+
+    suspend fun projectsBySize(source: List<Project>) = withContext(io) {
+        runCatching {
+            source.sortedByDescending { p ->
+                ensureActive()
+                store.projectBytes(p.id)
+            }
+        }
+    }
 
     fun cachedThumb(p: Project): ImageBitmap? = thumbs[p.thumbKey]
-    suspend fun thumb(p: Project): ImageBitmap? = cachedThumb(p) ?: withContext(io) { store.loadThumb(p.id)?.asImageBitmap() }?.also { thumbs.put(p.thumbKey, it) }
+    suspend fun thumb(p: Project): ImageBitmap? {
+        if (!hasAccess) return null
+        return cachedThumb(p) ?: withContext(io) { runCatching { store.loadThumb(p.id)?.asImageBitmap() } }
+            .onFailure { if (it is SecurityException) refreshAccess() }.getOrNull()?.also { thumbs.put(p.thumbKey, it) }
+    }
 
-    /** One by one in [ps] order, [onFile] on the main thread after each; a failure stops the rest */
-    fun export(ctx: Context, ps: List<Project>, s: ExportSettings, onFile: (File) -> Unit) =
-        runBusy(Dispatchers.IO, "export", { ps.forEach { p -> store.exportImage(ctx.applicationContext, p, s).let { f -> viewModelScope.launch { onFile(f) } } } }) { Feedback.done() }
+    fun export(ctx: Context, ps: List<Project>, s: ExportSettings, onFile: (PublishedExport) -> Unit) =
+        runBusy(io, "export", {
+            ps.forEach { p ->
+                val file = store.exportImage(ctx.applicationContext, p, s) { viewModelScope.coroutineContext.ensureActive() }
+                viewModelScope.launch { onFile(file) }
+            }
+        }) { Feedback.done() }
 
-    fun dismissError() { error = null }
+    fun dismissError() { error = null; resumeWork() }
 
     /** The user's answer to TooLarge: [reduce] → the reduction dialog at the fit */
     fun resolveTooLarge(reduce: Boolean) {
         val e = error as? TooLarge ?: return
         error = null
-        if (reduce) reducing = e.size to e.fit
+        if (reduce) reducing = e.size to e.fit else resumeWork()
     }
 
     /** The reduction dialog's answer: the import at [size]; null — dropped */
     fun resolveImport(size: Size?) {
         reducing = null
-        size?.let(reimport)
+        if (size == null) resumeWork() else reimport(size)
     }
 
-    fun open(p: Project) = runBusy(io, "open", { store.loadLayers(p).let { it to store.loadTiles(p, it) } }) { [bitmaps, ts] ->
+    fun open(p: Project) {
+        if (editing == null && p in projects) openProject(p, false)
+    }
+
+    private fun openProject(p: Project, restoring: Boolean) = runBusy(io, if (restoring) "recovery" else "open", { store.loadLayers(p).let { it to store.loadTiles(p, it) } }) { [bitmaps, ts] ->
+        if (restoring) recovered = null
         ts.forEach { tiles[it.id] = it }
         show(p, bitmaps.map { it?.asImageBitmap() })
     }
 
     /** Enters the list only after "Exit and save" */
-    fun create(width: Int, height: Int, img: Pair<Layer, Bitmap>? = null) {
+    fun create(width: Int, height: Int) {
+        if (hasAccess && recovered == null && editing == null && !busy) createProject(width, height, null)
+    }
+
+    private fun createProject(width: Int, height: Int, img: Pair<Layer, Bitmap>?) {
         val p = Project(System.currentTimeMillis(), uniqueName(LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmmss"))), width, height, layers = listOf(img?.first ?: Layer()))
         show(p, listOf(img?.second?.asImageBitmap()))
     }
 
-    /** A project opened before the dialog appeared is closed as in openExternal */
-    fun resolveRecovery(restore: Boolean) = whenBaked {
-        val r = recovered ?: return@whenBaked
-        recovered = null
-        if (restore) {
-            if (editing != null) closeEditor(save = dirty)
-            open(r)
-        } else {
-            // The recovery file stops referencing r's files before they're discarded
-            autosave()
-            flushAutosave()
+    fun resolveRecovery(restore: Boolean) {
+        val r = recovered ?: return
+        if (restore) openProject(r, true) else runBusy(io, "recovery", {
+            store.saveRecovery(null)
+        }) {
+            recovered = null
             write { discardStaged(r.layers.files()) }
         }
     }
@@ -291,49 +407,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** On the write queue (io): its staging file can't collide with an earlier sweep or save. As is: over the limits → TooLarge.
     [reduce]: only the header first, then the reduction dialog; both continue via reimport */
     private fun <T> runImport(resolver: ContentResolver, uri: Uri, reduce: Boolean, map: (Pair<Layer, Bitmap>) -> T, onOk: (T) -> Unit) {
+        if (!hasAccess || busy || recovered != null) return
         val load = { size: Size? -> runBusy(io, "import", { map(store.importImage(resolver, uri, size)) }, onOk) }
         reimport = load
         if (reduce) runBusy(Dispatchers.IO, "header", { resolver.imageSize(uri).let { it to fitted(it) } }) { reducing = it } else load(null)
     }
 
-    fun importImage(resolver: ContentResolver, uri: Uri, reduce: Boolean) = runImport(resolver, uri, reduce, { it }) { create(it.first.w, it.first.h, it) }
-
-    fun importPsd(resolver: ContentResolver, uri: Uri) = runBusy(io, "importPsd", { store.importPsd(resolver, uri) }) { r ->
-        r.tiles.forEach { tiles[it.id] = it }
-        val name = uniqueName(r.suggestedName ?: LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmmss")))
-        show(r.project.copy(name = name), r.bitmaps.map { it?.asImageBitmap() })
+    fun importImage(resolver: ContentResolver, uri: Uri, reduce: Boolean) {
+        if (editing == null) runImport(resolver, uri, reduce, { it }) { createProject(it.first.w, it.first.h, it) }
     }
 
-    /** refreshAccess() after closing and before import: the first staging sweep must be queued earlier, or onResume would delete the new project's file */
-    fun openExternal(resolver: ContentResolver, uri: Uri) = whenBaked {
-        if (busy) return@whenBaked
-        if (editing != null) closeEditor(save = dirty)
+    fun importPsd(resolver: ContentResolver, uri: Uri) {
+        if (editing != null) return
+        runBusy(io, "importPsd", { store.importPsd(resolver, uri) }) { r ->
+            r.tiles.forEach { tiles[it.id] = it }
+            val name = uniqueName(r.suggestedName ?: LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmmss")))
+            show(r.project.copy(name = name), r.bitmaps.map { it?.asImageBitmap() })
+        }
+    }
+
+    fun openExternal(uri: Uri) {
+        external = uri
         refreshAccess()
-        importImage(resolver, uri, false)
     }
 
     fun closeEditor(save: Boolean, asCopy: Boolean = false) = whenBaked {
-        cancelPending()
+        val old = editing ?: return@whenBaked
+        if (!hasAccess || busy || closing || recovered != null) return@whenBaked
+        closing = true
         autosaving?.cancel()
         autosaving = null
+        val now = System.currentTimeMillis()
+        val next = if (!save) null else (if (asCopy) old.copy(id = now, name = uniqueName("${old.name}_copy")) else old).copy(updated = now).persisted
         val imgs = layers
-        editing?.let { old ->
-            // History and released staging files go after save() moved the project's own; the recovery goes first and only after a successful save
-            val session = (history.clear() + old).flatMapTo(HashSet()) { it.layers.files() }.apply { addAll(doomed) }
+        val ts = tilesOf(old)
+        val original = projects.find { it.id == old.id }
+        runBusy(io, "close", {
+            if (next != null) store.save(next, original, imgs.map { it?.asAndroidBitmap() }, ts, old.id)
+            store.saveRecovery(null)
+        }) {
+            if (next != null) projects = listOf(next) + projects.filterNot { it.id == next.id }
+            val session = (history.clear() + old).flatMapTo(HashSet()) { it.layers.files() }
+            pending?.layer?.file?.let { session += it }
+            session.addAll(doomed)
+            clip?.first?.file?.let { session.remove(it) }
             doomed.clear()
-            if (save) {
-                val now = System.currentTimeMillis()
-                val e = (if (asCopy) old.copy(id = now, name = uniqueName("${old.name}_copy")) else old).copy(updated = now).persisted
-                val ts = tilesOf(e)
-                commit(listOf(e) + projects.filterNot { it.id == e.id }) { save(e, imgs.map { it?.asAndroidBitmap() }, ts, old.id); saveRecovery(null); discardStaged(session) }
-            } else write { saveRecovery(null); discardStaged(session) }
+            flushRequested = false
+            unsaved = null
+            pending = null
+            editing = null
+            layers = emptyList()
+            parked.evictAll()
+            tiles.clear()
+            regrown.clear()
+            edgeRun = null
+            write {
+                discardStaged(session)
+                if (next != null) prune(next)
+            }
         }
-        editing = null
-        layers = emptyList()
-        parked.evictAll()
-        tiles.clear()
-        regrown.clear()
-        edgeRun = null
     }
 
     fun addImage(resolver: ContentResolver, uri: Uri, reduce: Boolean) {
@@ -370,14 +502,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             onDone()
         }
         if (moved != null) return commit(moved, src)
-        if (render != null) return runBusy(Dispatchers.IO, "deformation", {
+        if (render != null) return runBusy(io, "deformation", {
             render()?.let { [bmp, rect] -> store.writeLayer(bmp, rect) }
         }) { result ->
             commit(result?.first ?: Layer(), result?.second)
         }
         val mask = mask(cur)
         val patch = patch(cur)
-        runBusy(Dispatchers.IO, "transform", { store.bakeLayer(p, cur, src, mask, patch, t) }) { [layer, bmp, rasters] ->
+        runBusy(io, "transform", { store.bakeLayer(p, cur, src, mask, patch, t) }) { [layer, bmp, rasters] ->
             rasters.forEach { tiles[it.id] = it }
             commit(layer, bmp)
         }
@@ -386,7 +518,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A new active layer at [i]: [layout] (built on the worker: one thread's) in [color] rendered by [t]. All off the canvas → none. [onDone] — once in or unneeded */
     fun addText(i: Int, layout: () -> TextLayout, color: Int, t: ContentTransform, opacity: Int, onDone: () -> Unit) {
         val p = editing ?: return
-        runBusy(Dispatchers.IO, "text", { layout().render(t, color, p.width, p.height)?.let { [bmp, r] -> store.writeLayer(bmp, r) } }) { r ->
+        runBusy(io, "text", { layout().render(t, color, p.width, p.height)?.let { [bmp, r] -> store.writeLayer(bmp, r) } }) { r ->
             r?.let { [l, bmp] -> putLayer(i, l.copy(opacity = opacity), bmp.asImageBitmap(), insert = true) }
             onDone()
         }
@@ -400,7 +532,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val imgs = layers
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
-        runBusy(Dispatchers.IO, tag, {
+        runBusy(io, tag, {
             p.layers.mapIndexed { i, l ->
                 kept(l)?.let { Triple(it, imgs[i], emptyList()) }
                     ?: store.bakeLayer(q, l, imgs[i]?.asAndroidBitmap(), ms[i], ps[i], t(l)).let { [b, bmp, ts] -> Triple(b.copy(visible = l.visible, opacity = l.opacity, blend = l.blend, id = l.id), bmp?.asImageBitmap(), ts) }
@@ -490,7 +622,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val bitmaps = layers.map { it?.asAndroidBitmap() }
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
-        runBusy(Dispatchers.IO, "merge", { store.mergeLayers(p, idx, bitmaps, ms, ps) }) { [layer, img] ->
+        runBusy(io, "merge", { store.mergeLayers(p, idx, bitmaps, ms, ps) }) { [layer, img] ->
             edit(p.copy(layers = p.layers.merged(idx, layer.copy(blend = p.layers[idx.first()].blend)), active = idx.first()), layers.merged(idx, img?.asImageBitmap()))
             onDone()
         }
@@ -513,7 +645,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun invertSelection() {
         val p = editing ?: return
         val s = p.selection ?: return
-        runBusy(Dispatchers.IO, "invert", { s.inverted(Rect(0, 0, p.width, p.height)) }) { select(it) }
+        runBusy(Dispatchers.Default, "invert", { s.inverted(Rect(0, 0, p.width, p.height)) }) { select(it) }
     }
 
     /** Grown by [grow], smoothed by [smooth], blurred by [blur], then placed by [t] as the frame its grown bounds [src] get; a step; nothing left — none.
@@ -532,7 +664,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val img = layers.getOrNull(i)?.asAndroidBitmap()
         val m = mask(l)
         val pt = patch(l)
-        runBusy(Dispatchers.IO, tag, { store.work(l, img, m, pt) }, onOk)
+        runBusy(io, tag, { store.work(l, img, m, pt) }, onOk)
     }
 
     /** Layer [i]'s pixels with any opacity as a selection, once its strokes are baked; off the main thread */
@@ -583,25 +715,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** With a selection, or a mask or patch — the part off the main thread; else the image as it lies, without opacity. Not in history.
     The file is copied on the write queue: a paste reads it after the copy */
-    fun copy(i: Int) {
+    fun copy(i: Int) = copyLayer(i, false)
+
+    private fun copyLayer(i: Int, cut: Boolean) {
         val p = editing ?: return
         val l = p.layers.getOrNull(i) ?: return
         val area = split(i)?.first ?: if (l.mask != null || l.patch != null) l.region() else null
         if (area != null) {
-            if (!area.isEmpty) crop(i, keep = true) { [c, _] -> c?.let { [cl, b] -> b?.let { keepClip(cl to it) } } }
+            if (!area.isEmpty) crop(i, keep = true, erase = cut) { [c, rest] ->
+                c?.let { [cl, b] -> b?.let { keepClip(cl to it) } }
+                if (rest != null) putRest(i, rest) else if (cut) clearLayer(i)
+            }
             return
         }
         val src = l.file ?: return
         val img = layers[i]?.asAndroidBitmap() ?: return
-        val dst = store.stagedName(File(src).extension)
-        write { copyLayer(p, src, dst) }
-        keepClip(Layer(dst, x = l.x, y = l.y, w = l.w, h = l.h, orient = l.orient) to img)
+        val dst = store.stagedName(src.substringAfterLast('.', "img"))
+        runBusy(io, "copy", { store.copyLayer(p, src, dst) }) {
+            keepClip(Layer(dst, x = l.x, y = l.y, w = l.w, h = l.h, orient = l.orient) to img)
+            if (cut) clearLayer(i)
+        }
     }
 
-    fun cut(i: Int) {
-        val [inside, _] = split(i) ?: return run { copy(i); clearLayer(i) }
-        if (!inside.isEmpty) crop(i, keep = true, erase = true) { [c, rest] -> c?.let { [cl, b] -> b?.let { keepClip(cl to it) } }; rest?.let { putRest(i, it) } }
-    }
+    fun cut(i: Int) = copyLayer(i, true)
 
     /** Only the selected part goes; the layer stays */
     fun clear(i: Int) {
@@ -659,7 +795,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val bitmaps = layers.map { it?.asAndroidBitmap() }
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
-        runBusy(Dispatchers.IO, "copy merged", { store.mergeLayers(p, p.layers.indices.filter { p.layers[it].visible }, bitmaps, ms, ps, p.selection) }) { [layer, img] ->
+        runBusy(io, "copy merged", { store.mergeLayers(p, p.layers.indices.filter { p.layers[it].visible }, bitmaps, ms, ps, p.selection) }) { [layer, img] ->
             if (img != null) keepClip(layer to img)
             onDone()
         }
@@ -671,7 +807,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val [c, img] = clip ?: return
         val src = c.file ?: return
         val l = if (c.x + c.w <= p.width && c.y + c.h <= p.height) c else c.copy(x = (p.width - c.w) / 2, y = (p.height - c.h) / 2)
-        val dst = store.stagedName(File(src).extension)
+        val dst = store.stagedName(src.substringAfterLast('.', "img"))
         runBusy(io, "paste", { store.copyLayer(p, src, dst); PendingImage(l.copy(file = dst, id = newLayerId()), img, above + 1) }) { pending = it }
     }
 
@@ -684,6 +820,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Baked off the main thread in order; a history step (the Selection brush's joins the selection). [onDone] (main thread) — once shown or dropped */
     fun stroke(s: Stroke, onDone: () -> Unit) {
+        if (!hasAccess || closing) return onDone()
         strokes.addLast(s to onDone)
         if (strokes.size == 1) bakeNext()
     }
@@ -722,7 +859,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val cut = edgePx(i)?.takeIf { drawn.edges != null && it.layer.hasImage }
         // A stroke past the layer: the layer grows to hold it first
         bakeOff({
-            val g = s.room(at, e.width, e.height)?.let { store.grownLayer(at, base, m, p, it) }
+            val g = s.room(at, e.width, e.height)?.let { rect -> withContext(io) { store.grownLayer(at, base, m, p, rect) } }
             g to (g?.let { s.rebased(at, it.first) } ?: s).bake(g?.first ?: at, g?.second ?: base, m.takeIf { g == null }, p.takeIf { g == null }, store.stagedName(MASK),
                 store.stagedName(PATCH), cut)
         }) { [g, r] -> putStroke(s, l, g, r, cut) }
@@ -737,9 +874,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** [put] false — what it was done over changed meanwhile: the stroke goes again */
-    private fun <T> bakeOff(work: () -> T, put: (T) -> Boolean) {
+    private fun <T> bakeOff(work: suspend () -> T, put: (T) -> Boolean) {
         viewModelScope.launch {
-            val r = withContext(Dispatchers.Default) { runCatching(work) }
+            val r = withContext(Dispatchers.Default) { runCatching { work() } }
             r.onFailure { reportFailure("stroke", it) }
             if (r.isSuccess && !put(r.getOrThrow())) bakeNext() else baked()
         }
@@ -770,6 +907,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun baked() {
         strokes.removeFirst().second()
         if (strokes.isNotEmpty()) bakeNext() else afterBake.toList().also { afterBake.clear() }.forEach { it() }
+        resumeWork()
     }
 
     fun undo() = whenBaked { travel(back = true) }
@@ -786,7 +924,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val need = target.layers.mapNotNull { it.file }
         need.forEach { f -> if (f !in have) parked[f]?.let { have[f] = it } }
         val go = { bitmaps: List<Bitmap?> -> history.step(back, now); show(target, bitmaps.map { it?.asImageBitmap() }) }
-        if (need.all { it in have }) go(store.loadLayers(target, have)) else runBusy(Dispatchers.IO, "history", { store.loadLayers(target, have) }, go)
+        if (need.all { it in have }) go(store.loadLayers(target, have)) else runBusy(io, "history", { store.loadLayers(target, have) }, go)
     }
 
     /** Single entry for history edits (open/create/Undo/Redo go to show); once per completed edit. Its new rasters must be in [tiles] by then: a step weighs them */
@@ -855,17 +993,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The pending recovery write goes into the queue now (leaving the screen): the LATEST state, then the files released meanwhile are discarded */
     fun flushAutosave() {
+        if (closing || recovered != null) return
         val job = autosaving ?: return
         job.cancel()
         autosaving = null
+        flushRequested = !hasAccess
+        if (flushRequested) return
         val gone = doomed.toList().also { doomed.clear() }
-        write { val u = unsaved; saveRecovery(u?.first, u?.second.orEmpty()); discardStaged(gone) }
+        val u = unsaved
+        write { saveRecovery(u?.first, u?.second.orEmpty()); discardStaged(gone) }
     }
 
     /** Files are immutable and live while any state references them. A staged one no state needs goes after the next recovery write (at once while the dialog is pending).
     Project (non-staging) files are left to save()'s pruning */
     private fun release(names: Collection<String>) {
         val used = (history.snapshots + listOfNotNull(editing)).flatMapTo(HashSet()) { it.layers.files() }
+        pending?.layer?.file?.let { used += it }
+        clip?.first?.file?.let { used += it }
         pending?.rest?.first?.let { used += listOfNotNull(it.mask, it.patch) }
         tiles.keys.retainAll(used)
         val free = names.filter { it !in used }

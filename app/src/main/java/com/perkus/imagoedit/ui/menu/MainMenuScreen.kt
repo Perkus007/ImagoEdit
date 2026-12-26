@@ -1,9 +1,9 @@
 package com.perkus.imagoedit.ui.menu
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,9 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -32,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
@@ -39,54 +45,108 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
 import com.perkus.imagoedit.AppViewModel
 import com.perkus.imagoedit.R
+import com.perkus.imagoedit.StorageNotice
+import com.perkus.imagoedit.StorageState
+import com.perkus.imagoedit.data.AppSettings
+import com.perkus.imagoedit.data.BoolOption
+import com.perkus.imagoedit.data.EnumOption
 import com.perkus.imagoedit.data.ExportSettings
 import com.perkus.imagoedit.data.Project
+import com.perkus.imagoedit.data.ProjectTree.FOLDER_NAME
+import com.perkus.imagoedit.data.PublishedExport
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppTitle
 import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.common.Bar
-import com.perkus.imagoedit.ui.common.BusyOverlay
 import com.perkus.imagoedit.ui.common.DIALOG_W
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.IconBtn
+import com.perkus.imagoedit.ui.common.LocalFrame
+import com.perkus.imagoedit.ui.common.MenuBtn
+import com.perkus.imagoedit.ui.common.MenuItem
 import com.perkus.imagoedit.ui.common.OkCancel
+import com.perkus.imagoedit.ui.common.Popover
+import com.perkus.imagoedit.ui.common.ReportBusyOperation
 import com.perkus.imagoedit.ui.common.TextInputDialog
+import com.perkus.imagoedit.ui.common.anchored
+import com.perkus.imagoedit.ui.common.dismissOnPress
 import com.perkus.imagoedit.ui.common.rememberCheckerBrush
 import com.perkus.imagoedit.ui.theme.BarBg
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.BtnRed
 import com.perkus.imagoedit.ui.theme.SmallShape
-import java.io.File
+import com.perkus.imagoedit.ui.theme.TranslucentGray
+import com.perkus.imagoedit.ui.theme.Yellow
+import kotlinx.coroutines.delay
+import java.text.Collator
+import kotlin.time.Duration.Companion.seconds
 
 private const val EXPORT_COLS = 2 // колонок под панелью экспорта
+
+private enum class ProjectSort(val label: Int, val primary: Int, val reverse: Int) {
+    Date(R.string.project_sort_date, R.string.sort_newest, R.string.sort_oldest),
+    Name(R.string.project_sort_name, R.string.sort_az, R.string.sort_za),
+    Size(R.string.project_sort_size, R.string.sort_larger, R.string.sort_smaller);
+
+    val defaultDescending get() = this != Name
+}
 
 private fun Set<Long>.toggled(id: Long) = if (id in this) this - id else this + id
 
 @Composable
-fun MainMenuScreen(vm: AppViewModel) {
+fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
     var showNew by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Project?>(null) }
     var selected by remember { mutableStateOf<Set<Long>?>(null) } // null — normal, Set — delete mode
     var exporting by remember { mutableStateOf(false) }
     var exportIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var exportSettings by remember { mutableStateOf(ExportSettings()) }
-    var exported by remember { mutableStateOf(emptyList<File>()) }
+    var exported by remember { mutableStateOf(emptyList<PublishedExport>()) }
     var showSettings by rememberSaveable { mutableStateOf(false) } // survives recreation (language change)
     val appContext = LocalContext.current.applicationContext // export may outlive the Activity
+    val [sort, directions] = remember(appContext) {
+        val settings = AppSettings(appContext)
+        EnumOption(settings, "projectSort", ProjectSort.entries) to ProjectSort.entries.associateWith {
+            BoolOption(settings, "projectSortDescending.${it.name}", it.defaultDescending)
+        }
+    }
+    val grid = rememberLazyGridState()
+    val source = vm.projects
+    val order = sort.value
+    val ordered = when (order) {
+        ProjectSort.Date -> source
+        ProjectSort.Name -> remember(source) {
+            val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
+            source.sortedWith { a, b -> collator.compare(a.name, b.name) }
+        }
+        ProjectSort.Size -> if (!vm.hasAccess) null else key(source) {
+            produceState<List<Project>?>(null) {
+                vm.projectsBySize(source).onSuccess { value = it }.onFailure {
+                    sort.value = ProjectSort.Date
+                    vm.reportFailure("projectSize", it)
+                }
+            }.value
+        }
+    }
+    val projects = if (directions.getValue(order).value == order.defaultDescending) ordered else ordered?.asReversed()
     val checker = rememberCheckerBrush(4.dp)
     val pickImage = rememberImagePicker(vm::importImage, vm::importPsd)
     val ready = selected == null && !exporting && !vm.busy
     val idle = vm.hasAccess && ready
+    var sortMenu by remember(idle) { mutableStateOf<Rect?>(null) }
+    BackHandler(sortMenu != null) { sortMenu = null }
+    if (vm.hasAccess && vm.busy && !vm.renamingProject && !exporting) ReportBusyOperation()
 
     // The bar overlays the grid: the export panel may cover it and takes the whole height
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -98,8 +158,10 @@ fun MainMenuScreen(vm: AppViewModel) {
         val step = (w - gap) / cols
         val gridCols = if (exporting && cols > EXPORT_COLS) cols - EXPORT_COLS else cols
         Bar {
-            IconBtn(AppIcons.Settings, ready) { showSettings = true }
+            IconBtn(AppIcons.Settings, ready || !vm.hasAccess) { showSettings = true }
             AppTitle(Modifier.weight(1f))
+            if (idle) MenuBtn(AppIcons.Funnel, sortMenu != null) { sortMenu = it }
+            else IconBtn(AppIcons.Funnel, false) {}
             IconBtn(AppIcons.Add, idle) { showNew = true }
             IconBtn(AppIcons.AddImage, idle, pickImage)
             IconBtn(AppIcons.FileUp, idle) { exportIds = emptySet(); exporting = true }
@@ -108,16 +170,21 @@ fun MainMenuScreen(vm: AppViewModel) {
 
         Box(Modifier.fillMaxSize().padding(top = BAR_H)) {
             if (!vm.hasAccess) {
-                AccessWarning(Modifier.align(Alignment.Center))
+                if (vm.error == null) StorageCard(vm, connect, Modifier.align(Alignment.Center))
                 return@Box
             }
 
+            if (projects == null) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+                return@Box
+            }
             LazyVerticalGrid(
                 GridCells.Fixed(gridCols), Modifier.fillMaxSize(),
+                state = grid,
                 contentPadding = PaddingValues(16.dp, 16.dp, with(density) { (w - gridCols * step).toDp() }, if (selected == null) 16.dp else 140.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), overscrollEffect = null
             ) {
-                items(vm.projects, key = { it.id }) { p ->
+                items(projects, key = { it.id }) { p ->
                     val frame = when {
                         selected?.contains(p.id) == true -> BtnRed
                         exporting && p.id in exportIds -> BtnGreen
@@ -131,12 +198,10 @@ fun MainMenuScreen(vm: AppViewModel) {
                             else -> selected = s.toggled(p.id)
                         }
                     },
-                        onRename = { if (selected == null) renaming = p }
+                        onRename = { if (selected == null && !vm.busy) renaming = p }
                     )
                 }
             }
-
-            if (vm.busy && !exporting) BusyOverlay()
 
             selected?.let { sel ->
                 DialogCard(stringResource(R.string.delete_projects), Modifier.align(Alignment.BottomCenter).padding(16.dp).width(DIALOG_W)) {
@@ -157,8 +222,42 @@ fun MainMenuScreen(vm: AppViewModel) {
                     .width(with(density) { (minOf(EXPORT_COLS, cols) * step - gap).toDp() })
             )
         }
+        Box(Modifier.fillMaxSize().dismissOnPress { sortMenu = null })
+        sortMenu?.let { anchor ->
+            Popover(anchor, { sortMenu = null }, Modifier.anchored(anchor, LocalFrame.current) { a, width, _ ->
+                Offset(a.center.x - width / 2f, a.bottom)
+            }) {
+                Text(stringResource(R.string.project_sort), Modifier.align(Alignment.CenterHorizontally),
+                    fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                ProjectSort.entries.forEach { option ->
+                    val active = option == order
+                    val direction = directions.getValue(option)
+                    fun select(descending: Boolean) {
+                        if (active && direction.value == descending) return
+                        if (direction.value != descending) direction.value = descending
+                        if (!active) sort.value = option
+                        grid.requestScrollToItem(0)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        @Composable
+                        fun SortButton(label: Int, descending: Boolean) {
+                            Box(Modifier.weight(1f)) {
+                                MenuItem(stringResource(label), selected = active && direction.value == descending,
+                                    onClick = { select(descending) }) {}
+                            }
+                        }
+                        Text(stringResource(option.label), Modifier.weight(1f)
+                            .then(if (active) Modifier.background(TranslucentGray, SmallShape) else Modifier)
+                            .padding(horizontal = 8.dp, vertical = 6.dp), fontSize = 14.sp, maxLines = 1)
+                        SortButton(option.primary, option.defaultDescending)
+                        SortButton(option.reverse, !option.defaultDescending)
+                    }
+                }
+            }
+        }
     }
     if (showSettings) SettingsScreen { showSettings = false }
+    if (!vm.hasAccess) return
     if (showNew) CanvasSizeDialog(R.string.new_project, 1024, 1024, onDismiss = { showNew = false }) { w, h -> showNew = false; vm.create(w, h) }
     renaming?.let { p -> TextInputDialog(p.name, onDismiss = { renaming = null }) { vm.rename(p.id, it); renaming = null } }
 }
@@ -182,17 +281,69 @@ private fun Modifier.centeredBorder(width: Dp, color: Color) = drawWithCache {
 }
 
 @Composable
-private fun AccessWarning(modifier: Modifier) {
-    val context = LocalContext.current
-    DialogCard(stringResource(R.string.no_access_title), modifier.width(DIALOG_W)) {
-        Text(stringResource(R.string.no_access_text), fontSize = 14.sp, textAlign = TextAlign.Center)
-        DialogButton(stringResource(R.string.grant_access), BtnGreen, Modifier.fillMaxWidth()) { context.openAccessSettings() }
+internal fun StorageCard(vm: AppViewModel, connect: () -> Unit, modifier: Modifier = Modifier) {
+    if (vm.storage == StorageState.Checking) {
+        CircularProgressIndicator(modifier)
+        return
     }
-}
-
-/** This app's access page; missing on some firmwares → the app list */
-private fun Context.openAccessSettings() {
-    try {
-        startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:$packageName".toUri()))
-    } catch (_: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+    val message = when (vm.storageNotice) {
+        StorageNotice.Setup -> R.string.no_access_text
+        StorageNotice.WrongFolder -> R.string.access_wrong
+        StorageNotice.HiddenFiles -> R.string.access_hidden
+        StorageNotice.Reconnect, StorageNotice.RootUnavailable -> when {
+            vm.dirty || vm.pending != null -> R.string.access_unsaved
+            vm.storageNotice == StorageNotice.RootUnavailable -> R.string.no_access_text
+            else -> R.string.access_lost
+        }
+    }
+    val mainMenu = vm.editing == null
+    val unsaved = message == R.string.access_unsaved
+    val bodyId = if (unsaved) R.string.access_lost else message
+    val body = stringResource(bodyId)
+    val note = when (message) {
+        R.string.no_access_text -> stringResource(R.string.access_create)
+        R.string.access_unsaved -> stringResource(R.string.access_unsaved)
+        else -> null
+    }
+    val text = buildAnnotatedString {
+        append(body)
+        if (mainMenu || bodyId == R.string.access_lost) {
+            val start = body.indexOf(FOLDER_NAME)
+            if (start >= 0) addStyle(SpanStyle(color = BtnGreen), start, start + FOLDER_NAME.length)
+        }
+        if (note != null) {
+            val highlight = unsaved || mainMenu
+            append(if (highlight) "\n" else " ")
+            val start = length
+            append(note)
+            if (highlight) addStyle(SpanStyle(color = if (unsaved) BtnRed else Yellow), start, length)
+        }
+    }
+    Column(modifier.width(DIALOG_W), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        key(message) {
+            DialogCard(stringResource(R.string.no_access_title), Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                Text(text, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    fontSize = 14.sp, textAlign = TextAlign.Center)
+                DialogButton(stringResource(R.string.grant_access), BtnGreen, Modifier.fillMaxWidth(), onClick = connect)
+            }
+        }
+        DialogCard(null, Modifier.fillMaxWidth()) {
+            val context = LocalContext.current
+            var copyEvent by remember { mutableStateOf<Any?>(null) }
+            val copied = copyEvent != null
+            if (copied) LaunchedEffect(copyEvent) {
+                delay(3.seconds)
+                copyEvent = null
+            }
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(FOLDER_NAME, Modifier.weight(1f), color = Color.White,
+                    fontSize = 16.sp, textAlign = TextAlign.Center)
+                DialogButton(stringResource(if (copied) R.string.copied else R.string.copy),
+                    if (copied) BtnGreen else TranslucentGray, Modifier.weight(1f)) {
+                    context.copyToClipboard(FOLDER_NAME, FOLDER_NAME, showToast = false, feedback = !mainMenu)
+                    copyEvent = Any()
+                }
+            }
+        }
+    }
 }

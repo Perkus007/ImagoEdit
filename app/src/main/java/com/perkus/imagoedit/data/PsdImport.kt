@@ -1026,14 +1026,11 @@ private fun ProjectStore.decodeComposite(src: File, doc: PsdDocument): Pair<Laye
 
 internal fun ProjectStore.importPsd(resolver: ContentResolver, uri: Uri): ImportedPsd {
     val suggestedName = resolver.psdName(uri)
-    val src = newStaged("psd")
+    val src = scratch(resolver, uri)
     val createdFiles = ArrayList<String>()
     val createdBitmaps = ArrayList<Bitmap>()
     val createdTiles = ArrayList<Tiles>()
     try {
-        resolver.openInputStream(uri)?.use { inp -> src.outputStream().use { inp.copyTo(it, IO_BUFFER) } }
-            ?: throw IOException("Cannot open PSD file")
-
         val doc = parsePsd(src)
         val outLayers = ArrayList<Layer>()
         val outBitmaps = ArrayList<Bitmap?>()

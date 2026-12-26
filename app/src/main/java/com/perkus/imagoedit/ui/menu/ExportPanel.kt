@@ -48,14 +48,14 @@ import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
 import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
-import java.io.File
+import com.perkus.imagoedit.data.PublishedExport
 
 private const val VISIBLE_FILES = 5 // строк списка файлов без прокрутки
 private val FILE_ROW = 20.sp // высота строки списка: в sp, растёт с размером шрифта
 
 /** Non-modal: the grid stays interactive. [files] — exported, newest first */
 @Composable
-fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<File>, onChange: (ExportSettings) -> Unit, onCancel: () -> Unit, onExport: () -> Unit, modifier: Modifier = Modifier) {
+fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<PublishedExport>, onChange: (ExportSettings) -> Unit, onCancel: () -> Unit, onExport: () -> Unit, modifier: Modifier = Modifier) {
     var info by remember { mutableStateOf(false) }
     val canExport = count > 0
     val list = rememberLazyListState()
@@ -85,8 +85,8 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<File>,
                     items(files) { f ->
                         // Extension apart: a long name is cut, the extension stays
                         Row(Modifier.height(rowH), verticalAlignment = Alignment.CenterVertically) {
-                            Text(f.nameWithoutExtension, Modifier.weight(1f, fill = false), fontSize = 14.sp, lineHeight = FILE_ROW, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(".${f.extension}", color = BtnGreen, fontSize = 14.sp, lineHeight = FILE_ROW, maxLines = 1)
+                            Text(f.displayName.substringBeforeLast('.'), Modifier.weight(1f, fill = false), fontSize = 14.sp, lineHeight = FILE_ROW, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(".${f.displayName.substringAfterLast('.')}", color = BtnGreen, fontSize = 14.sp, lineHeight = FILE_ROW, maxLines = 1)
                         }
                     }
                 }

@@ -9,7 +9,7 @@ import android.graphics.RectF
 import android.graphics.Region
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
-import java.io.File
+import java.io.OutputStream
 import java.io.IOException
 import java.util.Collections
 import java.util.WeakHashMap
@@ -265,4 +265,4 @@ internal inline fun <T> Bitmap.withLanczosPixels(block: (Bitmap) -> T): T {
 fun levelFor(k: Float) = if (k >= 1f) 0 else floor(log2(1f / k)).toInt()
 
 /** Lossless: the file decodes exactly to these pixels */
-fun Bitmap.writePng(f: File) = f.outputStream().buffered(IO_BUFFER).use { if (!compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("PNG encode failed") }
+fun Bitmap.writePng(out: OutputStream) { if (!compress(Bitmap.CompressFormat.PNG, 100, out)) throw IOException("PNG encode failed") }

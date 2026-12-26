@@ -120,9 +120,9 @@ fun Popover(anchor: Rect, onDismiss: () -> Unit, modifier: Modifier, content: @C
 fun PopoverCard(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) =
     Surface(modifier, POPOVER_SHAPE, Color.White, Color.Black) { Column(Modifier.padding(8.dp), Arrangement.spacedBy(4.dp), content = content) }
 
-/** Fullscreen dialog centered and lifted above the keyboard by Compose: the cutout and IME don't shift it. [busy] — indicator over the card */
+/** Fullscreen dialog centered and lifted above the keyboard by Compose: the cutout and IME don't shift it. */
 @Composable
-fun CenteredDialog(onDismiss: () -> Unit, busy: Boolean = false, content: @Composable () -> Unit) =
+fun CenteredDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) =
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         DisposableEffect(window) {
@@ -159,15 +159,15 @@ fun CenteredDialog(onDismiss: () -> Unit, busy: Boolean = false, content: @Compo
                         .consumeTaps()
                 ) { content() }
             }
-            if (busy) BusyOverlay()
+            BusyOverlay()
         }
     }
 
 /** [width] null — wraps content; fillMaxWidth buttons stretch to the widest element */
 @Composable
-fun AppDialog(title: String?, onDismiss: () -> Unit, width: Dp? = DIALOG_W, borderColor: Color? = null, busy: Boolean = false,
+fun AppDialog(title: String?, onDismiss: () -> Unit, width: Dp? = DIALOG_W, borderColor: Color? = null,
     titleEnd: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
-    CenteredDialog(onDismiss, busy) { DialogCard(title, if (width != null) Modifier.width(width) else Modifier.width(IntrinsicSize.Max), titleEnd, borderColor, content) }
+    CenteredDialog(onDismiss) { DialogCard(title, if (width != null) Modifier.width(width) else Modifier.width(IntrinsicSize.Max), titleEnd, borderColor, content) }
 
 /** [newLines] — Enter types a new line, only OK finishes */
 @Composable
@@ -237,7 +237,7 @@ fun ErrorDialog(error: Throwable, onDismiss: () -> Unit) {
                 error is OutOfMemoryError || error.cause is OutOfMemoryError -> stringResource(R.string.out_of_memory)
                 error is BadImageSize -> stringResource(R.string.bad_size, error.width, error.height, MIN_SIDE, MAX_SIDE)
                 error is BadPsdSize -> stringResource(R.string.psd_import_error, error.width, error.height, error.width.toLong() * error.height / 1e6f)
-                error is ExportError -> error.cause?.message ?: error.cause?.javaClass?.simpleName.orEmpty()
+                error is ExportError -> stringResource(R.string.operation_failed, "${error.format.label} — ${error.cause?.message ?: error.cause?.javaClass?.simpleName.orEmpty()}")
                 error is ImageDecoder.DecodeException -> stringResource(R.string.open_failed)
                 else -> stringResource(R.string.operation_failed, error.message ?: error.javaClass.simpleName)
             },

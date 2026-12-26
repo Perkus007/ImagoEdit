@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.data
 
+import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -10,7 +11,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.RegionIterator
-import android.os.Environment
+import android.os.storage.StorageManager
 import android.webkit.MimeTypeMap
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withSave
@@ -18,9 +19,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.io.IOException
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -32,79 +31,151 @@ private const val RECOVERY = "recovery.json" // несохранённое со�
 private fun Layer.toJson() = JSONObject().put("file", file).put("visible", visible).put("x", x).put("y", y).put("w", w).put("h", h).put("opacity", opacity).put("blend", blend.name)
     .put("orient", orient).put("mask", mask).put("patch", patch).put("id", id)
 
-private fun JSONObject.toLayer() = Layer(optString("file").ifEmpty { null }, optBoolean("visible", true), optInt("x"), optInt("y"), optInt("w"), optInt("h"), optInt("opacity", MAX_OPACITY),
+private fun JSONObject.toLayer(index: Int) = Layer(optString("file").ifEmpty { null }, optBoolean("visible", true), optInt("x"), optInt("y"), optInt("w"), optInt("h"), optInt("opacity", MAX_OPACITY),
     optString("blend").let { n -> Blend.entries.firstOrNull { it.name == n } } ?: Blend.NORMAL, optInt("orient"), optString("mask").ifEmpty { null }, optString("patch").ifEmpty { null },
-    optLong("id", newLayerId()))
+    optLong("id", -1L - index))
 
 private fun Project.toJson() = JSONObject().put("name", name).put("w", width).put("h", height).put("updated", updated)
     .put("layers", JSONArray(layers.map { it.toJson() }))
 
 private fun JSONObject.toProject(id: Long): Project {
-    val layers = optJSONArray("layers")?.let { a -> List(a.length()) { a.getJSONObject(it).toLayer() } }.orEmpty()
+    val layers = optJSONArray("layers")?.let { a -> List(a.length()) { a.getJSONObject(it).toLayer(it) } }.orEmpty()
     return Project(id, getString("name"), getInt("w"), getInt("h"), optLong("updated", id), layers.ifEmpty { listOf(Layer()) })
 }
 
-/** fsync, then an atomic swap: a failure at any moment leaves the previous version intact */
-internal fun File.writeAtomic(text: String) {
-    val tmp = File(parentFile, "$name.tmp")
-    FileOutputStream(tmp).use { it.write(text.toByteArray()); it.fd.sync() }
-    Files.move(tmp.toPath(), toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-}
+private fun parseProject(text: String, id: Long? = null): Project? = try {
+    val json = JSONObject(text)
+    val project = json.toProject(id ?: json.getLong("id"))
+    project.takeIf {
+        json.has("name") && json.optJSONArray("layers") != null && it.width > 0 && it.height > 0 &&
+            it.layers.files().all(::childName)
+    }
+} catch (_: JSONException) { null }
 
-private fun Project.tileIds() = layers.flatMapTo(HashSet()) { listOfNotNull(it.mask, it.patch) }
+private var initialSweepCompleted = false
 
-/** Projects, staging, user fonts */
-@Suppress("DEPRECATION") // standard with MANAGE_EXTERNAL_STORAGE
-val appDir: File get() = File(Environment.getExternalStorageDirectory(), ".imagoedit")
+class ProjectStore(app: Application) {
+    internal val cacheDir: File = app.cacheDir
+    internal val storage: StorageManager = app.getSystemService(StorageManager::class.java)
+    private val root get() = ProjectTree.root
+    private val staging get() = ProjectTree.staging
+    private var recorded: Project? = null
+    private val thumbnails = HashMap<Long, ProjectTree.Entry>()
+    private val sizes = HashMap<Long, Long>()
 
-/** No index: project folders can be copied, moved, deleted by hand */
-class ProjectStore {
-    private val root = appDir
+    private fun dirOf(id: Long) = root[id.toString()]?.children()
+    private fun layersDir(id: Long) = dirOf(id)?.get("layers")?.children()
 
-    private fun dirOf(id: Long) = File(root, id.toString())
+    fun projectBytes(id: Long) = sizes.getOrPut(id) { dirOf(id)?.totalBytes() ?: throw IOException(id.toString()) }
 
-    private fun layersDir(id: Long) = File(dirOf(id), "layers")
-
-    // New files land here; non-numeric name → load() skips it; same root → moving into a project is a rename
-    private val staging = File(root, ".staging")
-
-    private val recovery = File(staging, RECOVERY)
-    private var recorded: Project? = null // write queue only
-
-    fun hasAccess() = Environment.isExternalStorageManager()
-
-    /** id from the folder name. Folders without a valid project.json are skipped, untouched. I/O errors propagate: a failed read mustn't look like "no projects" */
-    fun load(): List<Project> = root.listFiles { f -> f.isDirectory }.orEmpty().mapNotNull { d ->
-        val id = d.name.toLongOrNull() ?: return@mapNotNull null
-        val meta = File(d, META).takeIf { it.exists() } ?: return@mapNotNull null
-        try { JSONObject(meta.readText()).toProject(id) } catch (_: JSONException) { null }
-    }.sortedByDescending { it.updated }
-
-    /** images == null → the thumbnail stays. A failure at any step leaves the previous description intact. [origin] — supplies layers outside staging
-    (the source of a copy, else p); [tiles] — p's masks and patches, unwritten ones first */
-    fun save(p: Project, images: List<Bitmap?>? = null, tiles: List<Tiles> = emptyList(), origin: Long = p.id) {
-        val dir = dirOf(p.id).apply { mkdirs() }
-        writeTiles(tiles, origin)
-        placeLayers(p, origin) // project.json never references a missing file
-        File(dir, META).writeAtomic(p.toJson().toString(2))
-        pruneLayers(p) // old files go only once the new description is on disk
-        // Thumbnail last: its failure mustn't drop the project
-        images?.let { writeThumb(p, it, tiles) }
+    fun initialize(): Pair<Project?, List<Project>> {
+        thumbnails.clear()
+        sizes.clear()
+        ProjectTree.initialize()
+        CorrectionTemplate.repair()
+        staging.repair({ it == RECOVERY }) { _, text -> parseProject(text)?.let { complete(it, true) } == true }
+        val recovered = staging.file(RECOVERY)?.let { parseProject(it.text()) ?: throw IOException(RECOVERY) }
+        if (recovered != null && !complete(recovered, true)) throw IOException(RECOVERY)
+        val projects = load()
+        if (!initialSweepCompleted) {
+            val keep = recovered?.layers?.files().orEmpty().toSet()
+            staging.clearPartials()
+            discardStaged(staging.all.map { it.name }.filterNot { it in keep })
+            initialSweepCompleted = true
+        }
+        recorded = recovered
+        return recovered to projects
     }
 
-    fun remove(ids: Set<Long>) = ids.forEach { dirOf(it).deleteRecursively() }
+    private fun complete(p: Project, staged: Boolean) = p.layers.files().all { name ->
+        val file = if (staged) staging.file(name) else null
+        ((file ?: layersDir(p.id)?.file(name))?.size ?: 0L) > 0
+    }
 
-    /** Display only → HARDWARE (no getPixels/compress) */
-    fun loadThumb(id: Long): Bitmap? = File(dirOf(id), THUMB).takeIf { it.exists() }
-        ?.let { BitmapFactory.decodeFile(it.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }) }
+    fun verify(p: Project) {
+        if (!complete(p, false)) throw IOException(META)
+    }
 
-    private fun stagedFile(name: String) = File(staging.apply { mkdirs() }, name)
+    fun verifyImages(id: Long, images: Collection<String>) {
+        images.forEach { if ((layerFile(id, it).size ?: 0L) <= 0L) throw IOException(it) }
+    }
 
-    /** Extension is cosmetic (format by content). A changed layer is always written under a NEW name */
-    fun newStaged(mime: String?) = stagedFile(stagedName(MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img"))
+    private fun load(): List<Project> = root.all.sortedByDescending { it.modified }.mapNotNull { entry ->
+        val id = entry.name.toLongOrNull() ?: return@mapNotNull null
+        if (!entry.directory || id.toString() != entry.name) return@mapNotNull null
+        val dir = entry.children()
+        dir.clearPartials { it == THUMB }
+        dir.repair({ it == META }) { _, text -> parseProject(text, id)?.let { complete(it, false) } == true }
+        dir[THUMB]?.takeUnless { it.directory }?.let { thumbnails[id] = it }
+        val meta = dir[META]?.takeUnless { it.directory } ?: return@mapNotNull null
+        parseProject(meta.text(), id)
+    }.sortedWith(compareByDescending<Project> { it.updated }.thenByDescending { it.id })
 
-    /** No I/O: the name may be handed out before the write queue creates the file */
+    private fun checkOriginal(p: Project) {
+        val text = dirOf(p.id)?.file(META)?.text() ?: throw IOException(META)
+        if (parseProject(text, p.id) != p) throw IOException("Project changed")
+    }
+
+    fun rename(original: Project, title: String): Project {
+        val dir = dirOf(original.id) ?: throw IOException(META)
+        val renamed = original.copy(name = title)
+        sizes.remove(original.id)
+        dir.replace(META, renamed.toJson().toString(2), expected = { parseProject(it, original.id) == original }) {
+            parseProject(it, original.id) == renamed
+        }
+        return renamed
+    }
+
+    fun save(p: Project, original: Project?, images: List<Bitmap?>, tiles: List<Tiles>, origin: Long) {
+        original?.let(::checkOriginal)
+        val dir = root.folder(p.id.toString())
+        sizes.remove(p.id)
+        if (original?.id != p.id) check(dir.all.all { it.name == "layers" && it.directory })
+        val dest = dir.folder("layers")
+        dest.clearPartials()
+        writeTiles(tiles, origin)
+        for (name in p.layers.files()) {
+            val existing = dest.file(name)
+            if (existing == null) {
+                dest.copy(layerFile(origin, name), name)
+            } else {
+                val source = staging.file(name) ?: if (origin != p.id) layersDir(origin)?.file(name) else null
+                check((existing.size ?: 0L) > 0 && (source == null || source.size == existing.size))
+            }
+        }
+        check(complete(p, false))
+        dir.replace(META, p.toJson().toString(2)) { parseProject(it, p.id) != null }
+        thumbnails.remove(p.id)
+        runCatching { writeThumb(p, images, tiles) }.onFailure { android.util.Log.w("ProjectStore", THUMB, it) }
+        dir[THUMB]?.takeUnless { it.directory }?.let { thumbnails[p.id] = it }
+    }
+
+    fun prune(p: Project) {
+        checkOriginal(p)
+        val used = p.layers.files().toSet()
+        val dir = layersDir(p.id) ?: return
+        sizes.remove(p.id)
+        dir.all.filter { !it.directory && ProjectTree.managed(it.name) && it.name !in used }.forEach(dir::delete)
+    }
+
+    fun remove(selected: List<Project>) = selected.forEach { p ->
+        checkOriginal(p)
+        root.delete(checkNotNull(root[p.id.toString()]))
+        sizes.remove(p.id)
+        thumbnails.remove(p.id)
+    }
+
+    fun loadThumb(id: Long): Bitmap? = thumbnails[id]?.input()?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE })
+    }
+
     fun stagedName(ext: String) = "${UUID.randomUUID()}.$ext"
+
+    internal fun stage(src: File, mime: String?): String {
+        val name = stagedName(MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img")
+        staging.publish(name) { out -> src.inputStream().use { check(it.copyTo(out, IO_BUFFER) == src.length()) } }
+        return name
+    }
 
     /** [have] and duplicates share bitmaps by Layer.file */
     fun loadLayers(p: Project, have: Map<String, Bitmap> = emptyMap()): List<Bitmap?> {
@@ -112,14 +183,14 @@ class ProjectStore {
         return p.layers.map { l -> l.file?.let { k -> loaded.getOrPut(k) { decodeLayer(p, l) } } }
     }
 
-    private fun layerFile(p: Project, name: String) = File(staging, name).takeIf { it.exists() } ?: File(layersDir(p.id), name)
+    private fun layerFile(id: Long, name: String) = staging.file(name) ?: layersDir(id)?.file(name) ?: throw IOException(name)
 
-    internal fun decodeLayer(p: Project, l: Layer): Bitmap = layerFile(p, l.file!!).decodeImage()
+    internal fun decodeLayer(p: Project, l: Layer): Bitmap = layerFile(p.id, l.file!!).source().decodeImage()
 
-    fun readMask(p: Project, l: Layer): LayerMask? = l.mask?.let { layerFile(p, it).readTiles(it, l.fileW, l.fileH, ::blankMaskTile) }
+    fun readMask(p: Project, l: Layer): LayerMask? = l.mask?.let { layerFile(p.id, it).input().use { input -> input.readTiles(it, l.fileW, l.fileH, ::blankMaskTile) } }
 
     /** Tiles of [base]'s kind */
-    fun readPatch(p: Project, l: Layer, base: Bitmap?): Tiles? = l.patch?.let { layerFile(p, it).readTiles(it, l.fileW, l.fileH) { patchTile(base) } }
+    fun readPatch(p: Project, l: Layer, base: Bitmap?): Tiles? = l.patch?.let { layerFile(p.id, it).input().use { input -> input.readTiles(it, l.fileW, l.fileH) { patchTile(base) } } }
 
     /** Each once; [images] — their pixels */
     fun loadTiles(p: Project, images: List<Bitmap?>): List<Tiles> = p.layers.filter { it.mask != null }.distinctBy { it.mask }.mapNotNull { readMask(p, it) } +
@@ -127,14 +198,10 @@ class ProjectStore {
 
     /** Writes those not on disk yet: a file is needed only by a saved state */
     private fun writeTiles(tiles: List<Tiles>, origin: Long) = tiles.forEach { t ->
-        if (!File(staging, t.id).exists() && !File(layersDir(origin), t.id).exists()) t.write(stagedFile(t.id))
+        if (staging.file(t.id) == null && layersDir(origin)?.file(t.id) == null) staging.publish(t.id) { t.write(it) }
     }
 
-    /** Byte-for-byte (format, EXIF and profile kept) into staging under [dst] */
-    fun copyLayer(p: Project, name: String, dst: String) {
-        val f = stagedFile(dst)
-        f.deleteOnFailure { Files.copy(layerFile(p, name).toPath(), f.toPath()) }
-    }
+    fun copyLayer(p: Project, name: String, dst: String) = staging.copy(layerFile(p.id, name), dst)
 
     /** [src] rendered by [t] into its canvas rect, its [mask] the same way. With a [patch] all is flattened into one file; a patch alone → a new one over the canvas.
     Returns the layer, its pixels and new rasters */
@@ -256,49 +323,28 @@ class ProjectStore {
 
     /** [out] becomes the layer's pixels as is (its PNG decodes exactly to them); [orient] — how it lies in [rect]. Visible, 100% */
     internal fun writeLayer(out: Bitmap, rect: Rect, orient: Int = 0): Pair<Layer, Bitmap> {
-        val dst = newStaged("image/png")
-        dst.deleteOnFailure { out.writePng(dst) }
-        return Layer(dst.name, x = rect.left, y = rect.top, w = rect.width(), h = rect.height(), orient = orient) to out
+        val name = stagedName("png")
+        staging.publish(name) { out.writePng(it) }
+        return Layer(name, x = rect.left, y = rect.top, w = rect.width(), h = rect.height(), orient = orient) to out
     }
 
-    fun discardStaged(names: Collection<String>) = names.forEach { File(staging, it).delete() }
-
-    /** Once per process, before the first staging write: the previous process's unsaved session or null; staging files it doesn't reference are deleted.
-    A read error propagates before the sweep */
-    fun recover(): Project? {
-        val p = recovery.takeIf { it.exists() }?.let { f -> try { JSONObject(f.readText()).run { toProject(getLong("id")) } } catch (_: JSONException) { null } }
-        val keep = p?.let { it.layers.files() + RECOVERY }.orEmpty()
-        staging.listFiles()?.forEach { if (it.name !in keep) it.delete() }
-        recorded = p
-        return p
+    fun discardStaged(names: Collection<String>) {
+        val keep = recorded?.layers?.files().orEmpty().toSet()
+        names.filter { ProjectTree.managed(it) && it !in keep }.forEach { name ->
+            staging[name]?.takeUnless { it.directory }?.let(staging::delete)
+        }
     }
 
-    /** null — nothing unsaved; unchanged → not rewritten. [tiles]: unwritten ones first; those only the previous state referenced leave staging */
     fun saveRecovery(p: Project?, tiles: List<Tiles> = emptyList()) {
-        if (p == recorded) return
-        if (p == null) recovery.delete() else {
+        val file = staging.file(RECOVERY)
+        if (file != null) check(recorded != null && parseProject(file.text()) == recorded)
+        if (p == recorded && (file != null || p == null)) return
+        if (p == null) file?.let(staging::delete) else {
             writeTiles(tiles, p.id)
-            stagedFile(RECOVERY).writeAtomic(p.toJson().put("id", p.id).toString())
+            check(complete(p, true))
+            staging.replace(RECOVERY, p.toJson().put("id", p.id).toString()) { parseProject(it) != null }
         }
-        recorded?.let { old -> discardStaged(old.tileIds() - p?.tileIds().orEmpty()) }
         recorded = p
-    }
-
-    private fun placeLayers(p: Project, origin: Long) {
-        val dir = layersDir(p.id).apply { mkdirs() }
-        p.layers.files().forEach { name ->
-            val staged = File(staging, name)
-            val dst = File(dir, name).toPath()
-            when {
-                staged.exists() -> Files.move(staged.toPath(), dst, StandardCopyOption.REPLACE_EXISTING)
-                origin != p.id -> Files.copy(File(layersDir(origin), name).toPath(), dst, StandardCopyOption.REPLACE_EXISTING)
-            }
-        }
-    }
-
-    private fun pruneLayers(p: Project) {
-        val used = p.layers.files().toHashSet()
-        layersDir(p.id).listFiles()?.forEach { if (it.name !in used) it.delete() }
     }
 
     private fun writeThumb(p: Project, images: List<Bitmap?>, tiles: List<Tiles>) {
@@ -309,21 +355,24 @@ class ProjectStore {
         val kx = tw / p.width.toFloat()
         val ky = th / p.height.toFloat()
         val thumb = createBitmap(tw, th)
-        val canvas = Canvas(thumb)
-        val paints = MaskPaints()
-        p.layers.forEachIndexed { i, l ->
-            if (l.visible && l.hasImage) {
-                val src = images[i]
-                val turned = (l.orient and 1) == 1
-                val dw = if (turned) l.h * ky else l.w * kx
-                val dh = if (turned) l.w * kx else l.h * ky
-                // Halve to < 2× the target: one bilinear pass causes moiré. src is the editor's: untouched
-                val bmp = src?.halveWhile({ it.width > dw * 2 }, { it.height > dh * 2 })
-                canvas.drawLayer(l, bmp, tiles.firstOrNull { it.id == l.mask }, tiles.firstOrNull { it.id == l.patch }, paints, filter = true, kx = kx, ky = ky)
-                if (bmp !== src) bmp?.recycle()
+        try {
+            val canvas = Canvas(thumb)
+            val paints = MaskPaints()
+            p.layers.forEachIndexed { i, l ->
+                if (l.visible && l.hasImage) {
+                    val src = images[i]
+                    val turned = (l.orient and 1) == 1
+                    val dw = if (turned) l.h * ky else l.w * kx
+                    val dh = if (turned) l.w * kx else l.h * ky
+                    // Halve to < 2× the target: one bilinear pass causes moiré. src is the editor's: untouched
+                    val bmp = src?.halveWhile({ it.width > dw * 2 }, { it.height > dh * 2 })
+                    canvas.drawLayer(l, bmp, tiles.firstOrNull { it.id == l.mask }, tiles.firstOrNull { it.id == l.patch }, paints, filter = true, kx = kx, ky = ky)
+                    if (bmp !== src) bmp?.recycle()
+                }
             }
-        }
-        FileOutputStream(File(dirOf(p.id), THUMB)).use { thumb.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }
-        thumb.recycle()
+            val dir = checkNotNull(dirOf(p.id))
+            dir.file(THUMB)?.let(dir::delete)
+            dir.publish(THUMB) { check(thumb.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) }
+        } finally { thumb.recycle() }
     }
 }

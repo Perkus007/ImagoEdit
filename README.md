@@ -22,6 +22,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - [Limits](#limits)
 - [Requirements](#requirements)
 - [Download](#download)
+- [Connect the project folder](#connect-the-project-folder)
 - [Where files are stored](#where-files-are-stored)
 - [Known limitations](#known-limitations)
 - [How it works](#how-it-works)
@@ -63,7 +64,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 ## Features
 
 ### Projects
-- Project grid with thumbnails, sorted by last change.
+- Tap the funnel icon in the main menu’s top bar to sort projects by last edit date, name or total file size in either direction. The app remembers your choice.
 - New project with a set canvas size (aspect-ratio lock), or a project made from an image.
 - An image is imported as is or at a lower resolution chosen before import, with its aspect ratio kept.
   This works for new projects and for **Add image**.
@@ -171,8 +172,8 @@ The guides invert the colors underneath them and disappear when you lift your fi
   After a crash or a forced stop the app offers to restore the project
 
 ### Export
-Export is started from the project list. Files go to `Pictures/ImagoEdit/`
-and never overwrite an older file; images also show up in the gallery.
+Start an export from the project list. ImagoEdit saves each file to `Pictures/ImagoEdit/`
+through Android's MediaStore, keeping older files intact. Images also appear in the gallery.
 
 | Format | Quality  | Compression                    | Chroma at 100 % / below | Transparency |
 |--------|----------|--------------------------------|-------------------------|--------------|
@@ -213,11 +214,9 @@ Images over the canvas limits can't be imported as is: the app offers to reduce 
 ## Requirements
 - Android 11 (minSdk 30) or newer
 - Any ABI: arm64-v8a, armeabi-v7a, x86_64, x86
-- Permissions:
-  - **All files access**: ImagoEdit stores projects, fonts and image correction templates in `.imagoedit`
-    in shared storage and exports images to `Pictures/ImagoEdit`. Without this permission, the app
-    shows an access request instead of the project list.
-  - **Vibration**: haptic feedback
+- Read and write access to [the project folder](#connect-the-project-folder) via Android's Storage Access Framework (SAF).
+  ImagoEdit no longer requires **All files access** (`MANAGE_EXTERNAL_STORAGE`).
+- **Vibration** for haptic feedback.
 
 ## Download
 Get the APK from [Releases](../../releases).
@@ -225,10 +224,31 @@ Get the APK from [Releases](../../releases).
 The app also has a topic on [4PDA](https://4pda.to/forum/index.php?showtopic=1129270) (in Russian).
 The topic is run by the author, **Perkus007** on 4PDA.
 
+## Connect the project folder
+
+**Upgrading from an earlier version?** Select your existing `Internal storage/.imagoedit` folder.
+ImagoEdit will load your projects, custom fonts and correction templates in place.
+
+1. In ImagoEdit, tap **Open file manager**.
+2. Open `.imagoedit` at the top level of **Internal storage**. If it is hidden, enable **Show hidden files**
+   in the file picker's menu if available.
+3. If the folder doesn't exist, create it there, including the leading dot, then open it.
+   You can tap **Copy** in ImagoEdit to copy the folder name. If needed, create the folder
+   in a separate file manager and return to ImagoEdit to select it.
+4. Tap **Use this folder** and confirm access.
+
+Android remembers the folder permission between launches. If you reinstall ImagoEdit or revoke
+access, select the same folder again. Your saved files stay in `.imagoedit` after uninstalling the app.
+If you delete the folder itself, restoring your files requires a backup.
+
+To import images or PSD files, select individual files in the system picker. You can also
+send images to ImagoEdit from another app using **Open with** or **Share**.
+
 ## Where files are stored
 ```
 Internal storage/
-├── .imagoedit/              projects (kept when the app is uninstalled)
+├── .imagoedit/              connected folder
+│   ├── .nomedia             keeps project assets out of the gallery
 │   ├── <id>/                one project
 │   │   ├── project.json     name, canvas size, layer list
 │   │   ├── thumb.webp       thumbnail
@@ -237,10 +257,11 @@ Internal storage/
 │   ├── .fonts/              your fonts: .ttf, .otf, .ttc
 │   └── color_correction_templates/
 │       └── <id>.json        saved image correction settings for one template
-└── Pictures/ImagoEdit/      exported images
+└── Pictures/ImagoEdit/      exported images and PSD files
 ```
-The project list is just the contents of `.imagoedit`, there is no index. A project folder
-can be backed up, copied to another device or deleted with a file manager.
+ImagoEdit creates the required subfolders when you connect `.imagoedit`.
+To back up all projects, custom fonts and templates, copy the entire folder, including hidden files.
+To transfer a single saved project, copy its complete `<id>` folder into `.imagoedit` on the other device.
 
 ## Known limitations
 - Android 11 can't read AVIF, so AVIF images can't be imported there. Export works, opening the result again doesn't. Android 12+ is fine
@@ -269,8 +290,9 @@ can be backed up, copied to another device or deleted with a file manager.
   background for zoomed-out views. During a stroke at a fixed zoom, it can reuse offscreen
   textures for the visible layers above and below the active layer. The upper group gets its
   own texture only when all its layers use Normal blending.
-- **Safe saving**: project files are written with fsync and an atomic rename. A crash during a save
-  leaves the previous version intact
+- **Project saving.** ImagoEdit writes layer data before replacing `project.json` and keeps a temporary
+  backup of the previous metadata. If saving is interrupted, ImagoEdit checks the files when
+  loading the project list and can restore a valid backup.
 - **Native encoders**: C code in `app/src/main/cpp`, called through JNI.
 
 ## Contributing

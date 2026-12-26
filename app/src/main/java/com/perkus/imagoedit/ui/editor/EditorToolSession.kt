@@ -18,7 +18,8 @@ import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.loadFonts
 import com.perkus.imagoedit.data.newLayerId
 import com.perkus.imagoedit.data.oriented
-import kotlinx.coroutines.Dispatchers
+import com.perkus.imagoedit.data.ProjectTree
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -90,7 +91,16 @@ internal class EditorToolSession(
     }
 
     suspend fun openText(context: Context, placeholder: String) {
-        val fonts = withContext(Dispatchers.IO) { loadFonts(context) }
+        if (!vm.hasAccess) return
+        val fonts = try {
+            withContext(ProjectTree.io) { loadFonts(context) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            vm.reportFailure("fonts", e)
+            return
+        }
+        if (!vm.hasAccess) return
         val project = vm.editing ?: return
         if (activeTool != null || vm.pending != null || vm.busy) return
         activeTool = TextState(project.active + 1, newLayerId(), project.width, project.height, options.text, fonts, placeholder, popupOpen)
@@ -130,6 +140,8 @@ internal class EditorToolSession(
         templatesOpen = false
         open = correction
     }
+
+    fun templateFailure(error: Throwable) = vm.reportFailure("templates", error)
 
     fun selectTemplate(template: CorrectionTemplate) = editCorrection { restore(template) }
 

@@ -7,7 +7,6 @@ import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import androidx.core.content.res.use
 import com.perkus.imagoedit.R
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -40,30 +39,29 @@ class Fonts(val system: List<AppFont>, val user: List<AppFont>) {
     fun find(key: String) = byKey(key) ?: system.first()
 }
 
-val fontsDir: File get() = File(appDir, ".fonts")
-
 /** res/font files listed in R.array.app_fonts; not a font → skipped. Off the main thread */
 fun loadFonts(context: Context): Fonts {
     val res = context.resources
     val bundled = res.obtainTypedArray(R.array.app_fonts).use { a -> List(a.length()) { a.getResourceId(it, 0) } }.mapNotNull { id ->
         val entry = runCatching { res.getResourceEntryName(id) }.getOrNull() ?: return@mapNotNull null
-        appFont("res:$entry", entry) { Font.Builder(res, id) }
+        appFont("res:$entry", entry) { Font.Builder(res, id).build() }
     }
-    val user = fontsDir.listFiles { f -> f.isFile && f.extension.lowercase() in FONT_TYPES }.orEmpty()
-        .mapNotNull { f -> appFont("file:${f.name}", f.nameWithoutExtension) { Font.Builder(f) } }.sortedBy { it.name.lowercase() }
+    val user = ProjectTree.fonts.all.filter { !it.directory && it.name.substringAfterLast('.', "").lowercase() in FONT_TYPES }
+        .mapNotNull { f -> appFont("file:${f.name}", f.name.substringBeforeLast('.')) { f.descriptor().use { Font.Builder(it).build() } } }
+        .sortedBy { it.name.lowercase() }
     // Variable Roboto from Android 12; before it the nearest static weight
     val default = AppFont(DEFAULT_FONT, context.getString(R.string.font_default), Typeface.DEFAULT, SYSTEM_WEIGHTS) { Typeface.create(Typeface.DEFAULT, it, false) }
     return Fonts(listOf(default) + bundled, user)
 }
 
-private fun appFont(key: String, fallback: String, source: () -> Font.Builder) = runCatching {
-    val font = source().build()
+private fun appFont(key: String, fallback: String, source: () -> Font) = runCatching {
+    val font = source()
     val b = font.buffer.duplicate().order(ByteOrder.BIG_ENDIAN)
     val axis = b.weightAxis()
     AppFont(key, b.fontName() ?: fallback, typeface(font), axis?.first, axis?.second ?: FontStyle.FONT_WEIGHT_NORMAL) { w ->
         typeface(Font.Builder(font.buffer).setFontVariationSettings("'wght' $w").setWeight(w.coerceIn(FontStyle.FONT_WEIGHT_MIN, FontStyle.FONT_WEIGHT_MAX)).build())
     }
-}.getOrNull()
+}.onFailure { if (it is SecurityException) throw it }.getOrNull()
 
 private fun typeface(font: Font) = Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style).build()
 

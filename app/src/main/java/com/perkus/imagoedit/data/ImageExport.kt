@@ -6,7 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorSpace
 import android.graphics.PorterDuff
-import android.media.MediaScannerConnection
+import android.content.ContentValues
+import android.content.ContentUris
+import android.net.Uri
+import android.provider.MediaStore
+import android.provider.MediaStore.MediaColumns
+import android.webkit.MimeTypeMap
 import android.os.Environment
 import androidx.annotation.Keep
 import androidx.core.graphics.createBitmap
@@ -15,11 +20,8 @@ import com.radzivon.bartoshyk.avif.coder.AvifChromaSubsampling
 import com.radzivon.bartoshyk.avif.coder.AvifEncodingOptions
 import com.radzivon.bartoshyk.avif.coder.Coder
 import com.radzivon.bartoshyk.avif.coder.PreciseMode
-import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlin.math.roundToInt
 
 const val EXPORT_MIN_QUALITY = 10 // %
@@ -39,10 +41,8 @@ data class ExportSettings(val format: ExportFormat = ExportFormat.PNG, val quali
     val fullChroma get() = quality == 100
 }
 
-class ExportError(cause: Throwable) : RuntimeException(cause)
-
-@Suppress("DEPRECATION") // standard with MANAGE_EXTERNAL_STORAGE
-private fun exportDir() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), EXPORT_DIR)
+data class PublishedExport(val uri: Uri, val displayName: String)
+class ExportError(val format: ExportFormat, cause: Throwable) : RuntimeException(cause)
 
 /** [first] — bottom visible layer: its color space goes into the file */
 internal fun Project.canvasBitmap(first: Bitmap?) = createBitmap(width, height, Bitmap.Config.ARGB_8888, true, first?.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB))
@@ -83,13 +83,13 @@ private fun ProjectStore.composite(p: Project, fmt: ExportFormat): Bitmap {
     }
 }
 
-/** libjpeg-turbo and libwebp (app/src/main/cpp): platform encoders take only quality (JPEG always 4:2:0, WebP at medium effort). Write `path` with `icc`;
+/** libjpeg-turbo and libwebp (app/src/main/cpp): platform encoders take only quality (JPEG always 4:2:0, WebP at medium effort). Write `fd` with `icc`;
 webp recycles `bitmap` once its pixels are copied */
 @Keep
 private object Encoders {
     init { System.loadLibrary("imagoedit") }
-    external fun jpeg(bitmap: Bitmap, quality: Int, fullChroma: Boolean, icc: ByteArray, path: String)
-    external fun webp(bitmap: Bitmap, quality: Int, lossless: Boolean, icc: ByteArray, path: String)
+    external fun jpeg(bitmap: Bitmap, quality: Int, fullChroma: Boolean, icc: ByteArray, fd: Int)
+    external fun webp(bitmap: Bitmap, quality: Int, lossless: Boolean, icc: ByteArray, fd: Int)
 }
 
 /** Matrix/TRC ICC v4 profile, built like Skia's. The canvas space is RGB with a parametric curve: createBitmap requires it */
@@ -117,33 +117,71 @@ internal fun Bitmap.icc(): ByteArray {
     }.array()
 }
 
-private fun Bitmap.encode(s: ExportSettings, dst: File) = when (s.format) {
-    // avif-coder's AUTO is always 4:2:0
-    ExportFormat.AVIF -> dst.writeBytes(Coder().encodeAvif(this, options = AvifEncodingOptions(quality = s.quality, preciseMode = PreciseMode.LOSSY, speed = AvSpeed.SLOW,
-        chromaSubsampling = if (s.fullChroma) AvifChromaSubsampling.YUV444 else AvifChromaSubsampling.AUTO)))
-    ExportFormat.JPEG -> Encoders.jpeg(this, s.quality, s.fullChroma, icc(), dst.path)
-    ExportFormat.WEBP -> Encoders.webp(this, s.quality, s.lossless, icc(), dst.path)
-    ExportFormat.PNG -> writePng(dst)
-    ExportFormat.PSD -> throw IllegalStateException()
-}
-
-/** Off the main thread */
-fun ProjectStore.exportImage(ctx: Context, p: Project, s: ExportSettings): File = try {
-    val dir = exportDir().apply { if (!mkdirs() && !isDirectory) throw IOException("Can't create $path") }
+fun ProjectStore.exportImage(ctx: Context, p: Project, s: ExportSettings, checkActive: () -> Unit): PublishedExport = try {
+    checkActive()
+    val resolver = ctx.contentResolver
+    val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val fmt = s.format
     val base = p.name.replace(BAD_NAME_CHARS, "_").trim().trimStart('.').ifEmpty { "export" }
-    val dst = generateSequence(0) { it + 1 }
-        .map { File(dir, if (it == 0) "$base.${s.format.ext}" else "$base ($it).${s.format.ext}") }
-        .first { !it.exists() }
-    val tmp = File(dir, ".${dst.name}.tmp") // temp + rename: an interrupted export leaves no broken image
-    tmp.deleteOnFailure {
-        if (s.format == ExportFormat.PSD) {
-            writePsd(p, tmp, ctx.cacheDir)
-        } else {
-            val bmp = composite(p, s.format)
-            try { bmp.encode(s, tmp) } finally { bmp.recycle() }
-        }
-        Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    val mime = if (fmt == ExportFormat.PSD && MimeTypeMap.getSingleton().getMimeTypeFromExtension("psd") == "image/x-photoshop")
+        "image/x-photoshop" else fmt.mime
+    val values = ContentValues().apply {
+        put(MediaColumns.DISPLAY_NAME, "$base.${fmt.ext}")
+        put(MediaColumns.MIME_TYPE, mime)
+        put(MediaColumns.RELATIVE_PATH, "$EXPORT_PATH/")
+        put(MediaColumns.IS_PENDING, 1)
     }
-    MediaScannerConnection.scanFile(ctx, arrayOf(dst.path), arrayOf(s.format.mime), null)
-    dst
-} catch (e: Throwable) { throw ExportError(e) }
+    val uri = resolver.insert(collection, values) ?: throw IOException(EXPORT_PATH)
+    val id = ContentUris.parseId(uri)
+    check(id > 0 && ContentUris.withAppendedId(collection, id) == uri)
+    fun inspect(pending: Int): String {
+        val fields = arrayOf(MediaColumns.DISPLAY_NAME, MediaColumns.RELATIVE_PATH, MediaColumns.IS_PENDING, MediaColumns.MIME_TYPE)
+        return resolver.query(uri, fields, null, null, null)?.use { c ->
+            check(c.moveToFirst() && c.count == 1 && c.getInt(2) == pending)
+            val name = c.getString(0)
+            if (c.getString(1) != "$EXPORT_PATH/" || !name.endsWith(".${fmt.ext}", true) || c.getString(3) != mime)
+                throw IOException("$EXPORT_PATH/$name")
+            name
+        } ?: throw IOException(EXPORT_PATH)
+    }
+
+    var published = false
+    try {
+        inspect(1)
+        val bmp = if (fmt == ExportFormat.PSD) null else composite(p, fmt)
+        try {
+            checkActive()
+            if (fmt == ExportFormat.JPEG || fmt == ExportFormat.WEBP) {
+                val pixels = checkNotNull(bmp)
+                (resolver.openFileDescriptor(uri, "w") ?: throw IOException(EXPORT_PATH)).use { fd ->
+                    if (fmt == ExportFormat.JPEG) Encoders.jpeg(pixels, s.quality, s.fullChroma, pixels.icc(), fd.fd)
+                    else Encoders.webp(pixels, s.quality, s.lossless, pixels.icc(), fd.fd)
+                }
+            } else {
+                (resolver.openOutputStream(uri, "w") ?: throw IOException(EXPORT_PATH)).buffered(IO_BUFFER).use { out ->
+                    when (fmt) {
+                        ExportFormat.PSD -> writePsd(p, out, ctx.cacheDir)
+                        ExportFormat.PNG -> checkNotNull(bmp).writePng(out)
+                        ExportFormat.AVIF -> out.write(Coder().encodeAvif(checkNotNull(bmp), options = AvifEncodingOptions(
+                            quality = s.quality, preciseMode = PreciseMode.LOSSY, speed = AvSpeed.SLOW,
+                            chromaSubsampling = if (s.fullChroma) AvifChromaSubsampling.YUV444 else AvifChromaSubsampling.AUTO
+                        )).also { check(it.isNotEmpty()) })
+                    }
+                }
+            }
+        } finally { bmp?.recycle() }
+        checkActive()
+        val publish = ContentValues().apply { put(MediaColumns.IS_PENDING, 0) }
+        if (resolver.update(uri, publish, null, null) != 1) throw IOException(EXPORT_PATH)
+        published = true
+        PublishedExport(uri, inspect(0))
+    } catch (e: Throwable) {
+        if (!published) runCatching { check(resolver.delete(uri, "${MediaColumns.IS_PENDING} = 1", null) == 1) }
+            .onFailure { e.addSuppressed(it) }
+        throw e
+    }
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    throw ExportError(s.format, e)
+}

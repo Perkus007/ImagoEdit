@@ -7,10 +7,25 @@
     <string name="exit_save">Save and exit</string>
     <string name="exit_save_copy">Save a copy and exit</string>
     <string name="exit_discard">Exit WITHOUT saving</string>
+    <string name="project_sort">Sort by</string>
+    <string name="project_sort_date">Date</string>
+    <string name="project_sort_name">Name</string>
+    <string name="project_sort_size">Size</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_oldest">Oldest</string>
+    <string name="sort_larger">Larger</string>
+    <string name="sort_smaller">Smaller</string>
+    <string name="sort_az" translatable="false">A → Z</string>
+    <string name="sort_za" translatable="false">Z → A</string>
     <string name="delete_projects">Delete projects</string>
-    <string name="no_access_title">No file access</string>
-    <string name="no_access_text">Projects are stored in the hidden folder “.imagoedit” and are not deleted with the app. Enable “All files access” to see them.</string>
-    <string name="grant_access">Grant access</string>
+    <string name="no_access_title">Connect the ImagoEdit folder</string>
+    <string name="no_access_text">Your projects, fonts and templates stay in Internal storage/.imagoedit after you uninstall ImagoEdit. Open that folder and tap “Use this folder”.</string>
+    <string name="access_create">If it’s missing, create it in Internal storage first.</string>
+    <string name="access_unsaved">Your changes have not been saved yet.</string>
+    <string name="access_lost">Access to .imagoedit was lost or the folder was deleted. Reconnect the folder.</string>
+    <string name="access_hidden">Turn on “Show hidden files” in the system file picker if available. If necessary, create .imagoedit with a file manager and try again. Setup requires access to this exact folder.</string>
+    <string name="access_wrong">You selected the wrong folder. Select only the .imagoedit folder directly inside Internal storage.</string>
+    <string name="grant_access">Open file manager</string>
     <string name="choose_app">Choose an app</string>
     <string name="new_project">New project</string>
     <string name="width">Width</string>

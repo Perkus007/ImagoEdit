@@ -6,8 +6,13 @@
     <string name="exit_save_copy">Guardar uma cópia e sair</string>
     <string name="exit_discard">Sair SEM guardar</string>
     <string name="delete_projects">Eliminar projetos</string>
-    <string name="no_access_title">Sem acesso aos ficheiros</string>
-    <string name="no_access_text">Os projetos ficam na pasta oculta «.imagoedit» e não são eliminados com a aplicação. Ative «Acesso a todos os ficheiros» para os ver.</string>
+    <string name="no_access_title">Ligue a pasta do ImagoEdit</string>
+    <string name="no_access_text">Os projetos, tipos de letra e modelos ficam em «Armazenamento interno/.imagoedit» após desinstalar o ImagoEdit. Abra a pasta e toque em «Usar esta pasta».</string>
+    <string name="access_create">Se não existir, crie-a primeiro no armazenamento interno.</string>
+    <string name="access_unsaved">As alterações ainda não foram guardadas.</string>
+    <string name="access_lost">Perdeu o acesso à pasta .imagoedit ou a pasta foi eliminada. Volte a ligar a pasta.</string>
+    <string name="access_hidden">Ative «Mostrar ficheiros ocultos» no seletor do sistema, se disponível. Se necessário, crie .imagoedit com um gestor de ficheiros e tente novamente. É necessário ter acesso a esta pasta específica.</string>
+    <string name="grant_access">Abrir o gestor de ficheiros</string>
     <string name="choose_app">Escolha uma aplicação</string>
     <string name="canvas_limit">Nem todos os dispositivos suportam mais de %1$d MP:\nse o seu não suportar, a aplicação pode fechar.\nA gravação automática está ativada:\napós reiniciar, o projeto poderá ser recuperado.</string>
     <string name="too_large_title">Imagem demasiado grande</string>
