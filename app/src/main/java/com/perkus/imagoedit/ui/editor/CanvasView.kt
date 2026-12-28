@@ -254,10 +254,13 @@ fun CanvasView(
         onDispose {}
     }
     val committed = rememberUpdatedState(selection)
+    val hideOnZoom = tool is SelectionTransformState || tool is TextState || tool is TransitionState || tool is CropState
+    fun outlinedSelection() = committed.value?.takeUnless { hideOnZoom && vp.zoomPct > 0 }
     val ants = remember { mutableIntStateOf(0) }
     // Marches only while an outline is shown
-    LaunchedEffect(select) {
-        snapshotFlow { committed.value != null || select?.shape != null || select?.trace != null || select?.poly != null }.collectLatest { on -> if (on) while (true) { delay(ANTS_STEP_MS.milliseconds); ants.intValue++ } }
+    LaunchedEffect(select, vp, hideOnZoom) {
+        snapshotFlow { outlinedSelection() != null || select?.shape != null || select?.trace != null || select?.poly != null }
+            .collectLatest { on -> if (on) while (true) { delay(ANTS_STEP_MS.milliseconds); ants.intValue++ } }
     }
     val placement = tool as? LayerPlacementState<*>
     val preview = tool as? SelectionPreview
@@ -391,7 +394,9 @@ fun CanvasView(
             val s = vp.scale
             val phase = ants.intValue
             val shift = select?.shift?.toOffset() ?: Offset.Zero
-            committed.value?.takeUnless { select?.replacing == true || brush?.replacing == true }?.let { drawAnts(preview?.outline(it) ?: it.outline, vp.offset + shift * s, s, phase) }
+            outlinedSelection()?.takeUnless { select?.replacing == true || brush?.replacing == true }?.let {
+                drawAnts(preview?.outline(it) ?: it.outline, vp.offset + shift * s, s, phase)
+            }
             gestureTool?.run {
                 translate(vp.offset.x, vp.offset.y) {
                     drawOverlay(s, vp.zoomPct > 0)

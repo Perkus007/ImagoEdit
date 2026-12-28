@@ -23,19 +23,23 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-internal data class GridShape(val points: List<Offset>, val bounds: RectF)
+data class GridShape(val original: Rect, val bounds: RectF, val rest: List<Offset>, val points: List<Offset> = rest) {
+    companion object {
+        fun initial(r: Rect): GridShape {
+            val w = r.width().toFloat()
+            val h = r.height().toFloat()
+            val z = Offset.Zero
+            return GridShape(r, RectF(0f, 0f, w, h), listOf(z, z, z, Offset(w, 0f), z, z, Offset(w, h), z, z, Offset(0f, h), z, z, z))
+        }
+    }
+}
 
-internal class DeformationGrid(initial: ContentTransform, cw: Int, ch: Int, frame: () -> ContentTransform) {
+internal class DeformationGrid(source: Rect, cw: Int, ch: Int, frame: () -> ContentTransform) {
     private val width = cw.toFloat()
     private val height = ch.toFloat()
-    val original = Rect().also { initial.bounds().round(it) }
-    private val sourceBounds = RectF(0f, 0f, original.width().toFloat(), original.height().toFloat())
-    private val rest = sourceBounds.run {
-        val z = Offset.Zero
-        listOf(Offset(left, top), z, z, Offset(right, top), z, z, Offset(right, bottom), z, z, Offset(left, bottom), z, z, z)
-    }
-    var shape by mutableStateOf(GridShape(rest, sourceBounds))
-    val changed get() = shape.points != rest
+    var shape by mutableStateOf(GridShape.initial(source))
+    val original get() = shape.original
+    val changed get() = shape.points != shape.rest
     val shift by derivedStateOf { frame().run { Offset(floor(cx), floor(cy)) } }
     // A whole-pixel translation reuses the mesh and its detailed preview.
     private val placement by derivedStateOf(structuralEqualityPolicy()) {
@@ -51,7 +55,7 @@ internal class DeformationGrid(initial: ContentTransform, cw: Int, ch: Int, fram
 
     fun refit(frame: ContentTransform): ContentTransform {
         val old = shape.bounds
-        val next = if (changed) surface.localBounds else sourceBounds
+        val next = if (changed) surface.localBounds else RectF(0f, 0f, original.width().toFloat(), original.height().toFloat())
         if (next == old || next.isEmpty) return frame
         shape = shape.copy(bounds = next)
         return frame.framing(old, next)
@@ -93,7 +97,7 @@ internal class DeformationGrid(initial: ContentTransform, cw: Int, ch: Int, fram
     fun hit(down: Offset, scale: Float, d: Density): Int {
         val local = down - shift * scale
         val mesh = surface
-        val handle = nearestHandle(rest.indices, local, with(d) { POINT_HIT.toPx() }) { mesh.marker(it) * scale }
+        val handle = nearestHandle(shape.points.indices, local, with(d) { POINT_HIT.toPx() }) { mesh.marker(it) * scale }
         from = shift + mesh.marker(handle ?: GRID_CENTER)
         if (handle != null) {
             mesh.placement.invert(inverse)
@@ -162,7 +166,7 @@ internal class DeformationGrid(initial: ContentTransform, cw: Int, ch: Int, fram
         }
         translate(shift.x * s, shift.y * s) {
             drawHandleLines(0.5.dp) { drawContext.canvas.nativeCanvas.drawPath(path, it) }
-            for (i in rest.indices) drawHandle(mesh.marker(i) * s)
+            for (i in shape.points.indices) drawHandle(mesh.marker(i) * s)
         }
     }
 }

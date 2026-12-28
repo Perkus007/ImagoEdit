@@ -129,6 +129,7 @@ fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit,
         DialogButton(stringResource(R.string.ok), BtnGreen, Modifier.fillMaxWidth()) { onOk(dims[0], dims[1]) }
     }
     if (info) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
-        Text(stringResource(R.string.canvas_limit, SAFE_PIXELS / 1_000_000), fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.canvas_limit, SAFE_PIXELS / 1_000_000), Modifier.fillMaxWidth(),
+            fontSize = 14.sp, textAlign = TextAlign.Center)
     }
 }

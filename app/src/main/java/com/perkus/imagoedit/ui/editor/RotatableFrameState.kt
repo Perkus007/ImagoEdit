@@ -77,8 +77,11 @@ sealed class RotatableFrameState<S>(cw: Int, ch: Int, initial: ContentTransform)
     }
 
     // Flip around screen axes: the frame mirrors (angle negates), pixels via the flag
-    fun flipH() = edit { transform = transform.copy(angle = normalizedAngle(-transform.angle), flipH = !transform.flipH) }
-    fun flipV() = edit { transform = transform.copy(angle = normalizedAngle(-transform.angle), flipV = !transform.flipV) }
+    fun flip(horizontal: Boolean) = edit {
+        transform = transform.run {
+            copy(angle = normalizedAngle(-angle), flipH = flipH xor horizontal, flipV = flipV xor !horizontal)
+        }
+    }
 
     override fun setField(f: FrameField, v: Float) = edit {
         when (f) {

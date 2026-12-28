@@ -113,8 +113,9 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 ### Text
 - Multi-line text rendered into a new layer above the active one
 - Fonts: the system default, the bundled Caveat, Handjet, Roboto Slab and Tiny5, your own fonts (`.ttf`, `.otf`, `.ttc`) and a Favorites tab.
-- Alignment, size, letter spacing, line spacing,
+- Alignment, size, letter spacing, line spacing, slant angle,
   weight on variable fonts, color, opacity and rotation.
+- Mesh deformation with 13 control points.
 - Double-tap the canvas to fit the text into it, centered. Double-tap again to return the text to the size it started with, also centered.
 
 ### Fill / Stroke
@@ -214,8 +215,8 @@ Images over the canvas limits can't be imported as is: the app offers to reduce 
 ## Requirements
 - Android 11 (minSdk 30) or newer
 - Any ABI: arm64-v8a, armeabi-v7a, x86_64, x86
+- All native libraries use **16 KB alignment** to support 64-bit Android devices that manage memory in 16 KB blocks called pages.
 - Read and write access to [the project folder](#connect-the-project-folder) via Android's Storage Access Framework (SAF).
-  ImagoEdit no longer requires **All files access** (`MANAGE_EXTERNAL_STORAGE`).
 - **Vibration** for haptic feedback.
 
 ## Download
@@ -226,10 +227,10 @@ The topic is run by the author, **Perkus007** on 4PDA.
 
 ## Connect the project folder
 
-**Upgrading from an earlier version?** Select your existing `Internal storage/.imagoedit` folder.
+Select your existing `Internal storage/.imagoedit` folder.
 ImagoEdit will load your projects, custom fonts and correction templates in place.
 
-1. In ImagoEdit, tap **Open file manager**.
+1. Tap **Open file manager**.
 2. Open `.imagoedit` at the top level of **Internal storage**. If it is hidden, enable **Show hidden files**
    in the file picker's menu if available.
 3. If the folder doesn't exist, create it there, including the leading dot, then open it.

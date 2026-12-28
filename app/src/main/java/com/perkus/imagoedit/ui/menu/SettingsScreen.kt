@@ -63,7 +63,9 @@ import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSwitch
 import com.perkus.imagoedit.ui.common.AppTitle
 import com.perkus.imagoedit.ui.common.Bar
+import com.perkus.imagoedit.ui.common.CenteredDialog
 import com.perkus.imagoedit.ui.common.DialogButton
+import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.IconBtn
 import com.perkus.imagoedit.ui.common.LocalFrame
 import com.perkus.imagoedit.ui.common.MenuItem
@@ -108,7 +110,6 @@ private val NOTICES = listOf(
     "Icons: Lucide, Feather" to R.string.notice_lucide,
     "AndroidX, Jetpack Compose, Kotlin, kotlinx.coroutines; Rust: std, tealdust, maroontree, hpvca, hpvcd, pic-scale, yuv, moxcms, gainforge, bytemuck, num-traits, thiserror, anyhow, libc, log, jni, ndk-sys; font: Roboto Slab" to R.string.notice_apache
 )
-private val NOTICES_W = 600.dp
 
 // Тег (= R.string.language_tag его папки), флаг, название на самом языке; "en" — по умолчанию (values/). Индонезийский: папка values-in (её ищет Android)
 private val LANGUAGES = listOf(
@@ -185,13 +186,15 @@ fun SettingsScreen(onClose: () -> Unit) {
     }
 
     // Lazy by paragraph: the whole text is a long layout on a budget device
-    if (showNotices) AppDialog(stringResource(R.string.third_party), { showNotices = false }, NOTICES_W, SideBarBg) {
-        val res = LocalResources.current
-        val notices = remember(LocalConfiguration.current) { NOTICES.map { [name, id] -> name to res.getString(id).split("\n\n") } }
-        LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), overscrollEffect = null) {
-            notices.forEach { [name, paragraphs] ->
-                item { Text(name, Modifier.padding(top = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-                items(paragraphs) { Text(it, fontSize = 12.sp) }
+    if (showNotices) CenteredDialog({ showNotices = false }) {
+        DialogCard(stringResource(R.string.info_title), Modifier.fillMaxWidth(), borderColor = SideBarBg) {
+            val res = LocalResources.current
+            val notices = remember(LocalConfiguration.current) { NOTICES.map { [name, id] -> name to res.getString(id).split("\n\n") } }
+            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), overscrollEffect = null) {
+                notices.forEach { [name, paragraphs] ->
+                    item { Text(name, Modifier.padding(top = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    items(paragraphs) { Text(it, fontSize = 12.sp) }
+                }
             }
         }
     }

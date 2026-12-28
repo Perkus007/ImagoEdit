@@ -38,7 +38,6 @@ import com.perkus.imagoedit.data.Project
 import com.perkus.imagoedit.data.ProjectStore
 import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
-import com.perkus.imagoedit.data.TextLayout
 import com.perkus.imagoedit.data.Tiles
 import com.perkus.imagoedit.data.TooLarge
 import com.perkus.imagoedit.data.bake
@@ -83,13 +82,14 @@ import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+private val PROJECT_NAME_FORMAT = DateTimeFormatter.ofPattern("ddMMyyyy_HHmmss")
 private const val THUMB_CACHE_SIZE = 48 // каждая ≤ 384×384×4 Б
 private const val PARKED_BYTES = SAFE_PIXELS * 4 // пиксели для Undo/Redo: один bitmap SAFE_PIXELS; что не влезло — с диска
 private const val AUTOSAVE_DELAY_MS = 3000L // запись восстановления после паузы в правках
 private const val TAG = "AppViewModel"
 
 enum class StorageState { Checking, Disconnected, Ready, Unavailable }
-internal enum class StorageNotice { Setup, WrongFolder, HiddenFiles, Reconnect, RootUnavailable }
+internal enum class StorageNotice { Setup, WrongFolder, Reconnect, RootUnavailable }
 
 private fun <T> List<T>.moved(from: Int, to: Int) = toMutableList().apply { add(to, removeAt(from)) }
 private fun <T> List<T>.putAt(i: Int, item: T) = toMutableList().apply { set(i, item) }
@@ -189,8 +189,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { store.op() }.onFailure { e -> viewModelScope.launch { reportFailure("write", e) } }
     }
 
-    private fun uniqueName(base: String) = (sequenceOf(base) + generateSequence(1) { it + 1 }.map { "${base}_$it" })
-        .first { n -> projects.none { it.name == n } }
+    private fun uniqueName(suggested: String? = null): String {
+        val base = suggested ?: LocalDateTime.now().format(PROJECT_NAME_FORMAT)
+        return (sequenceOf(base) + generateSequence(1) { it + 1 }.map { "${base}_$it" })
+            .first { n -> projects.none { it.name == n } }
+    }
 
     internal fun reportFailure(tag: String, failure: Throwable) {
         error = failure
@@ -230,12 +233,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun tilesOf(p: Project) = p.layers.asSequence().flatMap { listOfNotNull(mask(it), patch(it)) }.distinct().toList()
 
     fun pickerReturned(result: Intent?) {
-        if (result == null) storageNotice = StorageNotice.HiddenFiles
+        if (result == null) storageNotice = StorageNotice.Setup
         refreshAccess(result)
     }
 
     fun onResume() {
-        if (!hasAccess || editing != null) return refreshAccess()
+        if (!hasAccess) return refreshAccess()
         viewModelScope.launch {
             val valid = withContext(io) { runCatching { ProjectTree.verifyRoot() }.isSuccess }
             if (!valid && hasAccess) refreshAccess()
@@ -390,7 +393,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun createProject(width: Int, height: Int, img: Pair<Layer, Bitmap>?) {
-        val p = Project(System.currentTimeMillis(), uniqueName(LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmmss"))), width, height, layers = listOf(img?.first ?: Layer()))
+        val p = Project(System.currentTimeMillis(), uniqueName(), width, height, layers = listOf(img?.first ?: Layer()))
         show(p, listOf(img?.second?.asImageBitmap()))
     }
 
@@ -421,7 +424,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (editing != null) return
         runBusy(io, "importPsd", { store.importPsd(resolver, uri) }) { r ->
             r.tiles.forEach { tiles[it.id] = it }
-            val name = uniqueName(r.suggestedName ?: LocalDateTime.now().format(DateTimeFormatter.ofPattern("ddMMyyyyHHmmss")))
+            val name = uniqueName(r.suggestedName)
             show(r.project.copy(name = name), r.bitmaps.map { it?.asImageBitmap() })
         }
     }
@@ -515,10 +518,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A new active layer at [i]: [layout] (built on the worker: one thread's) in [color] rendered by [t]. All off the canvas → none. [onDone] — once in or unneeded */
-    fun addText(i: Int, layout: () -> TextLayout, color: Int, t: ContentTransform, opacity: Int, onDone: () -> Unit) {
-        val p = editing ?: return
-        runBusy(io, "text", { layout().render(t, color, p.width, p.height)?.let { [bmp, r] -> store.writeLayer(bmp, r) } }) { r ->
+    fun addText(i: Int, render: () -> Pair<Bitmap, Rect>?, opacity: Int, onDone: () -> Unit) {
+        if (editing == null) return
+        runBusy(io, "text", { render()?.let { [bmp, r] -> store.writeLayer(bmp, r) } }) { r ->
             r?.let { [l, bmp] -> putLayer(i, l.copy(opacity = opacity), bmp.asImageBitmap(), insert = true) }
             onDone()
         }

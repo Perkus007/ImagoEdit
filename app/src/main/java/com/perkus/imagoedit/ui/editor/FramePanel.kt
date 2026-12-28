@@ -54,7 +54,9 @@ fun FramePanel(s: FrameState<*>, modifier: Modifier, extra: @Composable RowScope
 
 @Composable
 fun FrameButtons(s: FrameState<*>, afterSnap: @Composable () -> Unit = {}) {
-    ToolBtn(if (s.freeResize) AppIcons.UnlinkVertical else AppIcons.LinkVertical) { s.freeResize = !s.freeResize }
+    ToolBtn(if (s.freeResize) AppIcons.UnlinkVertical else AppIcons.LinkVertical, enabled = s.canFlipAndToggleRatio) {
+        s.freeResize = !s.freeResize
+    }
     SnapHistoryButtons(s, afterSnap)
 }
 
@@ -105,8 +107,9 @@ fun FrameFields(s: FrameState<*>, action: FrameAction? = null) {
 
 @Composable
 fun RotatableFrameButtons(s: RotatableFrameState<*>) {
-    ToolBtn(AppIcons.Inversion, rotation = { 90f }) { s.flipH() }
-    ToolBtn(AppIcons.Inversion) { s.flipV() }
+    val enabled = s.canFlipAndToggleRatio
+    ToolBtn(AppIcons.Inversion, enabled = enabled, rotation = { 90f }) { s.flip(horizontal = true) }
+    ToolBtn(AppIcons.Inversion, enabled = enabled) { s.flip(horizontal = false) }
     PreciseMoveButton(s)
 }
 

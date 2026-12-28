@@ -16,13 +16,12 @@
     <string name="sort_larger">Büyük</string>
     <string name="sort_smaller">Küçük</string>
     <string name="delete_projects">Projeleri sil</string>
-    <string name="no_access_title">ImagoEdit klasörünü bağlayın</string>
-    <string name="no_access_text">ImagoEdit kaldırıldığında projeleriniz, yazı tipleriniz ve şablonlarınız “Dahili depolama/.imagoedit” içinde kalır. Bu klasörü açıp “Bu klasörü kullan”a dokunun.</string>
-    <string name="access_create">Klasör yoksa önce dahili depolamada oluşturun.</string>
-    <string name="access_unsaved">Değişiklikleriniz henüz kaydedilmedi.</string>
-    <string name="access_lost">.imagoedit klasörüne erişim kaybedildi veya klasör silindi. Klasörü yeniden bağlayın.</string>
-    <string name="access_hidden">Varsa sistem dosya seçicisinde “Gizli dosyaları göster” seçeneğini açın. Gerekirse dosya yöneticisiyle .imagoedit klasörünü oluşturup tekrar deneyin. Özellikle bu klasöre erişim gerekir.</string>
-    <string name="access_wrong">Yanlış klasör seçildi. Yalnızca dahili depolamanın kök dizinindeki .imagoedit klasörünü seçin.</string>
+    <string name="no_access_title">[BtnGreen]%1$s[/] klasörünü bağlayın</string>
+    <string name="access_folder_info">[BtnGreen]%1$s[/] klasörünün adı noktayla başladığı için birçok dosya yöneticisi bu klasörü ve içeriğini varsayılan olarak gizler. Klasörü görmek için dosya yöneticisinin ayarlarında “Gizli dosyaları göster” seçeneği varsa etkinleştirin.</string>
+    <string name="no_access_text">ImagoEdit kaldırıldığında projeleriniz, yazı tipleriniz ve şablonlarınız “Dahili depolama/[BtnGreen]%1$s[/]” içinde kalır. Bu klasörü açıp “Bu klasörü kullan”a dokunun.\n[Yellow]Uygulamayı ilk kez kullanıyorsanız ve kayıtlı projeniz yoksa [BtnGreen]%1$s[/] oluşturun[/]</string>
+    <string name="access_unsaved">[BtnRed]Değişiklikleriniz henüz kaydedilmedi.[/]</string>
+    <string name="access_lost">[BtnGreen]%1$s[/] klasörüne erişim kaybedildi veya klasör silindi. Klasörü yeniden bağlayın.</string>
+    <string name="access_wrong">[BtnRed]Yanlış klasör seçildi.[/]\nYalnızca dahili depolamanın kök dizinindeki [BtnGreen]%1$s[/] klasörünü seçin.</string>
     <string name="grant_access">Dosya yöneticisini aç</string>
     <string name="choose_app">Uygulama seçin</string>
     <string name="new_project">Yeni proje</string>
@@ -49,9 +48,7 @@
     <string name="size_h">Y</string>
     <string name="export">Dışa aktar</string>
     <string name="quality">Kalite</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: “ImageDecoder” AVIF okuyamaz. Android 11’de galerideki AVIF fotoğraflar içe aktarılamaz. AVIF olarak dışa aktarma çalışır, ancak bu dosya uygulamada yeniden açılamaz. Android 12 ve üzerinde her şey sorunsuz çalışır.</string>
-    <string name="export_warn_avif">⚠️ 4K’dan yüksek çözünürlükte dışa aktarılan AVIF dosyaları bazı akıllı telefonlarda açılmayabilir.</string>
-    <string name="export_warn_memory">⚠️ Dışa aktarma çözünürlüğü ne kadar yüksekse o kadar çok RAM gerekir. Bellek yetmezse dışa aktarma hatayla sonlanır veya uygulama kapanır.</string>
+    <string name="export_info">⚠️ Android 11: “ImageDecoder” AVIF okuyamaz.\nAndroid 11’de galerideki AVIF fotoğraflar içe aktarılamaz. AVIF olarak dışa aktarma çalışır, ancak bu dosya uygulamada yeniden açılamaz. Android 12 ve üzerinde her şey sorunsuz çalışır.\n⚠️ 4K’dan yüksek çözünürlükte dışa aktarılan AVIF dosyaları bazı akıllı telefonlarda açılmayabilir.\n⚠️ Dışa aktarma çözünürlüğü ne kadar yüksekse o kadar çok RAM gerekir.\nBellek yetmezse dışa aktarma hatayla sonlanır veya uygulama kapanır.</string>
     <string name="last_export">Son dışa aktarılan dosyalar:</string>
     <string name="export_path">Yol: %1$s</string>
     <string name="info_title">Bilgi</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Sistem\nyazı tipleri</string>
     <string name="fonts_user">Özel\nyazı tipleri</string>
     <string name="fonts_favorites">Favoriler</string>
-    <string name="fonts_user_hint">“.ttf”, “.otf” veya “.ttc” yazı tipi dosyalarını “.imagoedit/.fonts” klasörüne koyun. Hem standart hem de değişken yazı tipleri desteklenir.</string>
+    <string name="fonts_user_hint">“[BtnGreen].ttf[/]”, “[BtnGreen].otf[/]” veya “[BtnGreen].ttc[/]” yazı tipi dosyalarını “[BtnGreen].imagoedit/.fonts[/]” klasörüne koyun. Hem standart hem de değişken yazı tipleri desteklenir.</string>
     <string name="correction_invert">Ters çevirme</string>
     <string name="correction_black_white">Siyah beyaz</string>
     <string name="correction_invert_black_white">Ters çevirme ve siyah beyaz</string>
@@ -172,6 +169,6 @@
     <string name="grain">Gren</string>
     <string name="bias">Ofset</string>
     <string name="correction_template_overwritten">Üzerine yazıldı</string>
-    <string name="correction_template_delete">%1$s silinsin mi?</string>
-    <string name="correction_template_overwrite">%1$s üzerine yazılsın mı?</string>
+    <string name="correction_template_delete">[BtnGreen]%1$s[/] silinsin mi?</string>
+    <string name="correction_template_overwrite">[BtnGreen]%1$s[/] üzerine yazılsın mı?</string>
 </resources>

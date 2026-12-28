@@ -16,13 +16,12 @@
     <string name="sort_larger">Більші</string>
     <string name="sort_smaller">Менші</string>
     <string name="delete_projects">Видалити проєкти</string>
-    <string name="no_access_title">Підключіть папку ImagoEdit</string>
-    <string name="no_access_text">Після видалення ImagoEdit проєкти, шрифти й шаблони залишаться в папці «Внутрішня пам’ять/.imagoedit». Відкрийте її та натисніть «Використовувати цю папку».</string>
-    <string name="access_create">Якщо папки немає, спершу створіть її у внутрішній пам’яті.</string>
-    <string name="access_unsaved">Зміни ще не збережено.</string>
-    <string name="access_lost">Втрачено доступ до .imagoedit або папку видалено. Підключіть папку знову.</string>
-    <string name="access_hidden">За можливості ввімкніть «Показувати приховані файли» у системному вікні вибору. За потреби створіть .imagoedit у файловому менеджері й повторіть спробу. Потрібен доступ саме до цієї папки.</string>
-    <string name="access_wrong">Вибрано неправильну папку. Виберіть лише папку .imagoedit у корені внутрішньої пам’яті.</string>
+    <string name="no_access_title">Підключіть папку [BtnGreen]%1$s[/]</string>
+    <string name="access_folder_info">Назва папки [BtnGreen]%1$s[/] починається з крапки, тому багато файлових менеджерів за замовчуванням приховують папку та її вміст. Щоб побачити папку, увімкніть у налаштуваннях файлового менеджера параметр «Показувати приховані файли», якщо він доступний.</string>
+    <string name="no_access_text">Після видалення ImagoEdit проєкти, шрифти й шаблони залишаться в папці «Внутрішня пам’ять/[BtnGreen]%1$s[/]». Відкрийте її та натисніть «Використовувати цю папку».\n[Yellow]Якщо ви вперше користуєтеся програмою й у вас немає збережених проєктів, створіть [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]Зміни ще не збережено.[/]</string>
+    <string name="access_lost">Втрачено доступ до [BtnGreen]%1$s[/] або папку видалено. Підключіть папку знову.</string>
+    <string name="access_wrong">[BtnRed]Вибрано неправильну папку.[/]\nВиберіть лише папку [BtnGreen]%1$s[/] у корені внутрішньої пам’яті.</string>
     <string name="grant_access">Відкрити файловий менеджер</string>
     <string name="choose_app">Виберіть застосунок</string>
     <string name="new_project">Новий проєкт</string>
@@ -49,9 +48,7 @@
     <string name="size_h">В</string>
     <string name="export">Експорт</string>
     <string name="quality">Якість</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: «ImageDecoder» не вміє читати AVIF. Фото в AVIF із галереї на Android 11 не імпортується. Експорт в AVIF працює, але відкрити такий файл назад у застосунку не можна. На Android 12+ усе норм.</string>
-    <string name="export_warn_avif">⚠️ Експорт AVIF вище 4К може не відкриватися на деяких смартфонах.</string>
-    <string name="export_warn_memory">⚠️ Що вища роздільна здатність експорту, то більше потрібно оперативної пам’яті. Якщо її не вистачить, експорт завершиться помилкою або застосунок закриється.</string>
+    <string name="export_info">⚠️ Android 11: «ImageDecoder» не вміє читати AVIF.\nФото в AVIF із галереї на Android 11 не імпортується. Експорт в AVIF працює, але відкрити такий файл назад у застосунку не можна. На Android 12+ усе норм.\n⚠️ Експорт AVIF вище 4К може не відкриватися на деяких смартфонах.\n⚠️ Що вища роздільна здатність експорту, то більше потрібно оперативної пам’яті.\nЯкщо її не вистачить, експорт завершиться помилкою або застосунок закриється.</string>
     <string name="last_export">Останні експортовані файли:</string>
     <string name="export_path">Шлях: %1$s</string>
     <string name="info_title">Інформація</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Системні\nшрифти</string>
     <string name="fonts_user">Користувацькі\nшрифти</string>
     <string name="fonts_favorites">Обрані</string>
-    <string name="fonts_user_hint">Помістіть файли шрифтів «.ttf», «.otf» або «.ttc» у теку «.imagoedit/.fonts». Підтримуються як звичайні, так і варіативні шрифти.</string>
+    <string name="fonts_user_hint">Помістіть файли шрифтів «[BtnGreen].ttf[/]», «[BtnGreen].otf[/]» або «[BtnGreen].ttc[/]» у теку «[BtnGreen].imagoedit/.fonts[/]». Підтримуються як звичайні, так і варіативні шрифти.</string>
     <string name="correction_invert">Інверсія</string>
     <string name="correction_black_white">Чорно-білий</string>
     <string name="correction_invert_black_white">Інверсія і чорно-білий</string>
@@ -172,6 +169,6 @@
     <string name="grain">Зернистість</string>
     <string name="bias">Зміщення</string>
     <string name="correction_template_overwritten">Перезаписано</string>
-    <string name="correction_template_delete">Видалити %1$s?</string>
-    <string name="correction_template_overwrite">Перезаписати %1$s?</string>
+    <string name="correction_template_delete">Видалити [BtnGreen]%1$s[/]?</string>
+    <string name="correction_template_overwrite">Перезаписати [BtnGreen]%1$s[/]?</string>
 </resources>

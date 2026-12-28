@@ -16,13 +16,12 @@
     <string name="sort_larger">从大到小</string>
     <string name="sort_smaller">从小到大</string>
     <string name="delete_projects">删除项目</string>
-    <string name="no_access_title">连接 ImagoEdit 文件夹</string>
-    <string name="no_access_text">卸载 ImagoEdit 后，项目、字体和模板仍保留在“内部存储空间/.imagoedit”中。请打开该文件夹并点按“使用此文件夹”。</string>
-    <string name="access_create">如果没有，请先在内部存储空间中创建。</string>
-    <string name="access_unsaved">更改尚未保存。</string>
-    <string name="access_lost">已失去对 .imagoedit 的访问权限，或该文件夹已被删除。请重新连接该文件夹。</string>
-    <string name="access_hidden">如果系统文件选择器有“显示隐藏文件”选项，请开启。必要时，请用文件管理器创建 .imagoedit 后重试。必须授予对此文件夹的访问权限。</string>
-    <string name="access_wrong">所选文件夹不正确。请选择内部存储空间根目录下的 .imagoedit 文件夹。</string>
+    <string name="no_access_title">连接 [BtnGreen]%1$s[/] 文件夹</string>
+    <string name="access_folder_info">[BtnGreen]%1$s[/] 文件夹的名称以英文句点开头，因此许多文件管理器默认会隐藏该文件夹及其内容。要查看此文件夹，请在文件管理器的设置中开启“显示隐藏文件”选项（如有）。</string>
+    <string name="no_access_text">卸载 ImagoEdit 后，项目、字体和模板仍保留在“内部存储空间/[BtnGreen]%1$s[/]”中。请打开该文件夹并点按“使用此文件夹”。\n[Yellow]如果您是首次使用此应用且没有已保存的项目，请创建 [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]更改尚未保存。[/]</string>
+    <string name="access_lost">已失去对 [BtnGreen]%1$s[/] 的访问权限，或该文件夹已被删除。请重新连接该文件夹。</string>
+    <string name="access_wrong">[BtnRed]所选文件夹不正确。[/]\n请选择内部存储空间根目录下的 [BtnGreen]%1$s[/] 文件夹。</string>
     <string name="grant_access">打开文件管理器</string>
     <string name="choose_app">选择应用</string>
     <string name="new_project">新建项目</string>
@@ -49,9 +48,7 @@
     <string name="size_h">高</string>
     <string name="export">导出</string>
     <string name="quality">质量</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11：“ImageDecoder”无法读取 AVIF。在 Android 11 上无法导入图库中的 AVIF 照片。可以导出为 AVIF，但无法在应用中重新打开此类文件。在 Android 12 及更高版本上一切正常。</string>
-    <string name="export_warn_avif">⚠️ 分辨率高于 4K 的 AVIF 导出文件在部分手机上可能无法打开。</string>
-    <string name="export_warn_memory">⚠️ 导出分辨率越高，所需内存越多。如果内存不足，导出会出错或应用会关闭。</string>
+    <string name="export_info">⚠️ Android 11：“ImageDecoder”无法读取 AVIF。\n在 Android 11 上无法导入图库中的 AVIF 照片。可以导出为 AVIF，但无法在应用中重新打开此类文件。在 Android 12 及更高版本上一切正常。\n⚠️ 分辨率高于 4K 的 AVIF 导出文件在部分手机上可能无法打开。\n⚠️ 导出分辨率越高，所需内存越多。\n如果内存不足，导出会出错或应用会关闭。</string>
     <string name="last_export">最近导出的文件：</string>
     <string name="export_path">路径：%1$s</string>
     <string name="info_title">信息</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">系统\n字体</string>
     <string name="fonts_user">自定义\n字体</string>
     <string name="fonts_favorites">收藏</string>
-    <string name="fonts_user_hint">将“.ttf”“.otf”或“.ttc”字体文件放入“.imagoedit/.fonts”文件夹。支持普通字体和可变字体。</string>
+    <string name="fonts_user_hint">将“[BtnGreen].ttf[/]”“[BtnGreen].otf[/]”或“[BtnGreen].ttc[/]”字体文件放入“[BtnGreen].imagoedit/.fonts[/]”文件夹。支持普通字体和可变字体。</string>
     <string name="correction_invert">反相</string>
     <string name="correction_black_white">黑白</string>
     <string name="correction_invert_black_white">反相和黑白</string>
@@ -172,6 +169,6 @@
     <string name="grain">颗粒</string>
     <string name="bias">偏移</string>
     <string name="correction_template_overwritten">已覆盖</string>
-    <string name="correction_template_delete">删除%1$s？</string>
-    <string name="correction_template_overwrite">覆盖%1$s？</string>
+    <string name="correction_template_delete">删除[BtnGreen]%1$s[/]？</string>
+    <string name="correction_template_overwrite">覆盖[BtnGreen]%1$s[/]？</string>
 </resources>

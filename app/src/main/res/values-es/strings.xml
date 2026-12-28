@@ -16,13 +16,12 @@
     <string name="sort_larger">Mayores</string>
     <string name="sort_smaller">Menores</string>
     <string name="delete_projects">Eliminar proyectos</string>
-    <string name="no_access_title">Conecta la carpeta de ImagoEdit</string>
-    <string name="no_access_text">Tus proyectos, fuentes y plantillas se conservan en «Almacenamiento interno/.imagoedit» al desinstalar ImagoEdit. Abre la carpeta y pulsa «Usar esta carpeta».</string>
-    <string name="access_create">Si no existe, créala primero en el almacenamiento interno.</string>
-    <string name="access_unsaved">Los cambios aún no se han guardado.</string>
-    <string name="access_lost">Se ha perdido el acceso a .imagoedit o se ha eliminado la carpeta. Vuelve a conectar la carpeta.</string>
-    <string name="access_hidden">Activa «Mostrar archivos ocultos» en el selector del sistema si está disponible. Si hace falta, crea .imagoedit con un gestor de archivos y vuelve a intentarlo. Se necesita acceso a esa carpeta en concreto.</string>
-    <string name="access_wrong">Has seleccionado una carpeta incorrecta. Selecciona solo la carpeta .imagoedit situada en la raíz del almacenamiento interno.</string>
+    <string name="no_access_title">Conecta la carpeta [BtnGreen]%1$s[/]</string>
+    <string name="access_folder_info">El nombre de la carpeta [BtnGreen]%1$s[/] empieza por un punto, por lo que muchos gestores de archivos ocultan la carpeta y su contenido de forma predeterminada. Para verla, activa «Mostrar archivos ocultos» en los ajustes del gestor de archivos si la opción está disponible.</string>
+    <string name="no_access_text">Tus proyectos, fuentes y plantillas se conservan en «Almacenamiento interno/[BtnGreen]%1$s[/]» al desinstalar ImagoEdit. Abre la carpeta y pulsa «Usar esta carpeta».\n[Yellow]Si es la primera vez que usas la aplicación y no tienes proyectos guardados, crea [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]Los cambios aún no se han guardado.[/]</string>
+    <string name="access_lost">Se ha perdido el acceso a [BtnGreen]%1$s[/] o se ha eliminado la carpeta. Vuelve a conectar la carpeta.</string>
+    <string name="access_wrong">[BtnRed]Has seleccionado una carpeta incorrecta.[/]\nSelecciona solo la carpeta [BtnGreen]%1$s[/] situada en la raíz del almacenamiento interno.</string>
     <string name="grant_access">Abrir el gestor de archivos</string>
     <string name="choose_app">Elige una aplicación</string>
     <string name="new_project">Nuevo proyecto</string>
@@ -49,9 +48,7 @@
     <string name="size_h">Al</string>
     <string name="export">Exportar</string>
     <string name="quality">Calidad</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: «ImageDecoder» no puede leer AVIF. Las fotos AVIF de la galería no se pueden importar en Android 11. La exportación a AVIF funciona, pero no es posible volver a abrir ese archivo en la aplicación. En Android 12+ todo funciona correctamente.</string>
-    <string name="export_warn_avif">⚠️ Las imágenes AVIF exportadas con una resolución superior a 4K pueden no abrirse en algunos smartphones.</string>
-    <string name="export_warn_memory">⚠️ Cuanto mayor es la resolución de exportación, más RAM se necesita. Si la memoria se agota, la exportación terminará con un error o la aplicación se cerrará.</string>
+    <string name="export_info">⚠️ Android 11: «ImageDecoder» no puede leer AVIF.\nLas fotos AVIF de la galería no se pueden importar en Android 11. La exportación a AVIF funciona, pero no es posible volver a abrir ese archivo en la aplicación. En Android 12+ todo funciona correctamente.\n⚠️ Las imágenes AVIF exportadas con una resolución superior a 4K pueden no abrirse en algunos smartphones.\n⚠️ Cuanto mayor es la resolución de exportación, más RAM se necesita.\nSi la memoria se agota, la exportación terminará con un error o la aplicación se cerrará.</string>
     <string name="last_export">Últimos archivos exportados:</string>
     <string name="export_path">Ruta: %1$s</string>
     <string name="info_title">Información</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Fuentes\ndel sistema</string>
     <string name="fonts_user">Fuentes\npersonalizadas</string>
     <string name="fonts_favorites">Favoritas</string>
-    <string name="fonts_user_hint">Coloca archivos de fuentes «.ttf», «.otf» o «.ttc» en la carpeta «.imagoedit/.fonts». Se admiten tanto fuentes estándar como variables.</string>
+    <string name="fonts_user_hint">Coloca archivos de fuentes «[BtnGreen].ttf[/]», «[BtnGreen].otf[/]» o «[BtnGreen].ttc[/]» en la carpeta «[BtnGreen].imagoedit/.fonts[/]». Se admiten tanto fuentes estándar como variables.</string>
     <string name="correction_invert">Inversión</string>
     <string name="correction_black_white">Blanco y negro</string>
     <string name="correction_invert_black_white">Inversión y B/N</string>
@@ -172,6 +169,6 @@
     <string name="grain">Grano</string>
     <string name="bias">Desplazamiento</string>
     <string name="correction_template_overwritten">Sobrescrito</string>
-    <string name="correction_template_delete">¿Eliminar %1$s?</string>
-    <string name="correction_template_overwrite">¿Sobrescribir %1$s?</string>
+    <string name="correction_template_delete">¿Eliminar [BtnGreen]%1$s[/]?</string>
+    <string name="correction_template_overwrite">¿Sobrescribir [BtnGreen]%1$s[/]?</string>
 </resources>

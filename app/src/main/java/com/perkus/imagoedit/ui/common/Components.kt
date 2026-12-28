@@ -71,7 +71,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -96,7 +98,7 @@ val LABELED_SLIDER_W = 200.dp // одной длины во всех строк�
 private val BUSY_SHADOW_OFFSET = 1.dp
 private val BUSY_SHADOW_BLUR = 2.dp
 const val DISABLED_ALPHA = 0.3f // неактивная кнопка и пункт меню
-private val ITEM_SHAPE = RoundedCornerShape(4.dp)
+internal val MenuItemShape = RoundedCornerShape(4.dp)
 private val MENU_LIST_H = 260.dp // ~6.5 пунктов: обрезанный снизу подсказывает прокрутку
 internal val BAR_ROOM = 8.dp
 private val THUMB_W = 4.dp
@@ -105,7 +107,9 @@ private val THUMB_MIN = 24.dp
 @Composable
 fun Bar(modifier: Modifier = Modifier, arrangement: Arrangement.Horizontal = Arrangement.spacedBy(16.dp), content: @Composable RowScope.() -> Unit) = Row(modifier.fillMaxWidth().background(BarBg).height(BAR_H), arrangement, Alignment.CenterVertically, content = content)
 @Composable
-fun AppTitle(modifier: Modifier = Modifier) = Text(stringResource(R.string.app_name), modifier, fontSize = 22.sp, fontStyle = FontStyle.Italic)
+fun AppTitle(modifier: Modifier = Modifier, fontFamily: FontFamily? = null, fontWeight: FontWeight? = null) =
+    Text(stringResource(R.string.app_name), modifier, fontSize = 22.sp, fontStyle = FontStyle.Italic,
+        fontFamily = fontFamily, fontWeight = fontWeight)
 @Composable
 fun SideBar(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.width(SIDEBAR_W).fillMaxHeight().background(SideBarBg), content = content)
 @Composable
@@ -135,7 +139,7 @@ fun MenuBtn(icon: ImageVector, active: Boolean, onClick: (anchor: Rect) -> Unit)
 fun MenuItem(text: String, selected: Boolean = false, enabled: Boolean = true, indication: Indication? = LocalIndication.current, onClick: () -> Unit, lead: @Composable (Color) -> Unit) {
     val color = Color.Black.copy(alpha = if (enabled) 1f else DISABLED_ALPHA)
     Row(
-        Modifier.fillMaxWidth().clip(ITEM_SHAPE).then(if (selected) Modifier.background(TranslucentGray) else Modifier)
+        Modifier.fillMaxWidth().clip(MenuItemShape).then(if (selected) Modifier.background(TranslucentGray) else Modifier)
             .clickable(interactionSource = null, indication = indication, enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically
     ) {

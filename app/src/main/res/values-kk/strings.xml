@@ -16,13 +16,12 @@
     <string name="sort_larger">Үлкен</string>
     <string name="sort_smaller">Кіші</string>
     <string name="delete_projects">Жобаларды жою</string>
-    <string name="no_access_title">ImagoEdit қалтасын қосыңыз</string>
-    <string name="no_access_text">ImagoEdit қолданбасын жойғаннан кейін де жобалар, қаріптер мен үлгілер «Ішкі жад/.imagoedit» қалтасында қалады. Оны ашып, «Осы қалтаны пайдалану» түймесін басыңыз.</string>
-    <string name="access_create">Қалта жоқ болса, алдымен оны ішкі жадта жасаңыз.</string>
-    <string name="access_unsaved">Өзгерістер әлі сақталған жоқ.</string>
-    <string name="access_lost">.imagoedit қалтасына кіру мүмкіндігі жоғалды немесе қалта жойылды. Қалтаны қайта қосыңыз.</string>
-    <string name="access_hidden">Мүмкін болса, жүйелік файл таңдау терезесінде «Жасырын файлдарды көрсету» опциясын қосыңыз. Қажет болса, файл менеджерімен .imagoedit қалтасын жасап, әрекетті қайталаңыз. Дәл осы қалтаға кіру рұқсаты қажет.</string>
-    <string name="access_wrong">Қате қалта таңдалды. Ішкі жадтың түбіріндегі .imagoedit қалтасын ғана таңдаңыз.</string>
+    <string name="no_access_title">[BtnGreen]%1$s[/] қалтасын қосыңыз</string>
+    <string name="access_folder_info">[BtnGreen]%1$s[/] қалтасының атауы нүктеден басталатындықтан, көптеген файл менеджерлері әдепкі бойынша бұл қалтаны және оның ішіндегілерді жасырады. Қалтаны көру үшін файл менеджерінің параметрлерінде «Жасырын файлдарды көрсету» опциясы бар болса, оны қосыңыз.</string>
+    <string name="no_access_text">ImagoEdit қолданбасын жойғаннан кейін де жобалар, қаріптер мен үлгілер «Ішкі жад/[BtnGreen]%1$s[/]» қалтасында қалады. Оны ашып, «Осы қалтаны пайдалану» түймесін басыңыз.\n[Yellow]Қолданбаны алғаш рет пайдаланып отырсаңыз және сақталған жобаларыңыз болмаса, [BtnGreen]%1$s[/] жасаңыз[/]</string>
+    <string name="access_unsaved">[BtnRed]Өзгерістер әлі сақталған жоқ.[/]</string>
+    <string name="access_lost">[BtnGreen]%1$s[/] қалтасына кіру мүмкіндігі жоғалды немесе қалта жойылды. Қалтаны қайта қосыңыз.</string>
+    <string name="access_wrong">[BtnRed]Қате қалта таңдалды.[/]\nІшкі жадтың түбіріндегі [BtnGreen]%1$s[/] қалтасын ғана таңдаңыз.</string>
     <string name="grant_access">Файл менеджерін ашу</string>
     <string name="choose_app">Қолданбаны таңдаңыз</string>
     <string name="new_project">Жаңа жоба</string>
@@ -49,9 +48,7 @@
     <string name="size_h">Б</string>
     <string name="export">Экспорттау</string>
     <string name="quality">Сапасы</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: «ImageDecoder» AVIF форматын оқи алмайды. Android 11 жүйесінде галереядағы AVIF фотоларын импорттау мүмкін емес. AVIF форматына экспорттау жұмыс істейді, бірақ мұндай файлды қолданбада қайта ашу мүмкін емес. Android 12+ нұсқаларында бәрі дұрыс жұмыс істейді.</string>
-    <string name="export_warn_avif">⚠️ Ажыратымдылығы 4K деңгейінен жоғары AVIF файлдары кейбір смартфондарда ашылмауы мүмкін.</string>
-    <string name="export_warn_memory">⚠️ Экспорт ажыратымдылығы неғұрлым жоғары болса, соғұрлым көп жедел жад қажет. Жад жетпесе, экспорт қатемен аяқталады немесе қолданба жабылады.</string>
+    <string name="export_info">⚠️ Android 11: «ImageDecoder» AVIF форматын оқи алмайды.\nAndroid 11 жүйесінде галереядағы AVIF фотоларын импорттау мүмкін емес. AVIF форматына экспорттау жұмыс істейді, бірақ мұндай файлды қолданбада қайта ашу мүмкін емес. Android 12+ нұсқаларында бәрі дұрыс жұмыс істейді.\n⚠️ Ажыратымдылығы 4K деңгейінен жоғары AVIF файлдары кейбір смартфондарда ашылмауы мүмкін.\n⚠️ Экспорт ажыратымдылығы неғұрлым жоғары болса, соғұрлым көп жедел жад қажет.\nЖад жетпесе, экспорт қатемен аяқталады немесе қолданба жабылады.</string>
     <string name="last_export">Соңғы экспортталған файлдар:</string>
     <string name="export_path">Жол: %1$s</string>
     <string name="info_title">Ақпарат</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Жүйелік\nқаріптер</string>
     <string name="fonts_user">Пайдаланушы\nқаріптері</string>
     <string name="fonts_favorites">Таңдаулылар</string>
-    <string name="fonts_user_hint">«.ttf», «.otf» немесе «.ttc» қаріп файлдарын «.imagoedit/.fonts» қалтасына салыңыз. Қарапайым да, вариативті де қаріптерге қолдау көрсетіледі.</string>
+    <string name="fonts_user_hint">«[BtnGreen].ttf[/]», «[BtnGreen].otf[/]» немесе «[BtnGreen].ttc[/]» қаріп файлдарын «[BtnGreen].imagoedit/.fonts[/]» қалтасына салыңыз. Қарапайым да, вариативті де қаріптерге қолдау көрсетіледі.</string>
     <string name="correction_invert">Инверсия</string>
     <string name="correction_black_white">Ақ-қара</string>
     <string name="correction_invert_black_white">Инверсия және ақ-қара</string>
@@ -172,6 +169,6 @@
     <string name="grain">Түйіршіктілік</string>
     <string name="bias">Ығысу</string>
     <string name="correction_template_overwritten">Қайта жазылды</string>
-    <string name="correction_template_delete">%1$s жойылсын ба?</string>
-    <string name="correction_template_overwrite">%1$s қайта жазылсын ба?</string>
+    <string name="correction_template_delete">[BtnGreen]%1$s[/] жойылсын ба?</string>
+    <string name="correction_template_overwrite">[BtnGreen]%1$s[/] қайта жазылсын ба?</string>
 </resources>

@@ -83,6 +83,7 @@ sealed class FrameState<S>(protected val cw: Int, protected val ch: Int, initial
     var transform by mutableStateOf(initial)
         protected set
     var freeResize by mutableStateOf(freeResize)
+    open val canFlipAndToggleRatio get() = true
     override var snapOff by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var preciseMove by mutableStateOf(false)

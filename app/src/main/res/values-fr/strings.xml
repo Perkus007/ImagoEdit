@@ -16,13 +16,12 @@
     <string name="sort_larger">Plus gros</string>
     <string name="sort_smaller">Plus petits</string>
     <string name="delete_projects">Supprimer des projets</string>
-    <string name="no_access_title">Connecter le dossier ImagoEdit</string>
-    <string name="no_access_text">Après la désinstallation d’ImagoEdit, vos projets, polices et modèles restent dans « Stockage interne/.imagoedit ». Ouvrez ce dossier et appuyez sur « Utiliser ce dossier ».</string>
-    <string name="access_create">S’il manque, créez-le d’abord dans le stockage interne.</string>
-    <string name="access_unsaved">Vos modifications ne sont pas encore enregistrées.</string>
-    <string name="access_lost">L’accès à .imagoedit a été perdu ou le dossier a été supprimé. Reconnectez le dossier.</string>
-    <string name="access_hidden">Si possible, activez « Afficher les fichiers cachés » dans le sélecteur système. Au besoin, créez .imagoedit avec un gestionnaire de fichiers et réessayez. L’accès à ce dossier précis est indispensable.</string>
-    <string name="access_wrong">Vous avez sélectionné le mauvais dossier. Sélectionnez uniquement le dossier .imagoedit à la racine du stockage interne.</string>
+    <string name="no_access_title">Connecter le dossier [BtnGreen]%1$s[/]</string>
+    <string name="access_folder_info">Le nom du dossier [BtnGreen]%1$s[/] commence par un point. De nombreux gestionnaires de fichiers masquent donc ce dossier et son contenu par défaut. Pour le voir, activez l’option « Afficher les fichiers cachés » dans les paramètres du gestionnaire de fichiers, si elle est disponible.</string>
+    <string name="no_access_text">Après la désinstallation d’ImagoEdit, vos projets, polices et modèles restent dans « Stockage interne/[BtnGreen]%1$s[/] ». Ouvrez ce dossier et appuyez sur « Utiliser ce dossier ».\n[Yellow]Si vous utilisez l’application pour la première fois et que vous n’avez aucun projet enregistré, créez [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]Vos modifications ne sont pas encore enregistrées.[/]</string>
+    <string name="access_lost">L’accès à [BtnGreen]%1$s[/] a été perdu ou le dossier a été supprimé. Reconnectez le dossier.</string>
+    <string name="access_wrong">[BtnRed]Vous avez sélectionné le mauvais dossier.[/]\nSélectionnez uniquement le dossier [BtnGreen]%1$s[/] à la racine du stockage interne.</string>
     <string name="grant_access">Ouvrir le gestionnaire de fichiers</string>
     <string name="choose_app">Choisissez une application</string>
     <string name="new_project">Nouveau projet</string>
@@ -49,9 +48,7 @@
     <string name="size_h">H</string>
     <string name="export">Exporter</string>
     <string name="quality">Qualité</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11\u00A0: «\u00A0ImageDecoder\u00A0» ne sait pas lire l’AVIF. Les photos AVIF de la galerie ne peuvent pas être importées sous Android 11. L’export en AVIF fonctionne, mais un tel fichier ne peut pas être rouvert dans l’application. Sous Android 12+, tout fonctionne normalement.</string>
-    <string name="export_warn_avif">⚠️ Les fichiers AVIF exportés en résolution supérieure à la 4K risquent de ne pas s’ouvrir sur certains smartphones.</string>
-    <string name="export_warn_memory">⚠️ Plus la résolution d’export est élevée, plus il faut de RAM. Si la mémoire vient à manquer, l’export échoue avec une erreur ou l’application se ferme.</string>
+    <string name="export_info">⚠️ Android 11\u00A0: «\u00A0ImageDecoder\u00A0» ne sait pas lire l’AVIF.\nLes photos AVIF de la galerie ne peuvent pas être importées sous Android 11. L’export en AVIF fonctionne, mais un tel fichier ne peut pas être rouvert dans l’application. Sous Android 12+, tout fonctionne normalement.\n⚠️ Les fichiers AVIF exportés en résolution supérieure à la 4K risquent de ne pas s’ouvrir sur certains smartphones.\n⚠️ Plus la résolution d’export est élevée, plus il faut de RAM.\nSi la mémoire vient à manquer, l’export échoue avec une erreur ou l’application se ferme.</string>
     <string name="last_export">Derniers fichiers exportés\u00A0:</string>
     <string name="export_path">Chemin\u00A0: %1$s</string>
     <string name="info_title">Informations</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Polices\nsystème</string>
     <string name="fonts_user">Polices\npersonnalisées</string>
     <string name="fonts_favorites">Favorites</string>
-    <string name="fonts_user_hint">Placez des fichiers de polices «\u00A0.ttf\u00A0», «\u00A0.otf\u00A0» ou «\u00A0.ttc\u00A0» dans le dossier «\u00A0.imagoedit/.fonts\u00A0». Les polices standard et variables sont prises en charge.</string>
+    <string name="fonts_user_hint">Placez des fichiers de polices «\u00A0[BtnGreen].ttf[/]\u00A0», «\u00A0[BtnGreen].otf[/]\u00A0» ou «\u00A0[BtnGreen].ttc[/]\u00A0» dans le dossier «\u00A0[BtnGreen].imagoedit/.fonts[/]\u00A0». Les polices standard et variables sont prises en charge.</string>
     <string name="correction_invert">Inversion</string>
     <string name="correction_black_white">Noir et blanc</string>
     <string name="correction_invert_black_white">Inversion et N&amp;B</string>
@@ -172,6 +169,6 @@
     <string name="grain">Grain</string>
     <string name="bias">Décalage</string>
     <string name="correction_template_overwritten">Écrasé</string>
-    <string name="correction_template_delete">Supprimer %1$s ?</string>
-    <string name="correction_template_overwrite">Écraser %1$s ?</string>
+    <string name="correction_template_delete">Supprimer [BtnGreen]%1$s[/] ?</string>
+    <string name="correction_template_overwrite">Écraser [BtnGreen]%1$s[/] ?</string>
 </resources>

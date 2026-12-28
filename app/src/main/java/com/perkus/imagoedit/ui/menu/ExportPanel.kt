@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
@@ -43,6 +45,7 @@ import com.perkus.imagoedit.ui.common.AppSlider
 import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.IconBtn
 import com.perkus.imagoedit.ui.common.OkCancel
+import com.perkus.imagoedit.ui.common.coloredStringResource
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
@@ -95,7 +98,8 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<Publis
         }
     }
     if (info) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
-        listOf(R.string.min_sdk_avif_decode, R.string.export_warn_avif, R.string.export_warn_memory).forEach { Text(stringResource(it), fontSize = 14.sp, textAlign = TextAlign.Center) }
+        Text(coloredStringResource(R.string.export_info), Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            fontSize = 14.sp, textAlign = TextAlign.Left)
     }
 }
 

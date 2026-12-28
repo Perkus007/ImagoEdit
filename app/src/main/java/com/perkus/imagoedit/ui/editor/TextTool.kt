@@ -1,6 +1,8 @@
 package com.perkus.imagoedit.ui.editor
 
-import android.graphics.BlendMode
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.fonts.FontStyle
 import android.text.Layout
 import androidx.compose.runtime.Stable
@@ -8,6 +10,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -16,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.createBitmap
 import com.perkus.imagoedit.data.AppFont
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.ContentTransform
@@ -25,9 +30,13 @@ import com.perkus.imagoedit.data.FloatOption
 import com.perkus.imagoedit.data.Fonts
 import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.MAX_OPACITY
+import com.perkus.imagoedit.data.MAX_SIDE
+import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.data.TEXT_REF
 import com.perkus.imagoedit.data.TextLayout
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlinx.coroutines.flow.collectLatest
 
 private const val DEFAULT_SIZE = 100f // px холста
 private const val FAVORITES_SEP = '/' // в именах файлов его не бывает
@@ -49,8 +58,9 @@ class TextOptions(private val settings: AppSettings) {
     val angle = FloatOption(settings, "text.angle", -180f..180f, 0f)
     val opacity = IntOption(settings, "text.opacity", 0..MAX_OPACITY, MAX_OPACITY)
     val weight = IntOption(settings, "text.weight", FontStyle.FONT_WEIGHT_MIN..FontStyle.FONT_WEIGHT_MAX, FontStyle.FONT_WEIGHT_NORMAL)
-    val spacing = IntOption(settings, "text.spacing", -50..100, 0) // % кегля
-    val lineSpacing = IntOption(settings, "text.lineSpacing", spacing.range, 0)
+    val slant = IntOption(settings, "text.slant", -30..30, 0)
+    val spacing = IntOption(settings, "text.spacing", -30..100, 0) // % кегля
+    val lineSpacing = IntOption(settings, "text.lineSpacing", -50..100, 0)
     val frame = FrameOptions(settings, "text")
     var font = settings.string("text.font") ?: DEFAULT_FONT // AppFont.key
         set(v) { field = v; settings.setString("text.font", v) }
@@ -66,14 +76,14 @@ class TextOptions(private val settings: AppSettings) {
 }
 
 /** [weight] is kept as set, each font clamps it (AppFont.at) */
-data class TextContent(val text: String, val font: AppFont, val weight: Int, val align: TextAlignment, val spacing: Int, val lineSpacing: Int) {
+data class TextContent(val text: String, val font: AppFont, val weight: Int, val align: TextAlignment, val spacing: Int, val lineSpacing: Int, val slant: Int) {
     val typeface get() = font.at(weight)
 
     /** A new one per call: a TextLayout is one thread's. Blank → [placeholder]'s */
-    fun layout(placeholder: String = "") = TextLayout(text.ifBlank { placeholder }, typeface, align.layout, spacing / 100f, lineSpacing / 100f)
+    fun layout(placeholder: String = "") = TextLayout(text.ifBlank { placeholder }, typeface, align.layout, spacing / 100f, lineSpacing / 100f, slant)
 }
 
-private fun TextOptions.last(fonts: Fonts) = TextContent(text, fonts.find(font), weight.value, align.value, spacing.value, lineSpacing.value)
+private fun TextOptions.last(fonts: Fonts) = TextContent(text, fonts.find(font), weight.value, align.value, spacing.value, lineSpacing.value, slant.value)
 
 private fun initialTextFrame(cw: Int, ch: Int, l: TextLayout, o: TextOptions): ContentTransform {
     val k = o.size.value / TEXT_REF
@@ -83,33 +93,65 @@ private fun initialTextFrame(cw: Int, ch: Int, l: TextLayout, o: TextOptions): C
 /** Live text placed by the frame. Local undo includes the frame, opacity and content. */
 @Stable
 class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val options: TextOptions, val fonts: Fonts, private val placeholder: String, private val blocked: () -> Boolean) :
-    LayerPlacementState<Triple<ContentTransform, Int, TextContent>>(layerId, cw, ch, initialTextFrame(cw, ch, options.last(fonts).layout(placeholder), options), options.opacity.value) {
-    var content by mutableStateOf(options.last(fonts))
-        private set
+    LayerPlacementState<TextContent>(layerId, cw, ch, initialTextFrame(cw, ch, options.last(fonts).layout(placeholder), options),
+        options.opacity.value, options.last(fonts)) {
     var settingsOpen by mutableStateOf(false)
     private val layout by derivedStateOf { content.layout(placeholder) }
 
-    override val empty get() = content.text.isBlank()
+    override val empty by derivedStateOf { content.text.isBlank() }
 
     private val opened = options.size.value / TEXT_REF // the frame's scale at opening
 
-    /** The current text at its opening font size */
-    override val originalSize get() = Size(layout.w * opened, layout.h * opened)
+    private val widthFactor get() = grid.shape.bounds.width() / grid.original.width()
+    private val heightFactor get() = grid.shape.bounds.height() / grid.original.height()
+    override val originalSize get() = Size(layout.w * opened * widthFactor, layout.h * opened * heightFactor)
 
     /** Canvas px */
-    val size get() = TEXT_REF * transform.h / layout.h
+    val size get() = TEXT_REF * transform.h / layout.h / heightFactor
 
     val color get() = options.color.value
 
     init { restoreFrameOptions(options.frame) }
 
-    override var step: Triple<ContentTransform, Int, TextContent>
-        get() = Triple(transform, opacity, content)
-        set(v) {
-            transform = v.first
-            opacity = v.second
-            content = v.third
+    private data class Source(val content: TextContent, val color: Int, val width: Int, val height: Int) {
+        fun render(): Bitmap {
+            val l = content.layout()
+            val bitmap = createBitmap(width, height)
+            Canvas(bitmap).run {
+                scale(width.toFloat() / l.w, height.toFloat() / l.h)
+                l.draw(this, color)
+            }
+            return bitmap
         }
+    }
+
+    private val source by derivedStateOf(structuralEqualityPolicy<Source?>()) {
+        if (empty || (!deforming && !grid.changed)) null else {
+            val frame = if (moving) before?.transform ?: transform else transform
+            val w = frame.w / widthFactor
+            val h = frame.h / heightFactor
+            val k = minOf(1f, MAX_SIDE / maxOf(w, h), sqrt(SAFE_PIXELS / (w * h)))
+            Source(content, color.toArgb(), (w * k).roundToInt().coerceAtLeast(1), (h * k).roundToInt().coerceAtLeast(1))
+        }
+    }
+
+    internal override val raster by derivedStateOf { source?.let { DeformationPreview(cw, ch, it::render) } }
+    internal override var readyRaster by mutableStateOf<DeformationPreview?>(null)
+        private set
+
+    override suspend fun preview() {
+        snapshotFlow { raster }.collectLatest { next ->
+            if (next == null) readyRaster = null else next.preview { readyRaster = next }
+        }
+    }
+
+    internal fun render(): () -> Pair<Bitmap, Rect>? {
+        bake()?.let { return it }
+        val text = content
+        val frame = transform
+        val argb = color.toArgb()
+        return { text.layout().render(frame, argb, cw, ch) }
+    }
 
     override fun hit(p: Offset, scale: Float, d: Density) = if (blocked()) DRAG_NONE else super.hit(p, scale, d)
 
@@ -117,16 +159,12 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
 
     fun setFont(font: AppFont) = edit { refit(content.copy(font = font)) }
 
-    fun setAlign(a: TextAlignment) = edit { refit(content.copy(align = a)) }
-
     val weight get() = content.font.weights?.let { content.weight.coerceIn(it) } ?: content.weight
 
-    /** One step on finish */
-    fun slideWeight(w: Int) = hold { refit(content.copy(weight = w)) }
-
-    fun slideSpacing(v: Int) = hold { refit(content.copy(spacing = v)) }
-
-    fun slideLineSpacing(v: Int) = hold { refit(content.copy(lineSpacing = v)) }
+    fun slide(c: TextContent) = hold {
+        val initial = before
+        if (initial != null && c == initial.content) step = initial else refit(c)
+    }
 
     /** Keeps the frame's center, angle and stretch */
     private fun refit(c: TextContent) {
@@ -139,6 +177,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
         options.text = content.text
         options.font = content.font.key
         options.weight.value = content.weight
+        options.slant.value = content.slant
         options.align.value = content.align
         options.spacing.value = content.spacing
         options.lineSpacing.value = content.lineSpacing
@@ -149,8 +188,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
     }
 
     /** As TextLayout.render bakes it; opacity applies to the text as a whole */
-    override fun DrawScope.drawContent(s: Float, blend: BlendMode, zooming: Boolean): Boolean {
-        if (empty) return true
+    override fun DrawScope.drawPlain(s: Float): Boolean {
         val l = layout
         val frame = transform
         clipRect(0f, 0f, cw * s, ch * s) {

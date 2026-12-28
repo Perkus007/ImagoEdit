@@ -24,14 +24,16 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-internal class DeformationPreview(target: Drawn, original: Rect, private val cw: Int, private val ch: Int) {
-    private val source by lazy {
+internal class DeformationPreview(private val cw: Int, private val ch: Int, load: () -> Bitmap) {
+    private val source by lazy(load)
+
+    constructor(target: Drawn, original: Rect, cw: Int, ch: Int) : this(cw, ch, {
         val bmp = target.img?.asAndroidBitmap()
         val layer = target.layer
         if (bmp != null && bmp.config == Bitmap.Config.ARGB_8888 && layer.orient == 0 && target.mask == null && target.patch == null &&
             original.width() == bmp.width && original.height() == bmp.height) bmp
         else layer.pixels(bmp, target.mask, target.patch, original)
-    }
+    })
     private val paint = Paint()
     private val seen = Rect()
     private var texture by mutableStateOf<Bitmap?>(null)
@@ -69,12 +71,13 @@ internal class DeformationPreview(target: Drawn, original: Rect, private val cw:
         }
     }
 
-    suspend fun preview() {
+    suspend fun preview(onReady: () -> Unit = {}) {
         val live = withContext(Dispatchers.Default) {
             fun reduce(b: Bitmap) = b.width * b.height > RASTER_PREVIEW_PIXELS || maxOf(b.width, b.height) > 4096
             source.halveWhile(::reduce, ::reduce).also { it.prepareToDraw() }
         }
         texture = live
+        onReady()
         requested.collectLatest { request ->
             if (request == null || request == frame?.request) return@collectLatest
             val region = request.region

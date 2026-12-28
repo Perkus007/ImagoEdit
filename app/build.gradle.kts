@@ -11,8 +11,8 @@ android {
         applicationId = "com.perkus.imagoedit"
         minSdk = 30
         targetSdk = 37
-        versionCode = 19
-        versionName = "2.9"
+        versionCode = 20
+        versionName = "3.0"
     }
     externalNativeBuild {
         cmake {

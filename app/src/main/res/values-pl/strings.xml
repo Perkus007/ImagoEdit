@@ -16,13 +16,12 @@
     <string name="sort_larger">Większe</string>
     <string name="sort_smaller">Mniejsze</string>
     <string name="delete_projects">Usuń projekty</string>
-    <string name="no_access_title">Połącz folder ImagoEdit</string>
-    <string name="no_access_text">Po odinstalowaniu ImagoEdit projekty, czcionki i szablony pozostają w „Pamięć wewnętrzna/.imagoedit”. Otwórz ten folder i kliknij „Użyj tego folderu”.</string>
-    <string name="access_create">Jeśli go nie ma, najpierw utwórz go w pamięci wewnętrznej.</string>
-    <string name="access_unsaved">Zmiany nie zostały jeszcze zapisane.</string>
-    <string name="access_lost">Utracono dostęp do folderu .imagoedit lub folder został usunięty. Połącz folder ponownie.</string>
-    <string name="access_hidden">Jeśli to możliwe, włącz „Pokaż ukryte pliki” w systemowym oknie wyboru. W razie potrzeby utwórz .imagoedit w menedżerze plików i spróbuj ponownie. Wymagany jest dostęp do tego konkretnego folderu.</string>
-    <string name="access_wrong">Wybrano niewłaściwy folder. Wybierz tylko folder .imagoedit bezpośrednio w pamięci wewnętrznej.</string>
+    <string name="no_access_title">Połącz folder [BtnGreen]%1$s[/]</string>
+    <string name="access_folder_info">Nazwa folderu [BtnGreen]%1$s[/] zaczyna się od kropki, dlatego wiele menedżerów plików domyślnie ukrywa ten folder i jego zawartość. Aby zobaczyć folder, włącz opcję „Pokaż ukryte pliki” w ustawieniach menedżera plików, jeśli jest dostępna.</string>
+    <string name="no_access_text">Po odinstalowaniu ImagoEdit projekty, czcionki i szablony pozostają w „Pamięć wewnętrzna/[BtnGreen]%1$s[/]”. Otwórz ten folder i kliknij „Użyj tego folderu”.\n[Yellow]Jeśli korzystasz z aplikacji po raz pierwszy i nie masz zapisanych projektów, utwórz [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]Zmiany nie zostały jeszcze zapisane.[/]</string>
+    <string name="access_lost">Utracono dostęp do folderu [BtnGreen]%1$s[/] lub folder został usunięty. Połącz folder ponownie.</string>
+    <string name="access_wrong">[BtnRed]Wybrano niewłaściwy folder.[/]\nWybierz tylko folder [BtnGreen]%1$s[/] bezpośrednio w pamięci wewnętrznej.</string>
     <string name="grant_access">Otwórz menedżer plików</string>
     <string name="choose_app">Wybierz aplikację</string>
     <string name="new_project">Nowy projekt</string>
@@ -49,9 +48,7 @@
     <string name="size_h">W</string>
     <string name="export">Eksportuj</string>
     <string name="quality">Jakość</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: „ImageDecoder” nie potrafi odczytać AVIF. Zdjęć AVIF z galerii nie można zaimportować na Androidzie 11. Eksport do AVIF działa, ale takiego pliku nie da się ponownie otworzyć w aplikacji. Na Androidzie 12+ wszystko działa prawidłowo.</string>
-    <string name="export_warn_avif">⚠️ Pliki AVIF wyeksportowane w rozdzielczości powyżej 4K mogą się nie otwierać na niektórych smartfonach.</string>
-    <string name="export_warn_memory">⚠️ Im wyższa rozdzielczość eksportu, tym więcej potrzeba pamięci RAM. Jeśli pamięci zabraknie, eksport zakończy się błędem lub aplikacja zostanie zamknięta.</string>
+    <string name="export_info">⚠️ Android 11: „ImageDecoder” nie potrafi odczytać AVIF.\nZdjęć AVIF z galerii nie można zaimportować na Androidzie 11. Eksport do AVIF działa, ale takiego pliku nie da się ponownie otworzyć w aplikacji. Na Androidzie 12+ wszystko działa prawidłowo.\n⚠️ Pliki AVIF wyeksportowane w rozdzielczości powyżej 4K mogą się nie otwierać na niektórych smartfonach.\n⚠️ Im wyższa rozdzielczość eksportu, tym więcej potrzeba pamięci RAM.\nJeśli pamięci zabraknie, eksport zakończy się błędem lub aplikacja zostanie zamknięta.</string>
     <string name="last_export">Ostatnio wyeksportowane pliki:</string>
     <string name="export_path">Ścieżka: %1$s</string>
     <string name="info_title">Informacje</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Czcionki\nsystemowe</string>
     <string name="fonts_user">Własne\nczcionki</string>
     <string name="fonts_favorites">Ulubione</string>
-    <string name="fonts_user_hint">Umieść pliki czcionek „.ttf”, „.otf” lub „.ttc” w folderze „.imagoedit/.fonts”. Obsługiwane są zarówno zwykłe, jak i zmienne czcionki.</string>
+    <string name="fonts_user_hint">Umieść pliki czcionek „[BtnGreen].ttf[/]”, „[BtnGreen].otf[/]” lub „[BtnGreen].ttc[/]” w folderze „[BtnGreen].imagoedit/.fonts[/]”. Obsługiwane są zarówno zwykłe, jak i zmienne czcionki.</string>
     <string name="correction_invert">Odwrócenie</string>
     <string name="correction_black_white">Czarno-białe</string>
     <string name="correction_invert_black_white">Odwrócenie i czarno-białe</string>
@@ -172,6 +169,6 @@
     <string name="grain">Ziarno</string>
     <string name="bias">Przesunięcie</string>
     <string name="correction_template_overwritten">Nadpisano</string>
-    <string name="correction_template_delete">Usunąć %1$s?</string>
-    <string name="correction_template_overwrite">Nadpisać %1$s?</string>
+    <string name="correction_template_delete">Usunąć [BtnGreen]%1$s[/]?</string>
+    <string name="correction_template_overwrite">Nadpisać [BtnGreen]%1$s[/]?</string>
 </resources>

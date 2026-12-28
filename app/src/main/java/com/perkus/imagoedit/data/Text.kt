@@ -14,6 +14,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.tan
 
 const val TEXT_REF = 1000f // кегль раскладки, px: крупный — getTextBounds точен
 
@@ -54,10 +55,11 @@ private fun letterSpacingEdgeFactor(spacing: Float): Float {
 
 /** [text] at TEXT_REF px, a line per paragraph, [align]ed; [spacing] in em. [w]×[h] — the ink's box (no ink → the lines'). The frame stretches it.
 The paint is mutable → one thread per instance */
-class TextLayout(text: String, typeface: Typeface, align: Layout.Alignment, spacing: Float, lineSpacing: Float) {
+class TextLayout(text: String, typeface: Typeface, align: Layout.Alignment, spacing: Float, lineSpacing: Float, slant: Int) {
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         this.typeface = typeface
         textSize = TEXT_REF
+        textSkewX = -tan(Math.toRadians(slant.toDouble())).toFloat()
         letterSpacing = spacing
     }
     private val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, ceil(Layout.getDesiredWidth(text, paint)).toInt().coerceAtLeast(1))

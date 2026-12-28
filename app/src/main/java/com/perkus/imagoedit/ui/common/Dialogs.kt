@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,14 +79,16 @@ import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlin.math.roundToInt
 
 val DIALOG_W = 360.dp // по умолчанию
+val DIALOG_MARGIN = 64.dp
 private val POPOVER_SHAPE = RoundedCornerShape(10.dp)
 
 @Composable
-fun DialogCard(title: String?, modifier: Modifier = Modifier, titleEnd: (@Composable () -> Unit)? = null, borderColor: Color? = null, content: @Composable ColumnScope.() -> Unit) =
+fun DialogCard(title: CharSequence?, modifier: Modifier = Modifier, titleEnd: (@Composable () -> Unit)? = null, borderColor: Color? = null, content: @Composable ColumnScope.() -> Unit) =
     Surface(modifier, shape = CardShape, border = borderColor?.let { BorderStroke(1.5.dp, it) }) {
         Column(Modifier.padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, if (titleEnd != null) Modifier.weight(1f, fill = false) else Modifier,
+                Text(title as? AnnotatedString ?: AnnotatedString(title.toString()),
+                    if (titleEnd != null) Modifier.weight(1f, fill = false) else Modifier,
                     fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 titleEnd?.invoke()
             }
@@ -149,7 +152,7 @@ fun CenteredDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) =
             // Own NumPad host: the dialog is a separate window
             NumPadHost {
                 Box(
-                    Modifier
+                    Modifier.padding(horizontal = DIALOG_MARGIN)
                         .layout { measurable, c ->
                             val p = measurable.measure(c)
                             // Lift as if centered above the keyboard, up to the screen's top
@@ -180,7 +183,7 @@ fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = fal
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     CenteredDialog(onDismiss) {
-        DialogCard(null, Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
+        DialogCard(null, Modifier.fillMaxWidth()) {
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
                 BasicTextField(
                     state, Modifier.weight(1f).scrollbar(scroll, left = true).absolutePadding(left = BAR_ROOM).focusRequester(focus),

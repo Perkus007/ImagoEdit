@@ -34,12 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.R
@@ -49,6 +46,7 @@ import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.TextInputDialog
+import com.perkus.imagoedit.ui.common.coloredStringResource
 import com.perkus.imagoedit.ui.common.consumeTaps
 import com.perkus.imagoedit.ui.common.plainClickable
 import com.perkus.imagoedit.ui.common.scrollbar
@@ -196,14 +194,9 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailu
         TemplateDialog.Overwrite, TemplateDialog.Delete -> AppDialog(null, close) {
             val overwriting = dialog == TemplateDialog.Overwrite
             val target = requireNotNull(current)
-            val question = stringResource(if (overwriting) R.string.correction_template_overwrite else R.string.correction_template_delete)
+            val question = if (overwriting) R.string.correction_template_overwrite else R.string.correction_template_delete
             Text(
-                buildAnnotatedString {
-                    val placeholder = $$"%1$s"
-                    append(question.substringBefore(placeholder))
-                    withStyle(SpanStyle(color = BtnGreen)) { append(target.name) }
-                    append(question.substringAfter(placeholder))
-                },
+                coloredStringResource(question, target.name),
                 fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
             )
             DialogButton(stringResource(R.string.ok), if (overwriting) BtnGreen else BtnRed, Modifier.fillMaxWidth()) {

@@ -16,13 +16,12 @@
     <string name="sort_larger">大きい順</string>
     <string name="sort_smaller">小さい順</string>
     <string name="delete_projects">プロジェクトを削除</string>
-    <string name="no_access_title">ImagoEdit フォルダを接続</string>
-    <string name="no_access_text">ImagoEdit をアンインストールしても、プロジェクト、フォント、テンプレートは「内部ストレージ/.imagoedit」に残ります。このフォルダを開き、「このフォルダを使用」をタップしてください。</string>
-    <string name="access_create">ない場合は、先に内部ストレージに作成してください。</string>
-    <string name="access_unsaved">変更はまだ保存されていません。</string>
-    <string name="access_lost">.imagoedit にアクセスできなくなったか、フォルダが削除されました。フォルダを再接続してください。</string>
-    <string name="access_hidden">システムのファイル選択画面で「隠しファイルを表示」があれば有効にしてください。必要に応じてファイルマネージャーで .imagoedit を作成し、再試行してください。このフォルダへのアクセスが必要です。</string>
-    <string name="access_wrong">選択したフォルダが違います。内部ストレージ直下の .imagoedit フォルダのみを選択してください。</string>
+    <string name="no_access_title">[BtnGreen]%1$s[/] フォルダを接続</string>
+    <string name="access_folder_info">[BtnGreen]%1$s[/] は名前がドットで始まるため、多くのファイルマネージャーでは初期設定でこのフォルダとその中身が非表示になります。フォルダを表示するには、ファイルマネージャーの設定に「隠しファイルを表示」があればオンにしてください。</string>
+    <string name="no_access_text">ImagoEdit をアンインストールしても、プロジェクト、フォント、テンプレートは「内部ストレージ/[BtnGreen]%1$s[/]」に残ります。このフォルダを開き、「このフォルダを使用」をタップしてください。\n[Yellow]このアプリを初めて使用する場合で、保存済みのプロジェクトがない場合は、[BtnGreen]%1$s[/]を作成してください[/]</string>
+    <string name="access_unsaved">[BtnRed]変更はまだ保存されていません。[/]</string>
+    <string name="access_lost">[BtnGreen]%1$s[/] にアクセスできなくなったか、フォルダが削除されました。フォルダを再接続してください。</string>
+    <string name="access_wrong">[BtnRed]選択したフォルダが違います。[/]\n内部ストレージ直下の [BtnGreen]%1$s[/] フォルダのみを選択してください。</string>
     <string name="grant_access">ファイルマネージャーを開く</string>
     <string name="choose_app">アプリを選択</string>
     <string name="new_project">新規プロジェクト</string>
@@ -49,9 +48,7 @@
     <string name="size_h">H</string>
     <string name="export">エクスポート</string>
     <string name="quality">画質</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11：「ImageDecoder」は AVIF を読み込めません。Android 11 ではギャラリーの AVIF 写真をインポートできません。AVIF へのエクスポートはできますが、そのファイルをアプリで開き直すことはできません。Android 12 以降ではすべて正常に動作します。</string>
-    <string name="export_warn_avif">⚠️ 4K を超える解像度でエクスポートした AVIF は、一部のスマートフォンで開けない場合があります。</string>
-    <string name="export_warn_memory">⚠️ エクスポートの解像度が高いほど、多くの RAM が必要になります。メモリが足りなくなると、エクスポートがエラーで終了するか、アプリが終了します。</string>
+    <string name="export_info">⚠️ Android 11：「ImageDecoder」は AVIF を読み込めません。\nAndroid 11 ではギャラリーの AVIF 写真をインポートできません。AVIF へのエクスポートはできますが、そのファイルをアプリで開き直すことはできません。Android 12 以降ではすべて正常に動作します。\n⚠️ 4K を超える解像度でエクスポートした AVIF は、一部のスマートフォンで開けない場合があります。\n⚠️ エクスポートの解像度が高いほど、多くの RAM が必要になります。\nメモリが足りなくなると、エクスポートがエラーで終了するか、アプリが終了します。</string>
     <string name="last_export">最近エクスポートしたファイル：</string>
     <string name="export_path">保存先：%1$s</string>
     <string name="info_title">情報</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">システム\nフォント</string>
     <string name="fonts_user">カスタム\nフォント</string>
     <string name="fonts_favorites">お気に入り</string>
-    <string name="fonts_user_hint">フォントファイル（「.ttf」「.otf」「.ttc」）を「.imagoedit/.fonts」フォルダに入れてください。通常のフォントとバリアブルフォントの両方に対応しています。</string>
+    <string name="fonts_user_hint">フォントファイル（「[BtnGreen].ttf[/]」「[BtnGreen].otf[/]」「[BtnGreen].ttc[/]」）を「[BtnGreen].imagoedit/.fonts[/]」フォルダに入れてください。通常のフォントとバリアブルフォントの両方に対応しています。</string>
     <string name="correction_invert">反転</string>
     <string name="correction_black_white">白黒</string>
     <string name="correction_invert_black_white">反転・白黒</string>
@@ -172,6 +169,6 @@
     <string name="grain">粒子</string>
     <string name="bias">オフセット</string>
     <string name="correction_template_overwritten">上書きしました</string>
-    <string name="correction_template_delete">%1$sを削除しますか？</string>
-    <string name="correction_template_overwrite">%1$sを上書きしますか？</string>
+    <string name="correction_template_delete">[BtnGreen]%1$s[/]を削除しますか？</string>
+    <string name="correction_template_overwrite">[BtnGreen]%1$s[/]を上書きしますか？</string>
 </resources>

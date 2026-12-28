@@ -16,13 +16,12 @@
     <string name="sort_larger">Größer</string>
     <string name="sort_smaller">Kleiner</string>
     <string name="delete_projects">Projekte löschen</string>
-    <string name="no_access_title">ImagoEdit-Ordner verbinden</string>
-    <string name="no_access_text">Nach der Deinstallation von ImagoEdit bleiben Projekte, Schriften und Vorlagen unter „Interner Speicher/.imagoedit“ erhalten. Öffne den Ordner und tippe auf „Diesen Ordner verwenden“.</string>
-    <string name="access_create">Erstelle ihn bei Bedarf zuerst im internen Speicher.</string>
-    <string name="access_unsaved">Deine Änderungen sind noch nicht gespeichert.</string>
-    <string name="access_lost">Der Zugriff auf .imagoedit ist verloren gegangen oder der Ordner wurde gelöscht. Verbinde den Ordner erneut.</string>
-    <string name="access_hidden">Aktiviere nach Möglichkeit „Versteckte Dateien anzeigen“ in der Systemauswahl. Erstelle .imagoedit bei Bedarf mit einem Dateimanager und versuche es erneut. Der Zugriff auf genau diesen Ordner ist erforderlich.</string>
-    <string name="access_wrong">Du hast den falschen Ordner ausgewählt. Wähle nur den Ordner .imagoedit direkt im internen Speicher aus.</string>
+    <string name="no_access_title">Ordner [BtnGreen]%1$s[/] verbinden</string>
+    <string name="access_folder_info">Der Name des Ordners [BtnGreen]%1$s[/] beginnt mit einem Punkt. Deshalb blenden viele Dateimanager den Ordner und seinen Inhalt standardmäßig aus. Um den Ordner zu sehen, aktiviere in den Einstellungen deines Dateimanagers die Option „Versteckte Dateien anzeigen“, falls verfügbar.</string>
+    <string name="no_access_text">Nach der Deinstallation von ImagoEdit bleiben Projekte, Schriften und Vorlagen unter „Interner Speicher/[BtnGreen]%1$s[/]“ erhalten. Öffne den Ordner und tippe auf „Diesen Ordner verwenden“.\n[Yellow]Wenn du die App zum ersten Mal verwendest und keine gespeicherten Projekte hast, erstelle [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]Deine Änderungen sind noch nicht gespeichert.[/]</string>
+    <string name="access_lost">Der Zugriff auf [BtnGreen]%1$s[/] ist verloren gegangen oder der Ordner wurde gelöscht. Verbinde den Ordner erneut.</string>
+    <string name="access_wrong">[BtnRed]Du hast den falschen Ordner ausgewählt.[/]\nWähle nur den Ordner [BtnGreen]%1$s[/] direkt im internen Speicher aus.</string>
     <string name="grant_access">Dateimanager öffnen</string>
     <string name="choose_app">App auswählen</string>
     <string name="new_project">Neues Projekt</string>
@@ -49,9 +48,7 @@
     <string name="size_h">H</string>
     <string name="export">Exportieren</string>
     <string name="quality">Qualität</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: „ImageDecoder“ kann kein AVIF lesen. AVIF-Fotos aus der Galerie lassen sich unter Android 11 nicht importieren. Der Export als AVIF funktioniert, aber eine solche Datei lässt sich in der App nicht wieder öffnen. Ab Android 12 funktioniert alles einwandfrei.</string>
-    <string name="export_warn_avif">⚠️ AVIF-Exporte mit einer Auflösung über 4K lassen sich auf manchen Smartphones möglicherweise nicht öffnen.</string>
-    <string name="export_warn_memory">⚠️ Je höher die Exportauflösung, desto mehr RAM wird benötigt. Reicht der Speicher nicht aus, bricht der Export mit einem Fehler ab oder die App wird geschlossen.</string>
+    <string name="export_info">⚠️ Android 11: „ImageDecoder“ kann kein AVIF lesen.\nAVIF-Fotos aus der Galerie lassen sich unter Android 11 nicht importieren. Der Export als AVIF funktioniert, aber eine solche Datei lässt sich in der App nicht wieder öffnen. Ab Android 12 funktioniert alles einwandfrei.\n⚠️ AVIF-Exporte mit einer Auflösung über 4K lassen sich auf manchen Smartphones möglicherweise nicht öffnen.\n⚠️ Je höher die Exportauflösung, desto mehr RAM wird benötigt.\nReicht der Speicher nicht aus, bricht der Export mit einem Fehler ab oder die App wird geschlossen.</string>
     <string name="last_export">Zuletzt exportierte Dateien:</string>
     <string name="export_path">Pfad: %1$s</string>
     <string name="info_title">Informationen</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">System-\nschriften</string>
     <string name="fonts_user">Eigene\nSchriften</string>
     <string name="fonts_favorites">Favoriten</string>
-    <string name="fonts_user_hint">Lege Schriftdateien im Format „.ttf“, „.otf“ oder „.ttc“ in den Ordner „.imagoedit/.fonts“. Sowohl normale als auch variable Schriften werden unterstützt.</string>
+    <string name="fonts_user_hint">Lege Schriftdateien im Format „[BtnGreen].ttf[/]“, „[BtnGreen].otf[/]“ oder „[BtnGreen].ttc[/]“ in den Ordner „[BtnGreen].imagoedit/.fonts[/]“. Sowohl normale als auch variable Schriften werden unterstützt.</string>
     <string name="correction_invert">Invertieren</string>
     <string name="correction_black_white">Schwarzweiß</string>
     <string name="correction_invert_black_white">Invertieren und S/W</string>
@@ -172,6 +169,6 @@
     <string name="grain">Körnung</string>
     <string name="bias">Versatz</string>
     <string name="correction_template_overwritten">Überschrieben</string>
-    <string name="correction_template_delete">%1$s löschen?</string>
-    <string name="correction_template_overwrite">%1$s überschreiben?</string>
+    <string name="correction_template_delete">[BtnGreen]%1$s[/] löschen?</string>
+    <string name="correction_template_overwrite">[BtnGreen]%1$s[/] überschreiben?</string>
 </resources>

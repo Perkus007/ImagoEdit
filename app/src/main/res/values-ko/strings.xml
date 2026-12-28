@@ -16,13 +16,12 @@
     <string name="sort_larger">큰 순</string>
     <string name="sort_smaller">작은 순</string>
     <string name="delete_projects">프로젝트 삭제</string>
-    <string name="no_access_title">ImagoEdit 폴더 연결</string>
-    <string name="no_access_text">ImagoEdit를 삭제해도 프로젝트, 글꼴, 템플릿은 ‘내부 저장소/.imagoedit’에 남습니다. 이 폴더를 열고 ‘이 폴더 사용’을 탭하세요.</string>
-    <string name="access_create">폴더가 없으면 먼저 내부 저장소에 만드세요.</string>
-    <string name="access_unsaved">변경사항이 아직 저장되지 않았습니다.</string>
-    <string name="access_lost">.imagoedit에 대한 접근 권한이 사라졌거나 폴더가 삭제되었습니다. 폴더를 다시 연결하세요.</string>
-    <string name="access_hidden">시스템 파일 선택기에 ‘숨김 파일 표시’ 옵션이 있으면 켜세요. 필요하면 파일 관리자로 .imagoedit를 만들고 다시 시도하세요. 이 폴더에 대한 액세스가 필요합니다.</string>
-    <string name="access_wrong">잘못된 폴더를 선택했습니다. 내부 저장소 최상위에 있는 .imagoedit 폴더만 선택하세요.</string>
+    <string name="no_access_title">[BtnGreen]%1$s[/] 폴더 연결</string>
+    <string name="access_folder_info">[BtnGreen]%1$s[/] 폴더는 이름이 점으로 시작하므로 많은 파일 관리자에서 기본적으로 이 폴더와 그 안의 파일을 숨깁니다. 폴더를 보려면 파일 관리자 설정에 ‘숨김 파일 표시’ 옵션이 있는 경우 해당 옵션을 켜세요.</string>
+    <string name="no_access_text">ImagoEdit를 삭제해도 프로젝트, 글꼴, 템플릿은 ‘내부 저장소/[BtnGreen]%1$s[/]’에 남습니다. 이 폴더를 열고 ‘이 폴더 사용’을 탭하세요.\n[Yellow]앱을 처음 사용하고 저장된 프로젝트가 없다면 [BtnGreen]%1$s[/]를 만드세요[/]</string>
+    <string name="access_unsaved">[BtnRed]변경사항이 아직 저장되지 않았습니다.[/]</string>
+    <string name="access_lost">[BtnGreen]%1$s[/]에 대한 접근 권한이 사라졌거나 폴더가 삭제되었습니다. 폴더를 다시 연결하세요.</string>
+    <string name="access_wrong">[BtnRed]잘못된 폴더를 선택했습니다.[/]\n내부 저장소 최상위에 있는 [BtnGreen]%1$s[/] 폴더만 선택하세요.</string>
     <string name="grant_access">파일 관리자 열기</string>
     <string name="choose_app">앱 선택</string>
     <string name="new_project">새 프로젝트</string>
@@ -49,9 +48,7 @@
     <string name="size_h">H</string>
     <string name="export">내보내기</string>
     <string name="quality">품질</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: ‘ImageDecoder’는 AVIF를 읽을 수 없습니다. Android 11에서는 갤러리의 AVIF 사진을 가져올 수 없습니다. AVIF로 내보내기는 가능하지만, 그 파일을 앱에서 다시 열 수는 없습니다. Android 12 이상에서는 모두 정상적으로 작동합니다.</string>
-    <string name="export_warn_avif">⚠️ 해상도가 4K를 넘는 AVIF 파일은 일부 스마트폰에서 열리지 않을 수 있습니다.</string>
-    <string name="export_warn_memory">⚠️ 내보내기 해상도가 높을수록 더 많은 RAM이 필요합니다. 메모리가 부족하면 내보내기가 오류로 끝나거나 앱이 종료됩니다.</string>
+    <string name="export_info">⚠️ Android 11: ‘ImageDecoder’는 AVIF를 읽을 수 없습니다.\nAndroid 11에서는 갤러리의 AVIF 사진을 가져올 수 없습니다. AVIF로 내보내기는 가능하지만, 그 파일을 앱에서 다시 열 수는 없습니다. Android 12 이상에서는 모두 정상적으로 작동합니다.\n⚠️ 해상도가 4K를 넘는 AVIF 파일은 일부 스마트폰에서 열리지 않을 수 있습니다.\n⚠️ 내보내기 해상도가 높을수록 더 많은 RAM이 필요합니다.\n메모리가 부족하면 내보내기가 오류로 끝나거나 앱이 종료됩니다.</string>
     <string name="last_export">최근 내보낸 파일:</string>
     <string name="export_path">경로: %1$s</string>
     <string name="info_title">정보</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">시스템\n글꼴</string>
     <string name="fonts_user">사용자\n글꼴</string>
     <string name="fonts_favorites">즐겨찾기</string>
-    <string name="fonts_user_hint">‘.ttf’, ‘.otf’ 또는 ‘.ttc’ 글꼴 파일을 ‘.imagoedit/.fonts’ 폴더에 넣으세요. 일반 글꼴과 가변 글꼴을 모두 지원합니다.</string>
+    <string name="fonts_user_hint">‘[BtnGreen].ttf[/]’, ‘[BtnGreen].otf[/]’ 또는 ‘[BtnGreen].ttc[/]’ 글꼴 파일을 ‘[BtnGreen].imagoedit/.fonts[/]’ 폴더에 넣으세요. 일반 글꼴과 가변 글꼴을 모두 지원합니다.</string>
     <string name="correction_invert">반전</string>
     <string name="correction_black_white">흑백</string>
     <string name="correction_invert_black_white">반전 및 흑백</string>
@@ -172,6 +169,6 @@
     <string name="grain">그레인</string>
     <string name="bias">오프셋</string>
     <string name="correction_template_overwritten">덮어썼습니다</string>
-    <string name="correction_template_delete">%1$s 삭제하시겠습니까?</string>
-    <string name="correction_template_overwrite">%1$s 덮어쓰시겠습니까?</string>
+    <string name="correction_template_delete">[BtnGreen]%1$s[/] 삭제하시겠습니까?</string>
+    <string name="correction_template_overwrite">[BtnGreen]%1$s[/] 덮어쓰시겠습니까?</string>
 </resources>

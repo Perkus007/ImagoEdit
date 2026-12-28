@@ -45,8 +45,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,10 +66,12 @@ import com.perkus.imagoedit.data.ExportSettings
 import com.perkus.imagoedit.data.Project
 import com.perkus.imagoedit.data.ProjectTree.FOLDER_NAME
 import com.perkus.imagoedit.data.PublishedExport
+import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppTitle
 import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.common.Bar
+import com.perkus.imagoedit.ui.common.DIALOG_MARGIN
 import com.perkus.imagoedit.ui.common.DIALOG_W
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.DialogCard
@@ -75,24 +79,29 @@ import com.perkus.imagoedit.ui.common.IconBtn
 import com.perkus.imagoedit.ui.common.LocalFrame
 import com.perkus.imagoedit.ui.common.MenuBtn
 import com.perkus.imagoedit.ui.common.MenuItem
+import com.perkus.imagoedit.ui.common.MenuItemShape
 import com.perkus.imagoedit.ui.common.OkCancel
 import com.perkus.imagoedit.ui.common.Popover
 import com.perkus.imagoedit.ui.common.ReportBusyOperation
 import com.perkus.imagoedit.ui.common.TextInputDialog
 import com.perkus.imagoedit.ui.common.anchored
-import com.perkus.imagoedit.ui.common.dismissOnPress
+import com.perkus.imagoedit.ui.common.coloredStringResource
 import com.perkus.imagoedit.ui.common.rememberCheckerBrush
+import com.perkus.imagoedit.ui.common.tapToDismiss
 import com.perkus.imagoedit.ui.theme.BarBg
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.BtnRed
+import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import com.perkus.imagoedit.ui.theme.TranslucentGray
-import com.perkus.imagoedit.ui.theme.Yellow
 import kotlinx.coroutines.delay
 import java.text.Collator
 import kotlin.time.Duration.Companion.seconds
 
 private const val EXPORT_COLS = 2 // колонок под панелью экспорта
+
+private val titleFont = FontFamily(Font(R.font.roboto_slab_variable, weight = FontWeight.Black,
+    variationSettings = FontVariation.Settings(FontVariation.weight(400))))
 
 private enum class ProjectSort(val label: Int, val primary: Int, val reverse: Int) {
     Date(R.string.project_sort_date, R.string.sort_newest, R.string.sort_oldest),
@@ -159,7 +168,7 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
         val gridCols = if (exporting && cols > EXPORT_COLS) cols - EXPORT_COLS else cols
         Bar {
             IconBtn(AppIcons.Settings, ready || !vm.hasAccess) { showSettings = true }
-            AppTitle(Modifier.weight(1f))
+            AppTitle(Modifier.weight(1f), titleFont, FontWeight.Black)
             if (idle) MenuBtn(AppIcons.Funnel, sortMenu != null) { sortMenu = it }
             else IconBtn(AppIcons.Funnel, false) {}
             IconBtn(AppIcons.Add, idle) { showNew = true }
@@ -170,7 +179,7 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
 
         Box(Modifier.fillMaxSize().padding(top = BAR_H)) {
             if (!vm.hasAccess) {
-                if (vm.error == null) StorageCard(vm, connect, Modifier.align(Alignment.Center))
+                if (vm.error == null) StorageCard(vm, connect, Modifier.align(Alignment.Center).padding(horizontal = DIALOG_MARGIN))
                 return@Box
             }
 
@@ -204,7 +213,7 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
             }
 
             selected?.let { sel ->
-                DialogCard(stringResource(R.string.delete_projects), Modifier.align(Alignment.BottomCenter).padding(16.dp).width(DIALOG_W)) {
+                DialogCard(stringResource(R.string.delete_projects), Modifier.align(Alignment.BottomCenter).padding(horizontal = DIALOG_MARGIN, vertical = 16.dp).width(DIALOG_W)) {
                     OkCancel(onCancel = { selected = null }, okColor = BtnRed) { vm.delete(sel); selected = null }
                 }
             }
@@ -222,9 +231,10 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
                     .width(with(density) { (minOf(EXPORT_COLS, cols) * step - gap).toDp() })
             )
         }
-        Box(Modifier.fillMaxSize().dismissOnPress { sortMenu = null })
         sortMenu?.let { anchor ->
-            Popover(anchor, { sortMenu = null }, Modifier.anchored(anchor, LocalFrame.current) { a, width, _ ->
+            val dismiss = { sortMenu = null }
+            Box(Modifier.fillMaxSize().tapToDismiss(dismiss))
+            Popover(anchor, dismiss, Modifier.anchored(anchor, LocalFrame.current) { a, width, _ ->
                 Offset(a.center.x - width / 2f, a.bottom)
             }) {
                 Text(stringResource(R.string.project_sort), Modifier.align(Alignment.CenterHorizontally),
@@ -247,7 +257,7 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
                             }
                         }
                         Text(stringResource(option.label), Modifier.weight(1f)
-                            .then(if (active) Modifier.background(TranslucentGray, SmallShape) else Modifier)
+                            .then(if (active) Modifier.background(TranslucentGray, MenuItemShape) else Modifier)
                             .padding(horizontal = 8.dp, vertical = 6.dp), fontSize = 14.sp, maxLines = 1)
                         SortButton(option.primary, option.defaultDescending)
                         SortButton(option.reverse, !option.defaultDescending)
@@ -289,7 +299,6 @@ internal fun StorageCard(vm: AppViewModel, connect: () -> Unit, modifier: Modifi
     val message = when (vm.storageNotice) {
         StorageNotice.Setup -> R.string.no_access_text
         StorageNotice.WrongFolder -> R.string.access_wrong
-        StorageNotice.HiddenFiles -> R.string.access_hidden
         StorageNotice.Reconnect, StorageNotice.RootUnavailable -> when {
             vm.dirty || vm.pending != null -> R.string.access_unsaved
             vm.storageNotice == StorageNotice.RootUnavailable -> R.string.no_access_text
@@ -297,34 +306,24 @@ internal fun StorageCard(vm: AppViewModel, connect: () -> Unit, modifier: Modifi
         }
     }
     val mainMenu = vm.editing == null
-    val unsaved = message == R.string.access_unsaved
-    val bodyId = if (unsaved) R.string.access_lost else message
-    val body = stringResource(bodyId)
-    val note = when (message) {
-        R.string.no_access_text -> stringResource(R.string.access_create)
-        R.string.access_unsaved -> stringResource(R.string.access_unsaved)
-        else -> null
-    }
-    val text = buildAnnotatedString {
-        append(body)
-        if (mainMenu || bodyId == R.string.access_lost) {
-            val start = body.indexOf(FOLDER_NAME)
-            if (start >= 0) addStyle(SpanStyle(color = BtnGreen), start, start + FOLDER_NAME.length)
-        }
-        if (note != null) {
-            val highlight = unsaved || mainMenu
-            append(if (highlight) "\n" else " ")
-            val start = length
-            append(note)
-            if (highlight) addStyle(SpanStyle(color = if (unsaved) BtnRed else Yellow), start, length)
-        }
-    }
+    val heading = coloredStringResource(R.string.no_access_title, FOLDER_NAME)
+    val text = if (message == R.string.access_unsaved) {
+        coloredStringResource(R.string.access_lost, FOLDER_NAME) + AnnotatedString("\n") +
+            coloredStringResource(R.string.access_unsaved)
+    } else coloredStringResource(message, FOLDER_NAME)
     Column(modifier.width(DIALOG_W), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         key(message) {
-            DialogCard(stringResource(R.string.no_access_title), Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            var info by remember { mutableStateOf(false) }
+            DialogCard(heading, Modifier.fillMaxWidth().weight(1f, fill = false),
+                titleEnd = { IconBtn(AppIcons.Info) { info = true } }) {
                 Text(text, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     fontSize = 14.sp, textAlign = TextAlign.Center)
                 DialogButton(stringResource(R.string.grant_access), BtnGreen, Modifier.fillMaxWidth(), onClick = connect)
+            }
+            if (info) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
+                val hint = coloredStringResource(R.string.access_folder_info, FOLDER_NAME)
+                Text(hint, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    fontSize = 14.sp, textAlign = TextAlign.Left)
             }
         }
         DialogCard(null, Modifier.fillMaxWidth()) {

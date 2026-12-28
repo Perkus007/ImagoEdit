@@ -16,13 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -35,8 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -54,16 +52,16 @@ import com.perkus.imagoedit.data.AppFont
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.EnumOption
 import com.perkus.imagoedit.data.Fonts
+import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
-import com.perkus.imagoedit.ui.common.LocalFrame
-import com.perkus.imagoedit.ui.common.anchored
+import com.perkus.imagoedit.ui.common.coloredStringResource
 import com.perkus.imagoedit.ui.common.consumeTaps
 import com.perkus.imagoedit.ui.common.plainClickable
 import com.perkus.imagoedit.ui.common.rememberBounds
 import com.perkus.imagoedit.ui.common.scrollbar
 import com.perkus.imagoedit.ui.common.trackBounds
 import com.perkus.imagoedit.ui.theme.Grey
-import com.perkus.imagoedit.ui.theme.ScreenBg
+import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import com.perkus.imagoedit.ui.theme.TranslucentGray
 import com.perkus.imagoedit.ui.theme.Yellow
@@ -75,8 +73,6 @@ private val ITEM_PAD = 4.dp
 private val TAB_SP = 14.sp
 private val NAME_SP = 16.sp
 private val INFO_ICON = 20.dp
-private val HINT_W = 280.dp
-private val HINT_GAP = 16.dp // от низа иконки ⓘ
 private val PICKER_SHAPE = RoundedCornerShape(10.dp)
 private val FONT_ROW_H = 40.dp // одной высоты: на этом стоит полоса прокрутки
 
@@ -93,7 +89,7 @@ class FontPickerState(settings: AppSettings) {
 internal fun FontField(s: TextState, onPopup: (OpenPopup?) -> Unit, modifier: Modifier) {
     val bounds = rememberBounds()
     Row(
-        modifier.height(PANEL_BUTTON_SIZE).trackBounds(bounds).clip(SmallShape).background(ScreenBg).plainClickable {
+        modifier.trackBounds(bounds).textPanelField(s) {
             val shown = MutableTransitionState(false).apply { targetState = true }
             onPopup(OpenPopup(ToolPopup.Font, bounds.rect, shown) { FontPicker(s, shown) { onPopup(null) } })
         }.padding(start = 8.dp, end = 4.dp),
@@ -109,8 +105,7 @@ internal fun FontField(s: TextState, onPopup: (OpenPopup?) -> Unit, modifier: Mo
 private fun FontPicker(s: TextState, shown: MutableTransitionState<Boolean>, onDismiss: () -> Unit) {
     val o = s.options
     val tab = o.picker.tab.value
-    var info by remember { mutableStateOf<Rect?>(null) } // Info's bounds while its hint shows
-    val onInfo = { r: Rect -> info = if (info == null) r else null }
+    var info by remember { mutableStateOf(false) }
     val list = when (tab) {
         FontTab.System -> s.fonts.system
         FontTab.User -> s.fonts.user
@@ -120,7 +115,7 @@ private fun FontPicker(s: TextState, shown: MutableTransitionState<Boolean>, onD
         Column(Modifier.width(rememberPickerWidth(s.fonts)).clip(PICKER_SHAPE).background(Color.White).consumeTaps().padding(vertical = PAD), Arrangement.spacedBy(PAD)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = PAD), Arrangement.spacedBy(PAD)) {
                 FontTab.entries.forEach { t ->
-                    FontTabBtn(t, t == tab, Modifier.weight(1f), onInfo.takeIf { t == FontTab.User }) { o.picker.tab.value = t; info = null }
+                    FontTabBtn(t, t == tab, Modifier.weight(1f), onInfo = { info = true }) { o.picker.tab.value = t }
                 }
             }
             val scroll = o.picker.scroll[tab.ordinal]
@@ -129,26 +124,20 @@ private fun FontPicker(s: TextState, shown: MutableTransitionState<Boolean>, onD
             }
         }
     }
-    // A sibling in the screen's Box: the card would clip it
-    info?.takeIf { shown.targetState }?.let { a ->
-        Text(
-            stringResource(R.string.fonts_user_hint),
-            Modifier.anchored(a, LocalFrame.current) { r, _, _ -> Offset(0f, r.bottom + HINT_GAP.toPx()) }.fillMaxWidth().wrapContentWidth().widthIn(max = HINT_W)
-                .background(Color.White, SmallShape).border(1.dp, Grey, SmallShape).plainClickable { info = null }.padding(8.dp),
-            Color.Black, fontSize = 14.sp, textAlign = TextAlign.Center
-        )
+    if (info && shown.targetState) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
+        Text(coloredStringResource(R.string.fonts_user_hint), Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            fontSize = 14.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun FontTabBtn(t: FontTab, on: Boolean, modifier: Modifier, onInfo: ((Rect) -> Unit)?, onClick: () -> Unit) = Row(
+private fun FontTabBtn(t: FontTab, on: Boolean, modifier: Modifier, onInfo: () -> Unit, onClick: () -> Unit) = Row(
     modifier.fillMaxHeight().clip(SmallShape).background(if (on) TranslucentGray else Color.Transparent).border(1.dp, Grey, SmallShape).plainClickable(onClick).padding(TAB_PAD),
     Arrangement.spacedBy(TAB_PAD, Alignment.CenterHorizontally), Alignment.CenterVertically
 ) {
     Text(stringResource(t.title), color = Color.Black, fontSize = TAB_SP, lineHeight = 16.sp, textAlign = TextAlign.Center, softWrap = false)
-    if (onInfo != null) {
-        val bounds = rememberBounds()
-        Icon(AppIcons.Info, null, Modifier.trackBounds(bounds).size(INFO_ICON).plainClickable { onInfo(bounds.rect) }, Color.Black)
+    if (t == FontTab.User) {
+        Icon(AppIcons.Info, null, Modifier.size(INFO_ICON).plainClickable(onInfo), Color.Black)
     }
 }
 

@@ -16,13 +16,12 @@
     <string name="sort_larger">बड़े</string>
     <string name="sort_smaller">छोटे</string>
     <string name="delete_projects">प्रोजेक्ट मिटाएँ</string>
-    <string name="no_access_title">ImagoEdit फ़ोल्डर कनेक्ट करें</string>
-    <string name="no_access_text">ImagoEdit अनइंस्टॉल करने के बाद भी आपके प्रोजेक्ट, फ़ॉन्ट और टेम्प्लेट “इंटरनल स्टोरेज/.imagoedit” में रहते हैं। फ़ोल्डर खोलें और “इस फ़ोल्डर का इस्तेमाल करें” पर टैप करें।</string>
-    <string name="access_create">अगर फ़ोल्डर नहीं है, तो पहले इसे इंटरनल स्टोरेज में बनाएँ।</string>
-    <string name="access_unsaved">आपके बदलाव अभी सेव नहीं हुए हैं।</string>
-    <string name="access_lost">अब .imagoedit का ऐक्सेस नहीं है या फ़ोल्डर हटा दिया गया है। फ़ोल्डर को फिर से कनेक्ट करें।</string>
-    <string name="access_hidden">अगर उपलब्ध हो, तो सिस्टम फ़ाइल पिकर में “छिपी फ़ाइलें दिखाएँ” चालू करें। ज़रूरत हो तो फ़ाइल मैनेजर से .imagoedit बनाएँ और फिर कोशिश करें। इसी फ़ोल्डर का ऐक्सेस ज़रूरी है।</string>
-    <string name="access_wrong">आपने गलत फ़ोल्डर चुना है। सिर्फ़ इंटरनल स्टोरेज के सबसे ऊपरी स्तर का .imagoedit फ़ोल्डर चुनें।</string>
+    <string name="no_access_title">[BtnGreen]%1$s[/] फ़ोल्डर कनेक्ट करें</string>
+    <string name="access_folder_info">[BtnGreen]%1$s[/] फ़ोल्डर के नाम की शुरुआत डॉट से होती है, इसलिए कई फ़ाइल मैनेजर डिफ़ॉल्ट रूप से इस फ़ोल्डर और इसके अंदर की फ़ाइलों को छिपाते हैं। फ़ोल्डर देखने के लिए फ़ाइल मैनेजर की सेटिंग में “छिपी हुई फ़ाइलें दिखाएँ” विकल्प चालू करें, अगर यह उपलब्ध हो।</string>
+    <string name="no_access_text">ImagoEdit अनइंस्टॉल करने के बाद भी आपके प्रोजेक्ट, फ़ॉन्ट और टेम्प्लेट “इंटरनल स्टोरेज/[BtnGreen]%1$s[/]” में रहते हैं। फ़ोल्डर खोलें और “इस फ़ोल्डर का इस्तेमाल करें” पर टैप करें।\n[Yellow]अगर आप पहली बार इस ऐप का इस्तेमाल कर रहे हैं और आपके पास कोई सेव किया हुआ प्रोजेक्ट नहीं है, तो [BtnGreen]%1$s[/] बनाएँ[/]</string>
+    <string name="access_unsaved">[BtnRed]आपके बदलाव अभी सेव नहीं हुए हैं।[/]</string>
+    <string name="access_lost">अब [BtnGreen]%1$s[/] का ऐक्सेस नहीं है या फ़ोल्डर हटा दिया गया है। फ़ोल्डर को फिर से कनेक्ट करें।</string>
+    <string name="access_wrong">[BtnRed]आपने गलत फ़ोल्डर चुना है।[/]\nसिर्फ़ इंटरनल स्टोरेज के सबसे ऊपरी स्तर का [BtnGreen]%1$s[/] फ़ोल्डर चुनें।</string>
     <string name="grant_access">फ़ाइल मैनेजर खोलें</string>
     <string name="choose_app">ऐप चुनें</string>
     <string name="new_project">नया प्रोजेक्ट</string>
@@ -49,9 +48,7 @@
     <string name="size_h">H</string>
     <string name="export">निर्यात करें</string>
     <string name="quality">क्वालिटी</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: “ImageDecoder” AVIF नहीं पढ़ सकता। Android 11 पर गैलरी से AVIF फ़ोटो इंपोर्ट नहीं की जा सकतीं। AVIF में एक्सपोर्ट काम करता है, लेकिन ऐसी फ़ाइल को ऐप में दोबारा नहीं खोला जा सकता। Android 12+ पर सब कुछ ठीक से काम करता है।</string>
-    <string name="export_warn_avif">⚠️ 4K से ज़्यादा रिज़ॉल्यूशन वाली एक्सपोर्ट की गई AVIF फ़ाइलें कुछ स्मार्टफ़ोन पर शायद न खुलें।</string>
-    <string name="export_warn_memory">⚠️ एक्सपोर्ट का रिज़ॉल्यूशन जितना ज़्यादा होगा, उतनी ज़्यादा RAM लगेगी। मेमोरी कम पड़ने पर एक्सपोर्ट गड़बड़ी के साथ रुक जाएगा या ऐप बंद हो जाएगा।</string>
+    <string name="export_info">⚠️ Android 11: “ImageDecoder” AVIF नहीं पढ़ सकता।\nAndroid 11 पर गैलरी से AVIF फ़ोटो इंपोर्ट नहीं की जा सकतीं। AVIF में एक्सपोर्ट काम करता है, लेकिन ऐसी फ़ाइल को ऐप में दोबारा नहीं खोला जा सकता। Android 12+ पर सब कुछ ठीक से काम करता है।\n⚠️ 4K से ज़्यादा रिज़ॉल्यूशन वाली एक्सपोर्ट की गई AVIF फ़ाइलें कुछ स्मार्टफ़ोन पर शायद न खुलें।\n⚠️ एक्सपोर्ट का रिज़ॉल्यूशन जितना ज़्यादा होगा, उतनी ज़्यादा RAM लगेगी।\nमेमोरी कम पड़ने पर एक्सपोर्ट गड़बड़ी के साथ रुक जाएगा या ऐप बंद हो जाएगा।</string>
     <string name="last_export">हाल ही में एक्सपोर्ट की गई फ़ाइलें:</string>
     <string name="export_path">पाथ: %1$s</string>
     <string name="info_title">जानकारी</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">सिस्टम\nफ़ॉन्ट</string>
     <string name="fonts_user">कस्टम\nफ़ॉन्ट</string>
     <string name="fonts_favorites">पसंदीदा</string>
-    <string name="fonts_user_hint">“.ttf”, “.otf” या “.ttc” फ़ॉन्ट फ़ाइलें “.imagoedit/.fonts” फ़ोल्डर में रखें। सामान्य और वेरिएबल, दोनों तरह के फ़ॉन्ट काम करते हैं।</string>
+    <string name="fonts_user_hint">“[BtnGreen].ttf[/]”, “[BtnGreen].otf[/]” या “[BtnGreen].ttc[/]” फ़ॉन्ट फ़ाइलें “[BtnGreen].imagoedit/.fonts[/]” फ़ोल्डर में रखें। सामान्य और वेरिएबल, दोनों तरह के फ़ॉन्ट काम करते हैं।</string>
     <string name="correction_invert">इनवर्ट</string>
     <string name="correction_black_white">श्वेत-श्याम</string>
     <string name="correction_invert_black_white">इनवर्ट और श्वेत-श्याम</string>
@@ -172,6 +169,6 @@
     <string name="grain">ग्रेन</string>
     <string name="bias">विस्थापन</string>
     <string name="correction_template_overwritten">ओवरराइट किया गया</string>
-    <string name="correction_template_delete">क्या %1$s हटाएँ?</string>
-    <string name="correction_template_overwrite">क्या %1$s ओवरराइट करें?</string>
+    <string name="correction_template_delete">क्या [BtnGreen]%1$s[/] हटाएँ?</string>
+    <string name="correction_template_overwrite">क्या [BtnGreen]%1$s[/] ओवरराइट करें?</string>
 </resources>

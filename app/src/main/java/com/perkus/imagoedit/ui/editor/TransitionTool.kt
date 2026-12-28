@@ -237,6 +237,7 @@ class TransitionState(l: Layer, val options: TransitionOptions, cw: Int, ch: Int
 
     /** Native canvas: lines and the ellipse over a dark halo, then the points */
     override fun DrawScope.drawOverlay(s: Float, zooming: Boolean) {
+        if (zooming) return
         val c = drawContext.canvas.nativeCanvas
         val p = points
         val radial = options.mode.value == TransitionMode.Radial

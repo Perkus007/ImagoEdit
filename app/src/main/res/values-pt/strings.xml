@@ -16,13 +16,12 @@
     <string name="sort_larger">Maiores</string>
     <string name="sort_smaller">Menores</string>
     <string name="delete_projects">Excluir projetos</string>
-    <string name="no_access_title">Conecte a pasta do ImagoEdit</string>
-    <string name="no_access_text">Seus projetos, fontes e modelos ficam em “Armazenamento interno/.imagoedit” após a desinstalação do ImagoEdit. Abra a pasta e toque em “Usar esta pasta”.</string>
-    <string name="access_create">Se ela não existir, crie-a primeiro no armazenamento interno.</string>
-    <string name="access_unsaved">Suas alterações ainda não foram salvas.</string>
-    <string name="access_lost">O acesso à pasta .imagoedit foi perdido ou a pasta foi excluída. Reconecte a pasta.</string>
-    <string name="access_hidden">Ative “Mostrar arquivos ocultos” no seletor do sistema, se disponível. Se necessário, crie .imagoedit com um gerenciador de arquivos e tente de novo. É preciso ter acesso a essa pasta específica.</string>
-    <string name="access_wrong">A pasta selecionada está incorreta. Selecione apenas a pasta .imagoedit na raiz do armazenamento interno.</string>
+    <string name="no_access_title">Conecte a pasta [BtnGreen]%1$s[/]</string>
+    <string name="access_folder_info">O nome da pasta [BtnGreen]%1$s[/] começa com um ponto, por isso muitos gerenciadores de arquivos ocultam a pasta e seu conteúdo por padrão. Para ver a pasta, ative a opção “Mostrar arquivos ocultos” nas configurações do gerenciador de arquivos, se disponível.</string>
+    <string name="no_access_text">Seus projetos, fontes e modelos ficam em “Armazenamento interno/[BtnGreen]%1$s[/]” após a desinstalação do ImagoEdit. Abra a pasta e toque em “Usar esta pasta”.\n[Yellow]Se você está usando o aplicativo pela primeira vez e não tem projetos salvos, crie [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]Suas alterações ainda não foram salvas.[/]</string>
+    <string name="access_lost">O acesso à pasta [BtnGreen]%1$s[/] foi perdido ou a pasta foi excluída. Reconecte a pasta.</string>
+    <string name="access_wrong">[BtnRed]A pasta selecionada está incorreta.[/]\nSelecione apenas a pasta [BtnGreen]%1$s[/] na raiz do armazenamento interno.</string>
     <string name="grant_access">Abrir o gerenciador de arquivos</string>
     <string name="choose_app">Escolha um app</string>
     <string name="new_project">Novo projeto</string>
@@ -49,9 +48,7 @@
     <string name="size_h">A</string>
     <string name="export">Exportar</string>
     <string name="quality">Qualidade</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: o “ImageDecoder” não consegue ler AVIF. Fotos AVIF da galeria não podem ser importadas no Android 11. A exportação para AVIF funciona, mas não é possível abrir esse arquivo de volta no app. No Android 12+, tudo funciona normalmente.</string>
-    <string name="export_warn_avif">⚠️ Arquivos AVIF exportados com resolução acima de 4K podem não abrir em alguns smartphones.</string>
-    <string name="export_warn_memory">⚠️ Quanto maior a resolução da exportação, mais RAM ela exige. Se a memória acabar, a exportação terminará com erro ou o app será fechado.</string>
+    <string name="export_info">⚠️ Android 11: o “ImageDecoder” não consegue ler AVIF.\nFotos AVIF da galeria não podem ser importadas no Android 11. A exportação para AVIF funciona, mas não é possível abrir esse arquivo de volta no app. No Android 12+, tudo funciona normalmente.\n⚠️ Arquivos AVIF exportados com resolução acima de 4K podem não abrir em alguns smartphones.\n⚠️ Quanto maior a resolução da exportação, mais RAM ela exige.\nSe a memória acabar, a exportação terminará com erro ou o app será fechado.</string>
     <string name="last_export">Últimos arquivos exportados:</string>
     <string name="export_path">Caminho: %1$s</string>
     <string name="info_title">Informações</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Fontes\ndo sistema</string>
     <string name="fonts_user">Fontes\npersonalizadas</string>
     <string name="fonts_favorites">Favoritas</string>
-    <string name="fonts_user_hint">Coloque arquivos de fonte “.ttf”, “.otf” ou “.ttc” na pasta “.imagoedit/.fonts”. São compatíveis tanto fontes comuns quanto variáveis.</string>
+    <string name="fonts_user_hint">Coloque arquivos de fonte “[BtnGreen].ttf[/]”, “[BtnGreen].otf[/]” ou “[BtnGreen].ttc[/]” na pasta “[BtnGreen].imagoedit/.fonts[/]”. São compatíveis tanto fontes comuns quanto variáveis.</string>
     <string name="correction_invert">Inversão</string>
     <string name="correction_black_white">Preto e branco</string>
     <string name="correction_invert_black_white">Inversão e P&amp;B</string>
@@ -172,6 +169,6 @@
     <string name="grain">Granulado</string>
     <string name="bias">Deslocamento</string>
     <string name="correction_template_overwritten">Sobrescrito</string>
-    <string name="correction_template_delete">Excluir %1$s?</string>
-    <string name="correction_template_overwrite">Sobrescrever %1$s?</string>
+    <string name="correction_template_delete">Excluir [BtnGreen]%1$s[/]?</string>
+    <string name="correction_template_overwrite">Sobrescrever [BtnGreen]%1$s[/]?</string>
 </resources>

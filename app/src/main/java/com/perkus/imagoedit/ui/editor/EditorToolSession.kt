@@ -5,7 +5,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
 import com.perkus.imagoedit.AppViewModel
 import com.perkus.imagoedit.data.ContentBox
 import com.perkus.imagoedit.data.ContentTransform
@@ -181,6 +180,7 @@ internal class EditorToolSession(
             return
         }
         if (tool is TextState && tool.settingsOpen) {
+            tool.finish()
             tool.settingsOpen = false
             return
         }
@@ -210,7 +210,7 @@ internal class EditorToolSession(
             }
             is CropState -> if (tool.changed) vm.cropCanvas(tool.rect, done) else done()
             is TextState -> if (tool.empty) done() else {
-                vm.addText(tool.insertIndex, tool.content::layout, tool.color.toArgb(), tool.transform, tool.opacity, done)
+                vm.addText(tool.insertIndex, tool.render(), tool.opacity, done)
             }
             is SelectionTransformState -> {
                 tool.saveEdge()

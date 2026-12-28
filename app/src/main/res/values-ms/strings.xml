@@ -16,13 +16,12 @@
     <string name="sort_larger">Terbesar</string>
     <string name="sort_smaller">Terkecil</string>
     <string name="delete_projects">Padam projek</string>
-    <string name="no_access_title">Sambungkan folder ImagoEdit</string>
-    <string name="no_access_text">Projek, fon dan templat kekal dalam “Storan dalaman/.imagoedit” selepas ImagoEdit dinyahpasang. Buka folder itu dan ketik “Gunakan folder ini”.</string>
-    <string name="access_create">Jika tiada, cipta folder itu dalam storan dalaman dahulu.</string>
-    <string name="access_unsaved">Perubahan anda belum disimpan.</string>
-    <string name="access_lost">Akses kepada .imagoedit telah hilang atau folder telah dipadamkan. Sambungkan semula folder tersebut.</string>
-    <string name="access_hidden">Hidupkan “Tunjukkan fail tersembunyi” dalam pemilih fail sistem jika tersedia. Jika perlu, cipta .imagoedit dengan pengurus fail dan cuba lagi. Akses kepada folder khusus ini diperlukan.</string>
-    <string name="access_wrong">Anda telah memilih folder yang salah. Pilih folder .imagoedit sahaja di peringkat teratas storan dalaman.</string>
+    <string name="no_access_title">Sambungkan folder [BtnGreen]%1$s[/]</string>
+    <string name="access_folder_info">Nama folder [BtnGreen]%1$s[/] bermula dengan titik, jadi banyak pengurus fail menyembunyikan folder ini dan kandungannya secara lalai. Untuk melihat folder ini, aktifkan pilihan “Tunjukkan fail tersembunyi” dalam tetapan pengurus fail jika tersedia.</string>
+    <string name="no_access_text">Projek, fon dan templat kekal dalam “Storan dalaman/[BtnGreen]%1$s[/]” selepas ImagoEdit dinyahpasang. Buka folder itu dan ketik “Gunakan folder ini”.\n[Yellow]Jika anda menggunakan aplikasi ini buat kali pertama dan tiada projek yang disimpan, cipta [BtnGreen]%1$s[/][/]</string>
+    <string name="access_unsaved">[BtnRed]Perubahan anda belum disimpan.[/]</string>
+    <string name="access_lost">Akses kepada [BtnGreen]%1$s[/] telah hilang atau folder telah dipadamkan. Sambungkan semula folder tersebut.</string>
+    <string name="access_wrong">[BtnRed]Anda telah memilih folder yang salah.[/]\nPilih folder [BtnGreen]%1$s[/] sahaja di peringkat teratas storan dalaman.</string>
     <string name="grant_access">Buka pengurus fail</string>
     <string name="choose_app">Pilih apl</string>
     <string name="new_project">Projek baharu</string>
@@ -49,9 +48,7 @@
     <string name="size_h">T</string>
     <string name="export">Eksport</string>
     <string name="quality">Kualiti</string>
-    <string name="min_sdk_avif_decode">⚠️ Android 11: “ImageDecoder” tidak dapat membaca AVIF. Foto AVIF daripada galeri tidak boleh diimport pada Android 11. Eksport ke AVIF berfungsi, tetapi fail tersebut tidak boleh dibuka semula dalam apl. Pada Android 12+, semuanya berfungsi dengan baik.</string>
-    <string name="export_warn_avif">⚠️ Fail AVIF yang dieksport dengan resolusi melebihi 4K mungkin tidak dapat dibuka pada sesetengah telefon pintar.</string>
-    <string name="export_warn_memory">⚠️ Semakin tinggi resolusi eksport, semakin banyak RAM yang diperlukan. Jika memori habis, eksport akan berakhir dengan ralat atau apl akan ditutup.</string>
+    <string name="export_info">⚠️ Android 11: “ImageDecoder” tidak dapat membaca AVIF.\nFoto AVIF daripada galeri tidak boleh diimport pada Android 11. Eksport ke AVIF berfungsi, tetapi fail tersebut tidak boleh dibuka semula dalam apl. Pada Android 12+, semuanya berfungsi dengan baik.\n⚠️ Fail AVIF yang dieksport dengan resolusi melebihi 4K mungkin tidak dapat dibuka pada sesetengah telefon pintar.\n⚠️ Semakin tinggi resolusi eksport, semakin banyak RAM yang diperlukan.\nJika memori habis, eksport akan berakhir dengan ralat atau apl akan ditutup.</string>
     <string name="last_export">Fail terakhir dieksport:</string>
     <string name="export_path">Laluan: %1$s</string>
     <string name="info_title">Maklumat</string>
@@ -139,7 +136,7 @@
     <string name="fonts_system">Fon\nsistem</string>
     <string name="fonts_user">Fon\ntersuai</string>
     <string name="fonts_favorites">Kegemaran</string>
-    <string name="fonts_user_hint">Letakkan fail fon “.ttf”, “.otf” atau “.ttc” ke dalam folder “.imagoedit/.fonts”. Fon biasa dan fon boleh ubah disokong.</string>
+    <string name="fonts_user_hint">Letakkan fail fon “[BtnGreen].ttf[/]”, “[BtnGreen].otf[/]” atau “[BtnGreen].ttc[/]” ke dalam folder “[BtnGreen].imagoedit/.fonts[/]”. Fon biasa dan fon boleh ubah disokong.</string>
     <string name="correction_invert">Songsang</string>
     <string name="correction_black_white">Hitam-putih</string>
     <string name="correction_invert_black_white">Songsang &amp; hitam-putih</string>
@@ -172,6 +169,6 @@
     <string name="grain">Butiran</string>
     <string name="bias">Anjakan</string>
     <string name="correction_template_overwritten">Ditulis ganti</string>
-    <string name="correction_template_delete">Padam %1$s?</string>
-    <string name="correction_template_overwrite">Tulis ganti %1$s?</string>
+    <string name="correction_template_delete">Padam [BtnGreen]%1$s[/]?</string>
+    <string name="correction_template_overwrite">Tulis ganti [BtnGreen]%1$s[/]?</string>
 </resources>
