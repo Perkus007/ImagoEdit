@@ -31,6 +31,8 @@ import com.perkus.imagoedit.ui.common.TooLargeDialog
 import com.perkus.imagoedit.ui.common.hideSystemBars
 import com.perkus.imagoedit.ui.editor.EditorScreen
 import com.perkus.imagoedit.ui.menu.CanvasSizeDialog
+import com.perkus.imagoedit.ui.menu.ProjectBusyOverlay
+import com.perkus.imagoedit.ui.menu.ImportDialogs
 import com.perkus.imagoedit.ui.menu.MainMenuScreen
 import com.perkus.imagoedit.ui.theme.ImagoEditTheme
 
@@ -57,7 +59,7 @@ class MainActivity : ComponentActivity() {
         window.hideSystemBars()
         setContent {
             ImagoEditTheme {
-                ScreenFrame {
+                ScreenFrame(busyOverlay = { ProjectBusyOverlay(vm) }) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         val editing = vm.editing
                         // Keyed: the editor's remembered state belongs to one project
@@ -66,6 +68,7 @@ class MainActivity : ComponentActivity() {
                             if (!vm.hasAccess && vm.error == null) CenteredDialog(onDismiss = {}) { StorageCard(vm, ::connectFolder) }
                         } else MainMenuScreen(vm, ::connectFolder)
                         if (vm.hasAccess && vm.recovered != null && !vm.busy) RecoveryDialog(vm::resolveRecovery) // not while busy: open() wouldn't start
+                        vm.importQueue?.let { ImportDialogs(it, vm::finishImport) }
                         if (vm.hasAccess) vm.reducing?.let { [size, fit] ->
                             CanvasSizeDialog(R.string.import_reduce_title, fit.width, fit.height, { vm.resolveImport(null) }, image = size) { w, h -> vm.resolveImport(Size(w, h)) }
                         }

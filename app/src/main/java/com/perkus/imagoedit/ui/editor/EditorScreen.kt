@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.perkus.imagoedit.AppViewModel
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
@@ -54,10 +55,14 @@ import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.Bar
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.IconBtn
+import com.perkus.imagoedit.ui.common.MemoryInfoPanel
+import com.perkus.imagoedit.ui.common.MenuBtn
 import com.perkus.imagoedit.ui.common.ReportBusyOperation
 import com.perkus.imagoedit.ui.common.SideBar
 import com.perkus.imagoedit.ui.common.dismissOnPress
 import com.perkus.imagoedit.ui.menu.CanvasSizeDialog
+import com.perkus.imagoedit.ui.menu.FinishImportButton
+import com.perkus.imagoedit.ui.menu.BusyMemorySlot
 import com.perkus.imagoedit.ui.menu.rememberImagePicker
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
@@ -90,7 +95,8 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     val added = remember(pending) { pending?.bitmap?.asImageBitmap() }
     val session = remember(options, pending) {
         val placement = pending?.let {
-            MoveState(it.index, Drawn(it.layer, added, null, null), project.width, project.height, it.start)
+            val queue = vm.importQueue
+            queue?.move ?: MoveState(it.index, Drawn(it.layer, added, null, null), project.width, project.height, it.start).also { move -> queue?.move = move }
         }
         EditorToolSession(vm, options, placement) { popup != null }
     }
@@ -120,10 +126,10 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         }
     }
 
-    val levels = rememberLevels(layers + listOfNotNull(added))
-
     val targetLayer = project.layers.getOrNull(target)
     val targetBitmap = layers.getOrNull(target)
+    val viewport = remember { Viewport() }
+    val levels = rememberLevels(layers, target, added) { vm.reportFailure("preview", it) }
     val targetMask = targetLayer?.let(vm::mask)
     val targetPatch = targetLayer?.let(vm::patch)
     val current = options.tool.value
@@ -193,7 +199,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
 
     CompositionLocalProvider(LocalCursor provides cursor) {
         Box(Modifier.fillMaxSize()) {
-            val picture = rememberCanvasPicture(project.width, project.height, drawn, levels, preview, brush)
+            val picture = rememberCanvasPicture(vm, viewport, project.width, project.height, drawn, levels, preview, brush)
             val select = remember(options, project.width, project.height) {
                 SelectTool(options.selection, project.width, project.height, idle, vm::select, vm::wand)
             }
@@ -207,12 +213,17 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             // Panels stay composed and slide away: the layer list isn't rebuilt
             val slide = animateFloatAsState(if (hidden) 1f else 0f, PANEL_ANIM, label = "panels")
             Column(Modifier.fillMaxSize().clipToBounds()) {
-                Bar(Modifier.panel(slide, hidden, dy = -1)) {
+                Bar(Modifier.panel(slide, hidden, dy = -1), Arrangement.spacedBy(12.dp)) {
                     IconBtn(AppIcons.Back) { requestExit() }
-                    IconBtn(AppIcons.AddImage, onClick = rememberImagePicker(vm::addImage))
+                    IconBtn(AppIcons.AddImage, onClick = rememberImagePicker(vm))
                     ActionMenuBtn(ToolPopup.Edit, AppIcons.CutSquare, EditAction.entries, popup?.kind, ::canEdit, ::edit) { popup = it }
                     ActionMenuBtn(ToolPopup.Selection, AppIcons.DottedLine, SelectAction.entries, popup?.kind, ::canSelect, ::selectAction) { popup = it }
-                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (vm.loadingImages) BusyMemorySlot()
+                        else MenuBtn(AppIcons.Info, popup?.kind == ToolPopup.Memory) { anchor ->
+                            popup = OpenPopup(ToolPopup.Memory, anchor) { MemoryInfoPanel(vm) }
+                        }
+                    }
                     IconBtn(AppIcons.SlidersHorizontal, onClick = session::openCorrections)
                     IconBtn(AppIcons.SquareSparkles, onClick = session::openEffects)
                     MoreToolsMenu(session, popup?.kind, pointing, { vm.canCopy(target) },
@@ -242,6 +253,9 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
                 }
             }
             EditorToolPanels(session, picture, popup?.kind) { popup = it }
+            if (pending != null && vm.importQueue != null && !busy) {
+                FinishImportButton(vm::finishImport, Modifier.align(Alignment.TopEnd))
+            }
             // Popovers' press-outside layer, permanent (see dismissOnPress)
             Box(Modifier.fillMaxSize().dismissOnPress { closeLayerMenu(); popup = null })
             layerMenu?.let { anchor ->

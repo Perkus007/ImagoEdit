@@ -35,6 +35,15 @@
     <string name="deselect">Anular seleção</string>
     <string name="select_pixels">Selecionar píxeis</string>
     <string name="frame">Recortar</string>
+    <string name="import_searching">A procurar imagens… %1$d</string>
+    <string name="import_folder_access">Não foi possível aceder à pasta selecionada.</string>
+    <string name="import_checking">A verificar imagens… %1$d/%2$d</string>
+    <string name="import_loading">A importar imagens… %1$d/%2$d</string>
+    <string name="import_skip">Saltar imagem</string>
+    <string name="import_finish">Terminar importação</string>
+    <string name="import_canvas_title">Tela demasiado grande</string>
+    <string name="import_canvas_size">As imagens precisam de uma tela de %1$d×%2$d px. Reduzir todas as imagens proporcionalmente para que caibam numa tela de %3$d×%4$d px?\nSe terminar a importação agora, não será criado nenhum projeto.</string>
+    <string name="import_no_space">Importação interrompida por falta de espaço para ficheiros temporários.</string>
     <string name="rotate_canvas">Rodar tela</string>
     <string name="rotate_right_90">Rodar 90° para a direita</string>
     <string name="rotate_left_90">Rodar 90° para a esquerda</string>

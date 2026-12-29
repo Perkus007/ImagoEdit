@@ -103,6 +103,10 @@ internal object ProjectTree {
         fun text() = input().bufferedReader().use { it.readText() }
         fun source() = ImageDecoder.createSource(resolver, uri)
         fun descriptor() = resolver.openFileDescriptor(uri, "r") ?: throw IOException(name)
+        fun totalBytes(): Long = if (directory) children().totalBytes()
+            else size?.takeIf { it >= 0 } ?: descriptor().use { fd ->
+                fd.statSize.takeIf { it >= 0 } ?: throw IOException(name)
+            }
     }
 
     val root get() = indexes.getOrPut(ROOT) { check(connected); Directory(ROOT) }
@@ -126,12 +130,7 @@ internal object ProjectTree {
         private val names = HashSet<String>()
         val all get() = entries.values.toList()
 
-        fun totalBytes(): Long = entries.values.sumOf { entry ->
-            if (entry.directory) entry.children().totalBytes()
-            else entry.size?.takeIf { it >= 0 } ?: entry.descriptor().use { fd ->
-                fd.statSize.takeIf { it >= 0 } ?: throw IOException(entry.name)
-            }
-        }
+        fun totalBytes(): Long = entries.values.sumOf { it.totalBytes() }
 
         init {
             val ids = HashSet<String>()
@@ -193,10 +192,24 @@ internal object ProjectTree {
                 var count = 0L
                 stream.use { raw ->
                     val counted = object : OutputStream() {
+                        var failure: IOException? = null
+
                         override fun write(b: Int) { raw.write(b); count++ }
-                        override fun write(b: ByteArray, off: Int, len: Int) { raw.write(b, off, len); count += len }
+                        override fun write(b: ByteArray, off: Int, len: Int) {
+                            // Bitmap.compress may replace the stream error with a false result.
+                            try { raw.write(b, off, len) } catch (e: IOException) {
+                                failure = e
+                                throw e
+                            }
+                            count += len
+                        }
                     }
-                    counted.buffered(IO_BUFFER).use(write)
+                    try {
+                        counted.buffered(IO_BUFFER).use(write)
+                    } catch (e: Throwable) {
+                        throw (counted.failure ?: e)
+                    }
+                    counted.failure?.let { throw it }
                 }
                 val done = inspect(tmp.uri, false)
                 check(count > 0 && done.name == tmp.name && done.size == count)
@@ -210,8 +223,15 @@ internal object ProjectTree {
 
         fun publish(name: String, write: (OutputStream) -> Unit) {
             check(childName(name) && name.lowercase() !in names)
-            val tmp = temporary(name, write)
-            check(rename(tmp, name).size == tmp.size)
+            var entry = temporary(name, write)
+            try {
+                val size = entry.size
+                entry = rename(entry, name)
+                check(entry.size == size)
+            } catch (e: Throwable) {
+                runCatching { delete(entry) }
+                throw e
+            }
         }
 
         fun replace(name: String, text: String, expected: ((String) -> Boolean)? = null, valid: (String) -> Boolean) {

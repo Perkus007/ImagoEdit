@@ -6,15 +6,19 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.graphics.Region
 import android.net.Uri
 import android.util.Log
 import android.util.LruCache
 import android.util.Size
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -42,6 +46,7 @@ import com.perkus.imagoedit.data.Tiles
 import com.perkus.imagoedit.data.TooLarge
 import com.perkus.imagoedit.data.bake
 import com.perkus.imagoedit.data.bytesBeyond
+import com.perkus.imagoedit.data.centered
 import com.perkus.imagoedit.data.cleared
 import com.perkus.imagoedit.data.exportImage
 import com.perkus.imagoedit.data.feathered
@@ -50,6 +55,7 @@ import com.perkus.imagoedit.data.fileToCanvas
 import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.files
 import com.perkus.imagoedit.data.fitted
+import com.perkus.imagoedit.data.folderImages
 import com.perkus.imagoedit.data.ProjectTree
 import com.perkus.imagoedit.data.PublishedExport
 import com.perkus.imagoedit.data.grown
@@ -62,8 +68,10 @@ import com.perkus.imagoedit.data.laid
 import com.perkus.imagoedit.data.moved
 import com.perkus.imagoedit.data.movedIndex
 import com.perkus.imagoedit.data.newLayerId
+import com.perkus.imagoedit.data.original
 import com.perkus.imagoedit.data.paintable
 import com.perkus.imagoedit.data.persisted
+import com.perkus.imagoedit.data.preview
 import com.perkus.imagoedit.data.rebased
 import com.perkus.imagoedit.data.region
 import com.perkus.imagoedit.data.room
@@ -76,6 +84,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -122,9 +133,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var editing by mutableStateOf<Project?>(null)
         private set
 
-    // Layer pixels, bottom to top: layers[i] ↔ editing.layers[i]; null — no file
+    // Active file at full resolution. Other entries may be display copies.
     var layers by mutableStateOf<List<ImageBitmap?>>(emptyList())
         private set
+    private var compacting: Job? = null
 
     /** Masks and patches any state references (current, history, a pending cut). Never evicted: history has no other copy */
     private val tiles = HashMap<String, Tiles>()
@@ -149,9 +161,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var reducing by mutableStateOf<Pair<Size, Size>?>(null)
         private set
 
+    internal var importQueue by mutableStateOf<ImageImportQueue?>(null)
+        private set
+    private var folderSearch by mutableStateOf<Pair<Job, IntState>?>(null)
+    internal val folderImageCount get() = folderSearch?.second?.intValue
     private var operation by mutableStateOf<String?>(null)
-    val busy get() = operation != null
+    val busy get() = operation != null || folderSearch != null || importQueue?.let { it.question == null && pending == null } == true
     val renamingProject get() = operation == "rename"
+    internal val loadingImages get() = folderSearch != null || importQueue != null && busy ||
+        operation == "open" || operation == "import" || operation == "header" || operation == "importPsd"
     var error by mutableStateOf<Throwable?>(null) // also written from the write queue
         private set
 
@@ -175,7 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val saved get() = editing?.let { (id) -> projects.any { it.id == id } } ?: false
 
-    private val history = History(ActivityManager.MemoryInfo().also { app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem)
+    private val history = History(store.ram)
     val canUndo get() = history.canUndo
     val canRedo get() = history.canRedo
 
@@ -196,8 +214,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun reportFailure(tag: String, failure: Throwable) {
-        error = failure
         Log.w(TAG, "$tag failed", failure)
+        val queue = importQueue
+        if (queue != null && tag == operation && pending != null) {
+            queue.failed(failure)
+            cancelPending()
+            return
+        }
+        if (queue != null && queue.resourceFailure(failure)) {
+            if (operation == null) cancelPending()
+            return
+        }
+        error = failure
         if (tag == "delete" || failure is IllegalStateException ||
             generateSequence(failure) { it.cause }.any { it is IOException || it is SecurityException }) refreshAccess()
     }
@@ -207,7 +235,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         operation = tag
         viewModelScope.launch {
             withContext(dispatcher) { runCatching(work) }
-                .onSuccess(onOk)
+                .mapCatching(onOk)
                 .onFailure { reportFailure(tag, it) }
             operation = null
             if (closing) {
@@ -248,7 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAccess(result: Intent? = null) {
         if (result != null) selectionResult = result
         if (checking && result == null) return
-        if (checking || busy || baking > 0) {
+        if (checking || busy || baking > 0 || importQueue != null) {
             recheck = true
             return
         }
@@ -310,7 +338,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun resumeWork() {
-        if (busy || baking > 0 || checking) return
+        if (busy || baking > 0 || checking || importQueue != null) return
         if (recheck) return refreshAccess()
         val uri = external ?: return
         if (!hasAccess || recovered != null || reducing != null || error != null) return
@@ -319,7 +347,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         external = null
-        importImage(getApplication<Application>().contentResolver, uri, false)
+        importImages(getApplication<Application>().contentResolver, listOf(uri), false)
     }
 
     fun rename(id: Long, name: String) {
@@ -336,6 +364,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (editing != null) return
         val selected = projects.filter { it.id in ids }
         runBusy(io, "delete", { store.remove(selected) }) { projects = projects.filterNot { it.id in ids } }
+    }
+
+    internal suspend fun currentProjectBytes(): Long? {
+        val project = editing ?: return null
+        if (!hasAccess) return null
+        val snapshots = history.snapshots + project
+        val file = pending?.layer?.file
+        return withContext(io) { runCatching { store.sessionBytes(project.id, snapshots, file) }.getOrNull() }
     }
 
     suspend fun projectsBySize(source: List<Project>) = withContext(io) {
@@ -389,12 +425,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Enters the list only after "Exit and save" */
     fun create(width: Int, height: Int) {
-        if (hasAccess && recovered == null && editing == null && !busy) createProject(width, height, null)
+        if (hasAccess && recovered == null && editing == null && !busy) createProject(width, height, listOf(Layer()), listOf(null))
     }
 
-    private fun createProject(width: Int, height: Int, img: Pair<Layer, Bitmap>?) {
-        val p = Project(System.currentTimeMillis(), uniqueName(), width, height, layers = listOf(img?.first ?: Layer()))
-        show(p, listOf(img?.second?.asImageBitmap()))
+    private fun createProject(width: Int, height: Int, layers: List<Layer>, images: List<ImageBitmap?>) {
+        show(Project(System.currentTimeMillis(), uniqueName(), width, height, layers = layers), images)
+    }
+
+    private fun createFromImages(images: List<Pair<Layer, Bitmap>>) {
+        val w = images.maxOf { it.first.w }
+        val h = images.maxOf { it.first.h }
+        createProject(w, h, images.map { it.first.centered(w, h) }, images.map { it.second.asImageBitmap() })
     }
 
     fun resolveRecovery(restore: Boolean) {
@@ -407,17 +448,117 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** On the write queue (io): its staging file can't collide with an earlier sweep or save. As is: over the limits → TooLarge.
-    [reduce]: only the header first, then the reduction dialog; both continue via reimport */
-    private fun <T> runImport(resolver: ContentResolver, uri: Uri, reduce: Boolean, map: (Pair<Layer, Bitmap>) -> T, onOk: (T) -> Unit) {
-        if (!hasAccess || busy || recovered != null) return
-        val load = { size: Size? -> runBusy(io, "import", { map(store.importImage(resolver, uri, size)) }, onOk) }
+    private val canImport get() = hasAccess && !busy && recovered == null && importQueue == null && pending == null
+
+    internal fun importFolder(resolver: ContentResolver, tree: Uri?) = whenBaked {
+        if (!canImport) return@whenBaked
+        viewModelScope.launch {
+            val found = mutableIntStateOf(0)
+            folderSearch = coroutineContext.job to found
+            val result = runCatching { resolver.folderImages(requireNotNull(tree)) { found.intValue = it } }
+            if (!isActive) return@launch
+            folderSearch = null
+            result.onSuccess { images ->
+                if (images.isEmpty()) error = ImportSummary(0, R.string.import_folder_empty)
+                else importImages(resolver, images, reduce = false)
+            }.onFailure {
+                Log.w(TAG, "importFolder failed", it)
+                error = it as? OutOfMemoryError ?: ImportSummary(0, R.string.import_folder_access)
+            }
+            resumeWork()
+        }
+    }
+
+    fun importImages(resolver: ContentResolver, uris: List<Uri>, reduce: Boolean) = whenBaked {
+        if (uris.isEmpty() || !canImport) return@whenBaked
+        if (uris.size > 1) return@whenBaked importMultiple(resolver, ImageImportQueue(uris))
+        val uri = uris.single()
+        val p = editing
+        val load = { size: Size? ->
+            runBusy(io, "import", {
+                val image = store.importImage(resolver, uri, size)
+                image to p?.let { PendingImage(image.first.centered(it.width, it.height), image.second, it.layers.size) }
+            }) { [image, placement] ->
+                if (placement == null) createFromImages(listOf(image)) else pending = placement
+            }
+        }
         reimport = load
         if (reduce) runBusy(Dispatchers.IO, "header", { resolver.imageSize(uri).let { it to fitted(it) } }) { reducing = it } else load(null)
     }
 
-    fun importImage(resolver: ContentResolver, uri: Uri, reduce: Boolean) {
-        if (editing == null) runImport(resolver, uri, reduce, { it }) { createProject(it.first.w, it.first.h, it) }
+    private fun importMultiple(resolver: ContentResolver, queue: ImageImportQueue) {
+        importQueue = queue
+        val newProject = editing == null
+        viewModelScope.launch {
+            val loaded = ArrayList<Pair<Layer, Bitmap>>()
+            try {
+                val images = queue.prepare(resolver, newProject)
+                val limit = store.previewLimit(images.size)
+                var held = 0L
+                for (index in images.indices) {
+                    compacting?.join()
+                    if (queue.stopped) break
+                    queue.position = index + 1
+                    val image = images[index]
+                    val p = editing
+                    if (p != null) held = layers.mapNotNull { it?.asAndroidBitmap() }.distinct().sumOf { it.allocationByteCount.toLong() }
+                    val result = queue.read(io) {
+                        val budget = queue.decodeBudget(store.memory, held, image.size)
+                        store.importImage(resolver, image.uri, image.size, image.original, budget)
+                    } ?: continue
+                    val [source, bitmap] = result
+                    val layer = if (p == null) source else source.centered(p.width, p.height)
+                    val fits = p == null || layer.w <= p.width && layer.h <= p.height
+                    val placement = if (p != null && !fits) queue.read(Dispatchers.Default) { PendingImage(layer, bitmap, p.layers.size) } else null
+                    if (p == null && loaded.isNotEmpty() && !queue.stopped) {
+                        val [old, full] = loaded.last()
+                        val small = queue.read(Dispatchers.Default) { full.preview(limit) }
+                        if (small == null) queue.finish()
+                        else if (!queue.stopped && small !== full) {
+                            loaded[loaded.lastIndex] = old to small
+                            held += small.allocationByteCount - full.allocationByteCount
+                            full.recycle()
+                        }
+                    }
+                    if (queue.stopped || !fits && placement == null) {
+                        bitmap.recycle()
+                        releaseSource(layer.file)
+                        continue
+                    }
+                    if (p == null) {
+                        loaded += result
+                        held += bitmap.allocationByteCount
+                        continue
+                    }
+                    if (placement == null) {
+                        putLayer(p.layers.size, layer, bitmap.asImageBitmap(), insert = true)
+                    } else {
+                        pending = placement
+                        snapshotFlow { pending == null && operation == null }.first { it }
+                        queue.move = null
+                    }
+                }
+            } catch (e: OutOfMemoryError) {
+                queue.failed(e)
+            } finally {
+                if (loaded.isNotEmpty()) createFromImages(loaded)
+                importQueue = null
+                queue.summary?.let { error = it }
+                resumeWork()
+            }
+        }
+    }
+
+    fun finishImport() {
+        folderSearch?.first?.let { job ->
+            folderSearch = null
+            job.cancel()
+            resumeWork()
+            return
+        }
+        val queue = importQueue ?: return
+        queue.finish()
+        if (operation == null) cancelPending()
     }
 
     fun importPsd(resolver: ContentResolver, uri: Uri) {
@@ -436,7 +577,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeEditor(save: Boolean, asCopy: Boolean = false) = whenBaked {
         val old = editing ?: return@whenBaked
-        if (!hasAccess || busy || closing || recovered != null) return@whenBaked
+        if (!hasAccess || busy || importQueue != null || closing || recovered != null) return@whenBaked
         closing = true
         autosaving?.cancel()
         autosaving = null
@@ -459,6 +600,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             unsaved = null
             pending = null
             editing = null
+            compacting?.cancel()
+            compacting = null
             layers = emptyList()
             parked.evictAll()
             tiles.clear()
@@ -471,21 +614,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addImage(resolver: ContentResolver, uri: Uri, reduce: Boolean) {
-        val p = editing ?: return
-        runImport(
-            resolver, uri, reduce, { [l, bmp] ->
-                // Integer offset: pixels land exactly on canvas px
-                PendingImage(l.copy(x = (p.width - l.w) / 2, y = (p.height - l.h) / 2), bmp, p.layers.size)
-            },
-        ) { pending = it }
-    }
-
     /** A cut's rest mask goes too; its source is untouched */
     fun cancelPending() {
         val pend = pending ?: return
         pending = null
-        release(listOfNotNull(pend.layer.file))
+        releaseSource(pend.layer.file)
+    }
+
+    private fun releaseSource(file: String?) {
+        val names = listOfNotNull(file)
+        if (importQueue == null) release(names) else write { discardStaged(names) }
     }
 
     /** Commit a cut, its new layer and deselection together. */
@@ -501,7 +639,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else putLayer(i, placed, bmp?.asImageBitmap(), insert = pend != null, rest = pend?.rest,
                 sel = if (pend?.isCut == false) selection else null)
             pending = null
-            if (moved == null) release(listOfNotNull(cur.file))
+            if (moved == null) releaseSource(cur.file)
             onDone()
         }
         if (moved != null) return commit(moved, src)
@@ -535,9 +673,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
         runBusy(io, tag, {
+            val limit = store.previewLimit(p.layers.size)
             p.layers.mapIndexed { i, l ->
                 kept(l)?.let { Triple(it, imgs[i], emptyList()) }
-                    ?: store.bakeLayer(q, l, imgs[i]?.asAndroidBitmap(), ms[i], ps[i], t(l)).let { [b, bmp, ts] -> Triple(b.copy(visible = l.visible, opacity = l.opacity, blend = l.blend, id = l.id), bmp?.asImageBitmap(), ts) }
+                    ?: store.withOriginal(p, l, imgs[i]?.asAndroidBitmap()) { full ->
+                        val [b, bmp, ts] = store.bakeLayer(q, l, full, ms[i], ps[i], t(l))
+                        val display = if (i == p.active) bmp else bmp?.preview(limit)
+                        if (display !== bmp) bmp?.recycle()
+                        Triple(b.copy(visible = l.visible, opacity = l.opacity, blend = l.blend, id = l.id), display?.asImageBitmap(), ts)
+                    }
             } to p.selection?.let(sel)
         }) { [out, s] ->
             out.forEach { o -> o.third.forEach { tiles[it.id] = it } }
@@ -579,8 +723,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A light step if it changes */
-    fun setActive(i: Int) {
-        val p = editing ?: return
+    fun setActive(i: Int) = whenBaked {
+        val p = editing ?: return@whenBaked
         if (i != p.active && i in p.layers.indices) edit(p.copy(active = i), layers)
     }
 
@@ -591,9 +735,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setBlend(i: Int, blend: Blend) = editLayer(i) { it.copy(blend = blend) }
 
     /** The only layer is cleared instead. The active one at or above [i] goes one down */
-    fun deleteLayer(i: Int) {
-        val p = editing ?: return
-        if (i !in p.layers.indices) return
+    fun deleteLayer(i: Int) = whenBaked {
+        val p = editing ?: return@whenBaked
+        if (i !in p.layers.indices) return@whenBaked
         if (p.layers.size > 1) edit(p.copy(layers = p.layers.removed(i), active = if (p.active < i) p.active else (p.active - 1).coerceAtLeast(0)), layers.removed(i)) else clearLayer(i)
     }
 
@@ -666,13 +810,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val img = layers.getOrNull(i)?.asAndroidBitmap()
         val m = mask(l)
         val pt = patch(l)
-        runBusy(io, tag, { store.work(l, img, m, pt) }, onOk)
+        runBusy(io, tag, { store.withOriginal(p, l, img) { store.work(l, it, m, pt) } }, onOk)
     }
 
     /** Layer [i]'s pixels with any opacity as a selection, once its strokes are baked; off the main thread */
     fun layerPixels(i: Int, onOk: (Selection?) -> Unit) = whenBaked { withLayer(i, "select pixels", { l, img, m, pt -> visibleRegion(l, img, m, pt).toSelection() }, onOk) }
 
     fun selectPixels(i: Int) = layerPixels(i, ::select)
+
+    internal fun <T> readLayers(work: ProjectStore.(Project) -> T, onOk: (T) -> Unit) {
+        val p = editing ?: return
+        runBusy(io, "pipette", { store.work(p) }, onOk)
+    }
+
+    internal suspend fun displayDetails(scale: Float): Map<Bitmap, ImageBitmap> {
+        val p = editing ?: return emptyMap()
+        val images = layers
+        return withContext(io) {
+            val result = HashMap<Bitmap, ImageBitmap>()
+            val info = ActivityManager.MemoryInfo().also(store.memory::getMemoryInfo)
+            if (info.lowMemory) return@withContext result
+            var remaining = minOf(store.previewLimit(2).toLong(), (info.availMem - info.threshold) / 16).toInt()
+            for (i in p.layers.indices.reversed()) {
+                ensureActive()
+                val l = p.layers[i]
+                val b = images[i]?.asAndroidBitmap() ?: continue
+                if (!l.visible || b in result || l.original(b)) continue
+                val needed = minOf(remaining, (l.fileW.toLong() * l.fileH * scale * scale).toInt())
+                if (needed <= b.width.toLong() * b.height * 5 / 4) continue
+                val detail = store.decodeLayer(p, l, needed, ImageDecoder.ALLOCATOR_HARDWARE)
+                result[b] = detail.asImageBitmap()
+                remaining -= detail.width * detail.height
+                if (remaining <= 0) break
+            }
+            result
+        }
+    }
 
     /** Magic wand at canvas px [x], [y] on the active layer, joined by [combine]; off the main thread */
     fun wand(x: Int, y: Int, tolerance: Int, contiguous: Boolean, combine: Region.Op) {
@@ -808,7 +981,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = editing ?: return
         val [c, img] = clip ?: return
         val src = c.file ?: return
-        val l = if (c.x + c.w <= p.width && c.y + c.h <= p.height) c else c.copy(x = (p.width - c.w) / 2, y = (p.height - c.h) / 2)
+        val l = if (c.x + c.w <= p.width && c.y + c.h <= p.height) c else c.centered(p.width, p.height)
         val dst = store.stagedName(src.substringAfterLast('.', "img"))
         runBusy(io, "paste", { store.copyLayer(p, src, dst); PendingImage(l.copy(file = dst, id = newLayerId()), img, above + 1) }) { pending = it }
     }
@@ -926,16 +1099,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val need = target.layers.mapNotNull { it.file }
         need.forEach { f -> if (f !in have) parked[f]?.let { have[f] = it } }
         val go = { bitmaps: List<Bitmap?> -> history.step(back, now); show(target, bitmaps.map { it?.asImageBitmap() }) }
-        if (need.all { it in have }) go(store.loadLayers(target, have)) else runBusy(io, "history", { store.loadLayers(target, have) }, go)
+        val active = target.layers[target.active]
+        if (need.all { it in have } && active.original(active.file?.let(have::get))) go(target.layers.map { it.file?.let(have::get) })
+        else runBusy(io, "history", { store.loadLayers(target, have) }, go)
     }
 
     /** Single entry for history edits (open/create/Undo/Redo go to show); once per completed edit. Its new rasters must be in [tiles] by then: a step weighs them */
     private fun edit(p: Project, bitmaps: List<ImageBitmap?>) {
         val before = editing ?: return
+        val active = p.layers[p.active]
+        if (!active.original(bitmaps[p.active]?.asAndroidBitmap())) {
+            return runBusy(io, "activate", { store.decodeLayer(p, active) }) { full ->
+                edit(p, bitmaps.putAt(p.active, full.asImageBitmap()))
+            }
+        }
         val edge = before.selection?.feather?.alpha?.takeIf { it !== p.selection?.feather?.alpha }?.allocationByteCount ?: 0
         val dropped = history.record(before, p, tilesOf(before).bytesBeyond(tilesOf(p)) + edge)
         show(p, bitmaps)
-        release(dropped.flatMap { it.layers.files() })
+        if (dropped.isNotEmpty()) release(dropped.flatMap { it.layers.files() })
     }
 
     private fun editLayer(i: Int, change: (Layer) -> Layer) {
@@ -977,9 +1158,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         used.forEach { parked.remove(it) }
+        val refresh = editing?.let { it.layers[it.active].file } != p.layers[p.active].file || layers !== bitmaps
         editing = p
         layers = bitmaps
+        if (refresh) whenBaked { editing?.let(::compactLayers) }
         autosave()
+    }
+
+    private fun compactLayers(p: Project) {
+        compacting?.cancel()
+        val current = layers
+        val active = p.layers[p.active].file
+        val limit = store.previewLimit(p.layers.size)
+        if (current.indices.none { i ->
+            val b = current[i]
+            b != null && p.layers[i].file != active && b.width.toLong() * b.height > limit
+        }) return
+        compacting = viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    val copies = HashMap<Bitmap, ImageBitmap>()
+                    current.mapIndexed { i, img ->
+                        ensureActive()
+                        if (img == null || p.layers[i].file == active) img else {
+                            val b = img.asAndroidBitmap()
+                            copies.getOrPut(b) { b.preview(limit).let { if (it === b) img else it.asImageBitmap() } }
+                        }
+                    }
+                }
+            }
+            result.onSuccess { layers = it }.onFailure { reportFailure("preview", it) }
+        }
     }
 
     /** Recovery file = the open session's unsaved state, written AUTOSAVE_DELAY_MS after the last change. While the dialog is pending it belongs to the interrupted session */

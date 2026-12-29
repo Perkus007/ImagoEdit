@@ -36,12 +36,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -76,7 +76,7 @@ import com.perkus.imagoedit.ui.common.DIALOG_W
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.IconBtn
-import com.perkus.imagoedit.ui.common.LocalFrame
+import com.perkus.imagoedit.ui.common.MemoryInfoPanel
 import com.perkus.imagoedit.ui.common.MenuBtn
 import com.perkus.imagoedit.ui.common.MenuItem
 import com.perkus.imagoedit.ui.common.MenuItemShape
@@ -84,7 +84,6 @@ import com.perkus.imagoedit.ui.common.OkCancel
 import com.perkus.imagoedit.ui.common.Popover
 import com.perkus.imagoedit.ui.common.ReportBusyOperation
 import com.perkus.imagoedit.ui.common.TextInputDialog
-import com.perkus.imagoedit.ui.common.anchored
 import com.perkus.imagoedit.ui.common.coloredStringResource
 import com.perkus.imagoedit.ui.common.rememberCheckerBrush
 import com.perkus.imagoedit.ui.common.tapToDismiss
@@ -102,6 +101,10 @@ private const val EXPORT_COLS = 2 // колонок под панелью экс
 
 private val titleFont = FontFamily(Font(R.font.roboto_slab_variable, weight = FontWeight.Black,
     variationSettings = FontVariation.Settings(FontVariation.weight(400))))
+
+private enum class MainPopup(val icon: ImageVector) {
+    Memory(AppIcons.Info), Sort(AppIcons.Funnel)
+}
 
 private enum class ProjectSort(val label: Int, val primary: Int, val reverse: Int) {
     Date(R.string.project_sort_date, R.string.sort_newest, R.string.sort_oldest),
@@ -150,14 +153,14 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
     }
     val projects = if (directions.getValue(order).value == order.defaultDescending) ordered else ordered?.asReversed()
     val checker = rememberCheckerBrush(4.dp)
-    val pickImage = rememberImagePicker(vm::importImage, vm::importPsd)
-    val ready = selected == null && !exporting && !vm.busy
-    val idle = vm.hasAccess && ready
-    var sortMenu by remember(idle) { mutableStateOf<Rect?>(null) }
-    BackHandler(sortMenu != null) { sortMenu = null }
+    val pickImage = rememberImagePicker(vm)
+    val canShowMemory = vm.hasAccess && (!vm.busy || exporting)
+    val canSort = canShowMemory && !exporting
+    val idle = canSort && selected == null
+    var popup by remember(canShowMemory, canSort) { mutableStateOf<Pair<MainPopup, Rect>?>(null) }
+    BackHandler(popup != null) { popup = null }
     if (vm.hasAccess && vm.busy && !vm.renamingProject && !exporting) ReportBusyOperation()
 
-    // The bar overlays the grid: the export panel may cover it and takes the whole height
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // In px: tiles don't shift when the panel opens (GridCells.Fixed would spread the remainder); the panel takes the last EXPORT_COLS columns
         val density = LocalDensity.current
@@ -167,10 +170,17 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
         val step = (w - gap) / cols
         val gridCols = if (exporting && cols > EXPORT_COLS) cols - EXPORT_COLS else cols
         Bar {
-            IconBtn(AppIcons.Settings, ready || !vm.hasAccess) { showSettings = true }
+            IconBtn(AppIcons.Settings, idle || !vm.hasAccess) { showSettings = true }
             AppTitle(Modifier.weight(1f), titleFont, FontWeight.Black)
-            if (idle) MenuBtn(AppIcons.Funnel, sortMenu != null) { sortMenu = it }
-            else IconBtn(AppIcons.Funnel, false) {}
+            MainPopup.entries.forEach { item ->
+                val enabled = when (item) {
+                    MainPopup.Memory -> canShowMemory
+                    MainPopup.Sort -> canSort
+                }
+                if (item == MainPopup.Memory && vm.loadingImages) BusyMemorySlot()
+                else if (enabled) MenuBtn(item.icon, popup?.first == item) { popup = item to it }
+                else IconBtn(item.icon, false) {}
+            }
             IconBtn(AppIcons.Add, idle) { showNew = true }
             IconBtn(AppIcons.AddImage, idle, pickImage)
             IconBtn(AppIcons.FileUp, idle) { exportIds = emptySet(); exporting = true }
@@ -227,16 +237,18 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
                 onCancel = { exporting = false },
                 onExport = { vm.export(appContext, chosen, exportSettings) { f -> exported = listOf(f) + exported } },
                 modifier = Modifier.align(Alignment.CenterEnd)
-                    .padding(end = with(density) { (w - cols * step).toDp() })
+                    .padding(top = BAR_H, end = with(density) { (w - cols * step).toDp() })
                     .width(with(density) { (minOf(EXPORT_COLS, cols) * step - gap).toDp() })
             )
         }
-        sortMenu?.let { anchor ->
-            val dismiss = { sortMenu = null }
+        popup?.let { [kind, anchor] ->
+            val dismiss = { popup = null }
             Box(Modifier.fillMaxSize().tapToDismiss(dismiss))
-            Popover(anchor, dismiss, Modifier.anchored(anchor, LocalFrame.current) { a, width, _ ->
-                Offset(a.center.x - width / 2f, a.bottom)
-            }) {
+            Popover(anchor, dismiss) {
+                if (kind == MainPopup.Memory) {
+                    MemoryInfoPanel(vm)
+                    return@Popover
+                }
                 Text(stringResource(R.string.project_sort), Modifier.align(Alignment.CenterHorizontally),
                     fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 ProjectSort.entries.forEach { option ->

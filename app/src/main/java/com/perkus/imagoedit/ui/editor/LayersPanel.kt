@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,7 +100,7 @@ private class LayerDrag(private val cell: Float, private val count: Int) {
 }
 
 @Composable
-fun LayersPanel(project: Project, bitmaps: List<ImageBitmap?>, masks: (Layer) -> LayerMask?, patches: (Layer) -> Tiles?, levels: State<Levels>, selected: Int, listState: LazyListState, menuOpen: Boolean, onSelect: (Int) -> Unit, onToggleVisible: (Int) -> Unit, onMove: (from: Int, to: Int) -> Unit, onAdd: () -> Unit, onMenu: (anchor: Rect) -> Unit, modifier: Modifier = Modifier) = SideBar(modifier) {
+fun LayersPanel(project: Project, bitmaps: List<ImageBitmap?>, masks: (Layer) -> LayerMask?, patches: (Layer) -> Tiles?, levels: Levels, selected: Int, listState: LazyListState, menuOpen: Boolean, onSelect: (Int) -> Unit, onToggleVisible: (Int) -> Unit, onMove: (from: Int, to: Int) -> Unit, onAdd: () -> Unit, onMenu: (anchor: Rect) -> Unit, modifier: Modifier = Modifier) = SideBar(modifier) {
     val checker = rememberCheckerBrush(4.dp)
     val aspect = project.width.toFloat() / project.height
     val cell = with(LocalDensity.current) { LAYER_H.toPx() }
@@ -119,7 +118,7 @@ fun LayersPanel(project: Project, bitmaps: List<ImageBitmap?>, masks: (Layer) ->
 }
 
 @Composable
-private fun LayerItem(i: Int, layer: Layer, bitmap: ImageBitmap?, mask: LayerMask?, patch: Tiles?, levels: State<Levels>, aspect: Float, canvasW: Int, canvasH: Int, selected: Boolean, checker: Brush, drag: LayerDrag, onClick: () -> Unit, onToggleVisible: () -> Unit, onMove: (from: Int, to: Int) -> Unit) {
+private fun LayerItem(i: Int, layer: Layer, bitmap: ImageBitmap?, mask: LayerMask?, patch: Tiles?, levels: Levels, aspect: Float, canvasW: Int, canvasH: Int, selected: Boolean, checker: Brush, drag: LayerDrag, onClick: () -> Unit, onToggleVisible: () -> Unit, onMove: (from: Int, to: Int) -> Unit) {
     val haptic = LocalHapticFeedback.current
     val move by rememberUpdatedState(onMove)
     Box(
@@ -146,8 +145,7 @@ private fun LayerItem(i: Int, layer: Layer, bitmap: ImageBitmap?, mask: LayerMas
                 // By the long side: the box's rounding moves the canvas edges under half a px
                 val s = maxOf(size.width, size.height) / maxOf(canvasW, canvasH)
                 drawChecker(checker, canvasW * s, canvasH * s)
-                // A thumbnail-sized copy: the original would be tens of MB of texture per frame
-                val copies = bitmap?.let { levels.value[it.asAndroidBitmap()] ?: return@drawBehind }
+                val copies = bitmap?.let { levels[it.asAndroidBitmap()] }
                 drawPlaced(bitmap, layer.fileW, layer.fileH, layer.inPlace, s, canvasW, canvasH, copies, orient = layer.orient, mask = mask, patch = patch)
             })
         }

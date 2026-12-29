@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.core.graphics.createBitmap
 import java.io.BufferedInputStream
 import java.io.Closeable
@@ -723,12 +722,7 @@ private fun ProjectStore.buildLayerMask(
     return built(stagedName(MASK), lw, lh, tiles)
 }
 
-private fun ContentResolver.psdName(uri: Uri): String? {
-    val raw = query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-        if (c.moveToFirst()) c.getString(0) else null
-    } ?: uri.lastPathSegment?.substringAfterLast('/')
-    return raw?.trim()?.replace(Regex("(?i)\\.psd$"), "")?.trim()?.ifEmpty { null }
-}
+private fun ContentResolver.psdName(uri: Uri) = displayName(uri)?.trim()?.replace(Regex("(?i)\\.psd$"), "")?.trim()?.ifEmpty { null }
 
 private class PsdCompositeHeader(
     val compression: Int,

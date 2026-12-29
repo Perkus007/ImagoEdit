@@ -7,6 +7,7 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Size
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
@@ -20,6 +21,8 @@ private const val REGION_PIXELS = 8_000_000
 
 class BadImageSize(val width: Int, val height: Int) : RuntimeException()
 
+internal class ImportSpaceExceeded : IOException("Import exceeds cache limit")
+
 /** An import over the canvas limits: [size] as is, [fit] reduced; imported only once the user agrees */
 class TooLarge(val size: Size, val fit: Size) : RuntimeException()
 
@@ -29,22 +32,31 @@ class PendingImage(val layer: Layer, val bitmap: Bitmap, val index: Int, val res
     val start = ContentTransform.initial(contentBox(bitmap, bitmap.width, bitmap.height).oriented(layer.orient), layer.x, layer.y, layer.w, layer.h)
 }
 
-/** Software pixels, EXIF orientation applied; [header] may set a target size */
-fun ImageDecoder.Source.decodeImage(mutable: Boolean = false, header: (ImageDecoder, Size) -> Unit = { _, _ -> }): Bitmap =
+/** EXIF orientation applied; [header] may set a target size */
+fun ImageDecoder.Source.decodeImage(mutable: Boolean = false, allocator: Int = ImageDecoder.ALLOCATOR_SOFTWARE,
+    header: (ImageDecoder, Size) -> Unit = { _, _ -> }): Bitmap =
     ImageDecoder.decodeBitmap(this) { d, info, _ ->
-        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        d.allocator = allocator
         d.isMutableRequired = mutable
         header(d, info.size)
     }
 
-/** Reduced in proportion to MAX_SIDE and MAX_PIXELS; within them — as is. Too small then → BadImageSize */
-fun fitted(s: Size): Size {
-    val k = minOf(1.0, MAX_SIDE.toDouble() / maxOf(s.width, s.height), sqrt(MAX_PIXELS.toDouble() / (s.width.toLong() * s.height)))
+internal fun Size.fitScale() = minOf(1.0, MAX_SIDE.toDouble() / maxOf(width, height), sqrt(MAX_PIXELS.toDouble() / (width.toLong() * height)))
+
+internal fun Size.scaled(k: Double): Size {
     // + 1e-6: the limiting side gets MAX_SIDE exactly despite rounding in k
-    val fit = if (k == 1.0) s else Size((s.width * k + 1e-6).toInt(), (s.height * k + 1e-6).toInt())
-    if (minOf(fit.width, fit.height) < MIN_SIDE) throw BadImageSize(s.width, s.height)
+    val fit = if (k == 1.0) this else Size((width * k + 1e-6).toInt(), (height * k + 1e-6).toInt())
+    if (minOf(fit.width, fit.height) < MIN_SIDE) throw BadImageSize(width, height)
     return fit
 }
+
+fun fitted(s: Size) = s.scaled(s.fitScale())
+
+internal fun Layer.centered(width: Int, height: Int) = copy(x = (width - w) / 2, y = (height - h) / 2)
+
+internal fun ContentResolver.displayName(uri: Uri) = query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+    if (c.moveToFirst()) c.getString(0) else null
+} ?: uri.lastPathSegment?.substringAfterLast('/')
 
 private class Header(val size: Size, val mime: String) : RuntimeException()
 
@@ -58,7 +70,7 @@ private fun ImageDecoder.Source.header(): Header = try {
 
 fun ContentResolver.imageSize(uri: Uri): Size = ImageDecoder.createSource(this, uri).header().size
 
-private fun ProjectStore.importResized(src: File, header: Header, target: Size): Pair<Layer, Bitmap> {
+private fun ProjectStore.importResized(src: File, header: Header, target: Size, available: Long): Pair<Layer, Bitmap> {
     val large = header.size.width.toLong() * header.size.height > SAFE_PIXELS
     @Suppress("DEPRECATION")
     val regions = if (large && header.mime in setOf("image/jpeg", "image/png", "image/webp")) {
@@ -84,6 +96,9 @@ private fun ProjectStore.importResized(src: File, header: Header, target: Size):
         val rowAlignment = if (decoder != null && header.mime == "image/webp") 2 else 1
         val sourceRows = if (decoder == null) original.height else
             (REGION_PIXELS / original.width / rowAlignment).coerceAtLeast(1) * rowAlignment
+        // Full decode may hold F16 and its ARGB copy together. Regions decode directly to ARGB.
+        val scratch = available - 4L * width * height - 32L * (original.width.toLong() + original.height)
+        if (original.width.toLong() * sourceRows > scratch / (if (decoder == null) 12 else 4)) throw OutOfMemoryError()
         val band = if (decoder == null) height else ((sourceRows - 2 * radius) / dy).toInt().coerceIn(1, height)
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         for (y in 0 until height step band) {
@@ -116,26 +131,38 @@ private fun ProjectStore.importResized(src: File, header: Header, target: Size):
 
 /** A layer at (0, 0) and its pixels: the original copied byte-for-byte, unless reduced or 16-bit — then its 8-bit pixels (a layer's file decodes exactly to them).
 [size] null: as is, over the limits → TooLarge; else decoded at [size] (the image's proportions, within the limits) */
-fun ProjectStore.importImage(resolver: ContentResolver, uri: Uri, size: Size?): Pair<Layer, Bitmap> {
+fun ProjectStore.importImage(resolver: ContentResolver, uri: Uri, size: Size?, original: Size? = null, available: Long = Long.MAX_VALUE): Pair<Layer, Bitmap> {
     val src = scratch(resolver, uri)
     try {
-        if (size != null) {
+        fun checkOriginal(s: Size) {
+            if (original != null && s != original) throw IOException("Image dimensions changed")
+        }
+        if (size != null && size != original) {
             val header = ImageDecoder.createSource(src).header()
-            if (size != header.size) return importResized(src, header, size)
+            checkOriginal(header.size)
+            if (size != header.size) return importResized(src, header, size, available)
         }
         val img = ImageDecoder.createSource(src).decodeImage { _, s ->
+            checkOriginal(s)
             if (size == null) fitted(s).also { if (it != s) throw TooLarge(s, it) }
         }
-        val bmp = if (img.config != Bitmap.Config.RGBA_F16) img else (img.copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()).also { img.recycle() }
-        return if (bmp === img) Layer(stage(src, resolver.getType(uri)), w = bmp.width, h = bmp.height) to bmp
-        else writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height))
+        val bmp = if (img.config != Bitmap.Config.RGBA_F16) img else try {
+            img.copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()
+        } finally { img.recycle() }
+        try {
+            return if (bmp === img) Layer(stage(src, resolver.getType(uri)), w = bmp.width, h = bmp.height) to bmp
+            else writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height))
+        } catch (e: Throwable) {
+            bmp.recycle()
+            throw e
+        }
     } finally { src.delete() }
 }
 
 internal fun ProjectStore.scratch(resolver: ContentResolver, uri: Uri): File {
     val file = File.createTempFile("import_", ".tmp", cacheDir)
     try {
-        val limit = minOf(2L shl 30, storage.getAllocatableBytes(storage.getUuidForPath(cacheDir)) / 2)
+        val space = storage.getAllocatableBytes(storage.getUuidForPath(cacheDir)) / 2
         (resolver.openInputStream(uri) ?: throw IOException("Cannot open import")).use { input ->
             file.outputStream().use { out ->
                 val buffer = ByteArray(IO_BUFFER)
@@ -144,7 +171,8 @@ internal fun ProjectStore.scratch(resolver: ContentResolver, uri: Uri): File {
                     val n = input.read(buffer)
                     if (n < 0) break
                     size += n
-                    if (size > limit) throw IOException("Import exceeds cache limit")
+                    if (size > space) throw ImportSpaceExceeded()
+                    if (size > (2L shl 30)) throw IOException("Import exceeds cache limit")
                     out.write(buffer, 0, n)
                 }
             }

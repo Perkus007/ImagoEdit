@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -45,7 +47,9 @@ import com.perkus.imagoedit.ui.common.AppSlider
 import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.IconBtn
 import com.perkus.imagoedit.ui.common.OkCancel
+import com.perkus.imagoedit.ui.common.THUMB_W
 import com.perkus.imagoedit.ui.common.coloredStringResource
+import com.perkus.imagoedit.ui.common.scrollbar
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
@@ -63,7 +67,6 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<Publis
     val canExport = count > 0
     val list = rememberLazyListState()
     LaunchedEffect(files.size) { if (files.isNotEmpty()) list.scrollToItem(0) }
-    // The border sets the card apart from the bar it may cover (both BarBg)
     DialogCard(stringResource(R.string.export), modifier, titleEnd = { IconBtn(AppIcons.Info) { info = true } }, borderColor = ScreenBg) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
             ExportFormat.entries.forEach { f ->
@@ -81,10 +84,14 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<Publis
         Column(Modifier.weight(1f, fill = false).fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             if (files.isNotEmpty()) {
                 Text(stringResource(R.string.last_export), Modifier.align(Alignment.Start), fontSize = 12.sp)
-                val rowH = with(LocalDensity.current) { FILE_ROW.toDp() }
+                val rowH = with(LocalDensity.current) { FILE_ROW.roundToPx().toDp() }
                 val pad = 4.dp
-                LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = rowH * VISIBLE_FILES + pad * 2).clip(SmallShape).background(ScreenBg),
-                    list, PaddingValues(8.dp, pad), overscrollEffect = null) {
+                LazyColumn(
+                    Modifier.weight(1f, fill = false).fillMaxWidth().clip(SmallShape).background(ScreenBg)
+                        .padding(vertical = pad).heightIn(max = rowH * VISIBLE_FILES)
+                        .scrollbar(list, leftInset = pad).absolutePadding(left = pad * 2 + THUMB_W, right = 8.dp),
+                    list, overscrollEffect = null
+                ) {
                     items(files) { f ->
                         // Extension apart: a long name is cut, the extension stays
                         Row(Modifier.height(rowH), verticalAlignment = Alignment.CenterVertically) {

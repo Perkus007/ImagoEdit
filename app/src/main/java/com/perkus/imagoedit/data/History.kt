@@ -28,7 +28,8 @@ class History(ram: Long) {
     fun record(before: Project, after: Project, bytes: Long): List<Project> {
         val dropped = future.mapTo(ArrayList()) { it.state }
         future.clear()
-        past.add(Checkpoint(before, heavy = !before.layers.mapNotNull { it.file }.containsAll(after.layers.mapNotNull { it.file }), bytes))
+        val files = before.layers.mapNotNullTo(HashSet()) { it.file }
+        past.add(Checkpoint(before, heavy = after.layers.any { it.file != null && it.file !in files }, bytes))
         var heavy = past.count { it.heavy }
         var held = past.sumOf { it.bytes }
         while (past.size > 1 && (heavy > MAX_HEAVY_CHECKPOINTS || held > maxTileBytes)) {

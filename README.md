@@ -68,6 +68,7 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - New project with a set canvas size (aspect-ratio lock), or a project made from an image.
 - An image is imported as is or at a lower resolution chosen before import, with its aspect ratio kept.
   This works for new projects and for **Add image**.
+- **Import multiple** adds several images to a new or existing project, each on its own layer.
 - Import and export PSD files (layers, masks and blend modes).
 - Opens images from other apps: **Open with** and **Share.**
 - Rename (tap the name) and delete several projects at once
@@ -194,6 +195,7 @@ through Android's MediaStore, keeping older files intact. Images also appear in 
 
 ### Interface
 - Landscape, full screen
+- Tap **Info** in the main menu or editor to see device RAM usage, total RAM and ImagoEdit’s memory usage. Readings update every second.
 - 16 languages: English, German, Spanish, French, Hindi, Indonesian, Japanese, Kazakh, Korean, Malay, Polish, Portuguese (Brazil and Portugal), Russian, Turkish, Ukrainian, Chinese (Simplified)
   The app follows the system language, or uses the one set in Settings
 - Haptic feedback and sounds, each can be turned off
@@ -242,7 +244,7 @@ Android remembers the folder permission between launches. If you reinstall Imago
 access, select the same folder again. Your saved files stay in `.imagoedit` after uninstalling the app.
 If you delete the folder itself, restoring your files requires a backup.
 
-To import images or PSD files, select individual files in the system picker. You can also
+Use the file picker to select one or more images or a single PSD file. You can also
 send images to ImagoEdit from another app using **Open with** or **Share**.
 
 ## Where files are stored

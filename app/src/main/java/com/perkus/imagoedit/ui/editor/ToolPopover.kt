@@ -28,7 +28,7 @@ private val MENU_ICON_CENTER = 28.dp // отступ Popover 8 + отступ Me
 
 /** [inBar]: a top bar menu; [own]: the content places itself, no card */
 enum class ToolPopup(val inBar: Boolean = false, val own: Boolean = false) {
-    Styles, Corners, Tolerance, Brush, Color(own = true), Font(own = true), TextAlign(own = true), Opacity(own = true), Edit(true), Selection(true), MoreTools(true)
+    Styles, Corners, Tolerance, Brush, Color(own = true), Font(own = true), TextAlign(own = true), Opacity(own = true), Edit(true), Selection(true), Memory(true), MoreTools(true)
 }
 
 /** [shown] — the content slides in and out by it */
@@ -55,7 +55,8 @@ fun ToolPopover(p: OpenPopup?, onDismiss: () -> Unit) {
     }
 }
 
-private fun Modifier.placedFor(p: OpenPopup, frame: WindowInsets) = then(if (p.kind.inBar) Modifier.padding(end = SIDEBAR_W + PANEL_GAP) else Modifier).anchored(p.anchor, frame) { a, _, h ->
-    if (p.kind.inBar) Offset(a.center.x - MENU_ICON_CENTER.toPx(), a.bottom)
+private fun Modifier.placedFor(p: OpenPopup, frame: WindowInsets) = then(if (p.kind.inBar) Modifier.padding(end = SIDEBAR_W + PANEL_GAP) else Modifier).anchored(p.anchor, frame) { a, w, h ->
+    if (p.kind == ToolPopup.Memory) Offset(a.center.x - w / 2f, a.bottom)
+    else if (p.kind.inBar) Offset(a.center.x - MENU_ICON_CENTER.toPx(), a.bottom)
     else Offset((SIDEBAR_W + PANEL_GAP).toPx(), maxOf(a.center.y - h / 2f, (BAR_H + PANEL_GAP).toPx()))
 }

@@ -1,41 +1,59 @@
 package com.perkus.imagoedit.ui.menu
 
 import android.app.Activity
-import android.content.ContentResolver
-import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.util.Size
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.perkus.imagoedit.AppViewModel
+import com.perkus.imagoedit.ImageImportQueue
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.MAX_PIXELS
 import com.perkus.imagoedit.data.MAX_SIDE
@@ -43,9 +61,20 @@ import com.perkus.imagoedit.data.MIN_SIDE
 import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
+import com.perkus.imagoedit.ui.common.BAR_H
+import com.perkus.imagoedit.ui.common.BusyOverlay
+import com.perkus.imagoedit.ui.common.ButtonRow
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.IconBtn
+import com.perkus.imagoedit.ui.common.ImageLimitText
+import com.perkus.imagoedit.ui.common.LocalFrame
+import com.perkus.imagoedit.ui.common.LocalBusyMemoryAnchor
+import com.perkus.imagoedit.ui.common.MemoryInfoPanel
+import com.perkus.imagoedit.ui.common.MenuBtn
 import com.perkus.imagoedit.ui.common.NumField
+import com.perkus.imagoedit.ui.common.Popover
+import com.perkus.imagoedit.ui.common.anchored
+import com.perkus.imagoedit.ui.common.dismissOnPress
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
@@ -53,43 +82,131 @@ import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlin.math.sqrt
 
-private object PickImage : ActivityResultContract<String, Uri?>() {
-    override fun createIntent(context: Context, input: String): Intent = Intent.createChooser(Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), input)
-    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
-}
-
-private object PickPsd : ActivityResultContract<Unit, Uri?>() {
-    override fun createIntent(context: Context, input: Unit): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
-}
-
-/** The import button's action: as is or reduced (AppViewModel.reducing), then the picker; [onPicked] gets that choice.
-[onPsd] (main menu only) adds a PSD file option.
-Shows its own dialog: the launcher stays composed while the picker is open. The choice is saved: the picker may outlive the Activity */
 @Composable
-fun rememberImagePicker(onPicked: (ContentResolver, Uri, reduce: Boolean) -> Unit, onPsd: ((ContentResolver, Uri) -> Unit)? = null): () -> Unit {
+fun rememberImagePicker(vm: AppViewModel): () -> Unit {
     val resolver = LocalContext.current.applicationContext.contentResolver
     val title = stringResource(R.string.choose_app)
     var choosing by remember { mutableStateOf(false) }
-    var reduce by rememberSaveable { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(PickImage) { uri -> uri?.let { onPicked(resolver, it, reduce) } }
-    val psdLauncher = if (onPsd != null) rememberLauncherForActivityResult(PickPsd) { uri -> uri?.let { onPsd(resolver, it) } } else null
-    if (choosing) AppDialog(stringResource(R.string.import_image), { choosing = false }, width = null) {
-        listOf(R.string.import_as_is to false, R.string.import_reduced to true).forEach { [label, r] ->
-            DialogButton(stringResource(label), BtnGray, Modifier.fillMaxWidth()) { choosing = false; reduce = r; launcher.launch(title) }
+    var choice by rememberSaveable { mutableIntStateOf(R.string.import_as_is) }
+    val launcher = rememberLauncherForActivityResult(remember { ActivityResultContracts.StartActivityForResult() }) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val data = result.data
+        when (choice) {
+            R.string.import_folder -> vm.importFolder(resolver, data?.data)
+            R.string.import_psd -> data?.data?.let { vm.importPsd(resolver, it) }
+            else -> {
+                val clip = data?.clipData?.takeIf { choice == R.string.import_multiple && it.itemCount > 0 }
+                val files = if (clip == null) listOfNotNull(data?.data) else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                if (files.isNotEmpty()) vm.importImages(resolver, files, choice == R.string.import_reduced)
+            }
         }
-        if (psdLauncher != null) {
-            DialogButton(stringResource(R.string.import_psd), BtnGray, Modifier.fillMaxWidth()) { choosing = false; psdLauncher.launch(Unit) }
+    }
+    fun pick(label: Int) {
+        choosing = false
+        choice = label
+        val intent = when (label) {
+            R.string.import_folder -> Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            R.string.import_psd -> Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            else -> {
+                val image = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                if (label == R.string.import_multiple) image.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                Intent.createChooser(image, title)
+            }
+        }
+        try {
+            launcher.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            vm.reportFailure("picker", e)
+        }
+    }
+    if (choosing) AppDialog(stringResource(R.string.import_image), { choosing = false }, width = null) {
+        val psd = R.string.import_psd.takeIf { vm.editing == null }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOfNotNull(R.string.import_as_is, R.string.import_reduced, R.string.import_multiple, R.string.import_folder, psd).forEach { label ->
+                DialogButton(stringResource(label), BtnGray, Modifier.fillMaxWidth()) { pick(label) }
+            }
         }
     }
     return remember { { choosing = true } }
 }
 
+@Composable
+internal fun FinishImportButton(finish: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    DialogButton(stringResource(R.string.import_finish), BtnGray, modifier, enabled, finish)
+
+@Composable
+internal fun BusyMemorySlot() {
+    val anchor = LocalBusyMemoryAnchor.current
+    Spacer(Modifier.size(BAR_H).onGloballyPositioned { anchor.value = it.boundsInWindow() })
+    DisposableEffect(anchor) { onDispose { anchor.value = Rect.Zero } }
+}
+
+@Composable
+internal fun ProjectBusyOverlay(vm: AppViewModel) {
+    if (!vm.loadingImages) return BusyOverlay()
+    val queue = vm.importQueue
+    val found = vm.folderImageCount
+    val label = when {
+        found != null -> stringResource(R.string.import_searching, found)
+        queue != null -> stringResource(if (queue.checking) R.string.import_checking else R.string.import_loading, queue.position, queue.count)
+        else -> stringResource(R.string.busy)
+    }
+    var shown by remember { mutableStateOf(false) }
+    BackHandler { shown = false }
+    BusyOverlay(label) {
+        if (found != null || queue != null) FinishImportButton(vm::finishImport, enabled = queue?.stopped != true)
+    }
+    val anchor = LocalBusyMemoryAnchor.current.value
+    if (anchor.isEmpty) return
+    Box(Modifier.anchored(anchor, LocalFrame.current) { a, _, _ -> a.topLeft }) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            MenuBtn(AppIcons.Info, shown) { shown = true }
+        }
+    }
+    val dismiss = { shown = false }
+    Box(Modifier.fillMaxSize().dismissOnPress(dismiss))
+    if (shown) Popover(anchor, dismiss) { MemoryInfoPanel(vm) }
+}
+
+@Composable
+internal fun ImportDialogs(queue: ImageImportQueue, finish: () -> Unit) {
+    val q = queue.question ?: return
+    val image = q.image
+    val skip: () -> Unit = { q.answer.complete(null) }
+    val full = Modifier.fillMaxWidth()
+    if (image == null) {
+        AppDialog(stringResource(R.string.import_canvas_title), skip) {
+            Text(stringResource(R.string.import_canvas_size, q.size.width, q.size.height, q.fit.width, q.fit.height),
+                fontSize = 14.sp, textAlign = TextAlign.Center)
+            DialogButton(stringResource(R.string.import_reduce_all), BtnGreen, full) { q.answer.complete(q.fit) }
+            FinishImportButton(finish, full)
+        }
+    } else key(image.number) {
+        val position = stringResource(R.string.import_position, image.number, queue.count)
+        if (q.resizing) {
+            CanvasSizeDialog(R.string.import_reduce_title, q.fit.width, q.fit.height, skip, image = q.size, finishImport = finish) { w, h ->
+                q.answer.complete(Size(w, h))
+            }
+        } else AppDialog(position, skip) {
+            Text(image.name?.takeIf { it.isNotBlank() } ?: image.uri.toString(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ImageLimitText(q.size)
+            ButtonRow {
+                DialogButton(stringResource(R.string.import_skip), BtnGray, Modifier.weight(1f), onClick = skip)
+                DialogButton(stringResource(R.string.import_downscale), BtnGreen, Modifier.weight(1f)) { q.resizing = true }
+            }
+            FinishImportButton(finish, full)
+        }
+    }
+}
+
 /** A new canvas or a new size: [width]×[height] at first. [image] — an import's original: its proportions kept, never exceeded */
 @Composable
-fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit, busy: Boolean = false, image: Size? = null, onOk: (width: Int, height: Int) -> Unit) {
-    val dims = remember { mutableStateListOf(width, height) }
-    var link by remember { mutableStateOf<List<Int>?>(listOf(image?.width ?: width, image?.height ?: height)) } // kept ratio; null — free
+fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit, busy: Boolean = false, image: Size? = null,
+    finishImport: (() -> Unit)? = null, onOk: (width: Int, height: Int) -> Unit) {
+    val dims = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { it.toMutableStateList() })) {
+        mutableStateListOf(width, height)
+    }
+    var link by rememberSaveable { mutableStateOf<IntArray?>(intArrayOf(image?.width ?: width, image?.height ?: height)) }
     var info by remember { mutableStateOf(false) }
 
     /** Side [i] → [v] within the limits. Free: the other shrinks to keep MAX_PIXELS; linked: it follows the ratio, [v] limited so both fit (no coerceIn:
@@ -108,6 +225,7 @@ fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit,
         dims[1 - i] = ((dims[i] * a + b / 2) / b).toInt().coerceIn(MIN_SIDE, minOf(MAX_SIDE, MAX_PIXELS / dims[i]))
     }
 
+    val full = Modifier.fillMaxWidth()
     AppDialog(stringResource(title), onDismiss, width = null, titleEnd = { IconBtn(AppIcons.Info, enabled = !busy) { info = true } }) {
         if (image != null) Text(stringResource(R.string.import_original, image.width, image.height, image.width.toLong() * image.height / 1e6f), fontSize = 16.sp, textAlign = TextAlign.Center)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,13 +241,15 @@ fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit,
                 }
             }
             if (image == null) Icon(if (link == null) AppIcons.UnlinkVertical else AppIcons.LinkVertical, null,
-                Modifier.clip(SmallShape).background(BtnGray).clickable { link = if (link == null) dims.toList() else null }.padding(4.dp).size(24.dp), Color.White)
+                Modifier.clip(SmallShape).background(BtnGray).clickable { link = if (link == null) dims.toIntArray() else null }.padding(4.dp).size(24.dp), Color.White)
             else Text(stringResource(R.string.import_mp, dims[0].toLong() * dims[1] / 1e6f), fontSize = 18.sp)
         }
-        DialogButton(stringResource(R.string.ok), BtnGreen, Modifier.fillMaxWidth()) { onOk(dims[0], dims[1]) }
+        DialogButton(stringResource(R.string.ok), BtnGreen, full) { onOk(dims[0], dims[1]) }
+        if (finishImport != null) FinishImportButton(finishImport, full)
     }
     if (info) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
-        Text(stringResource(R.string.canvas_limit, SAFE_PIXELS / 1_000_000), Modifier.fillMaxWidth(),
+        Text(stringResource(R.string.canvas_limit, SAFE_PIXELS / 1_000_000), full,
             fontSize = 14.sp, textAlign = TextAlign.Center)
+        if (finishImport != null) FinishImportButton(finishImport, full)
     }
 }

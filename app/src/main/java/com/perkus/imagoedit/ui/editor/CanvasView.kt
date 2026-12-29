@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.ui.editor
 
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Path
 import androidx.compose.foundation.background
@@ -42,6 +43,7 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.unit.toSize
 import androidx.core.graphics.get
+import com.perkus.imagoedit.AppViewModel
 import com.perkus.imagoedit.data.Blend
 import com.perkus.imagoedit.data.LayerOverlay
 import com.perkus.imagoedit.data.Selection
@@ -80,6 +83,7 @@ import com.perkus.imagoedit.ui.common.drawChecker
 import com.perkus.imagoedit.ui.common.rememberCheckerBrush
 import com.perkus.imagoedit.ui.theme.BarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.floor
@@ -131,9 +135,9 @@ enum class Part { Below, Hot, Above }
 
 /** What CanvasView shows; hoisted for the pipette. [size], [layers], [checker] hold the latest composition's values: the color panel may keep its instance */
 @Stable
-class CanvasPicture(private val size: State<IntSize>, private val layers: State<List<Drawn>>, private val levels: State<Levels>, private val preview: LayerPreview,
-    private val checker: State<Brush>, private val strokes: BrushTool) : PipetteSource {
-    val vp = Viewport()
+class CanvasPicture(private val size: State<IntSize>, private val layers: State<List<Drawn>>, private val levels: Levels, private val preview: LayerPreview,
+    private val checker: State<Brush>, private val strokes: BrushTool, private val vm: AppViewModel, val vp: Viewport) : PipetteSource {
+    internal var details by mutableStateOf<Map<Bitmap, ImageBitmap>>(emptyMap())
     private val isolated = Paint()
     val canvasW get() = size.value.width
     val canvasH get() = size.value.height
@@ -153,7 +157,6 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
 
     /** Draws the layer stack with any placement, mask or Fill/Stroke preview. */
     fun DrawScope.drawLayers(offset: Offset, scale: Float, range: IntRange, tool: EditorTool? = null, canvasPreview: Boolean = false) {
-        val lv = levels.value
         val shown = layers.value
         val placement = tool as? LayerPlacementState<*>
         val overlay = tool as? LayerOverlay
@@ -166,7 +169,10 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
                 val alpha = placed?.alpha ?: preview.alpha(l.id, l.opacity)
                 val blend = preview.blend(l.id, l.blend).mode
                 if (placed?.run { drawContent(scale, blend, vp.zoomPct > 0) } == true) continue
-                drawPlaced(d.img, l.fileW, l.fileH, placed?.transform ?: l.inPlace, scale, canvasW, canvasH, d.img?.let { lv[it.asAndroidBitmap()] }, alpha, l.orient, d.mask, d.patch,
+                val base = d.img?.asAndroidBitmap()
+                val detail = base?.let { details[it] }
+                val copies = if (detail == null && base != null) levels[base] else null
+                drawPlaced(detail ?: d.img, l.fileW, l.fileH, placed?.transform ?: l.inPlace, scale, canvasW, canvasH, copies, alpha, l.orient, d.mask, d.patch,
                     strokes.takeIf { it.has(l.id) } ?: overlay?.takeIf { l.id == it.layer }, l, canvasPreview, blend)
                 if (fill != null && l.id == fill.layer) with(fill) { drawPreview(alpha, blend, offset, scale, vp.zoomPct > 0) }
             }
@@ -184,18 +190,24 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
         drawContext.canvas.withSaveLayer(Rect(o, Size(canvasW * s, canvasH * s)), isolated) { drawLayers(o, s, layers.value.indices) }
     }
 
-    /** Visible layers composited under [p] from their own pixels and patches; transparent or off the canvas → null */
     override fun canvasAt(p: Offset) = (p - vp.offset) / vp.scale
 
-    override fun colorAt(p: Offset): Color? {
+    override fun pickColor(p: Offset, picked: (Color, Offset) -> Unit) {
         val c = canvasAt(p)
-        if (c.x < 0f || c.y < 0f || c.x >= canvasW || c.y >= canvasH) return null
+        if (c.x < 0f || c.y < 0f || c.x >= canvasW || c.y >= canvasH) return
+        val stack = layers.value
+        vm.readLayers({ project ->
+            sample(c, stack) { d, x, y ->
+                withOriginal(project, d.layer, d.img?.asAndroidBitmap()) { it?.get(x, y) }
+            }
+        }) { color -> color?.let { picked(it, c) } }
+    }
+
+    private fun sample(c: Offset, stack: List<Drawn>, pixel: (Drawn, Int, Int) -> Int?): Color? {
         val m = Matrix()
         val pt = FloatArray(2)
-        val src = FloatArray(3)
-        val rgb = FloatArray(3) // premultiplied
-        var a = 0f
-        for (d in layers.value) {
+        val samples = ArrayList<Triple<Color, Float, Blend>>()
+        for (d in stack.asReversed()) {
             val l = d.layer
             if (!l.fileToCanvas().invert(m)) continue
             pt[0] = floor(c.x) + 0.5f
@@ -205,10 +217,19 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
             val y = floor(pt[1]).toInt()
             if (x !in 0 until l.fileW || y !in 0 until l.fileH) continue
             val tile = d.patch?.let { it.levels[0][y / TILE * it.cols(0) + x / TILE] }
-            val px = Color(tile?.let { it[x % TILE, y % TILE] } ?: d.img?.asAndroidBitmap()?.let { it[x, y] } ?: continue)
+            val px = Color(tile?.let { it[x % TILE, y % TILE] } ?: pixel(d, x, y) ?: continue)
             val k = px.alpha * (if (tile == null) d.mask?.alphaAt(x, y) ?: 1f else 1f) * preview.alpha(l.id, l.opacity)
+            val blend = preview.blend(l.id, l.blend)
+            samples += Triple(px, k, blend)
+            if (k == 1f && blend == Blend.NORMAL) break
+        }
+        val src = FloatArray(3)
+        val rgb = FloatArray(3)
+        var a = 0f
+        for (i in samples.indices.reversed()) {
+            val [px, k, blend] = samples[i]
             src[0] = px.red; src[1] = px.green; src[2] = px.blue
-            a = preview.blend(l.id, l.blend).over(src, k, rgb, a)
+            a = blend.over(src, k, rgb, a)
         }
         // Float error may push a channel out of 0..1: Color() would throw
         return if (a > 0f) Color((rgb[0] / a).coerceIn(0f, 1f), (rgb[1] / a).coerceIn(0f, 1f), (rgb[2] / a).coerceIn(0f, 1f)) else null
@@ -216,11 +237,33 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
 }
 
 @Composable
-fun rememberCanvasPicture(canvasW: Int, canvasH: Int, layers: List<Drawn>, levels: State<Levels>, preview: LayerPreview, strokes: BrushTool): CanvasPicture {
+fun rememberCanvasPicture(vm: AppViewModel, vp: Viewport, canvasW: Int, canvasH: Int, layers: List<Drawn>, levels: Levels, preview: LayerPreview, strokes: BrushTool): CanvasPicture {
     val size = rememberUpdatedState(IntSize(canvasW, canvasH))
     val shown = rememberUpdatedState(layers)
     val checker = rememberUpdatedState(rememberCheckerBrush(8.dp))
-    return remember { CanvasPicture(size, shown, levels, preview, checker, strokes) }
+    val picture = remember { CanvasPicture(size, shown, levels, preview, checker, strokes, vm, vp) }
+    val visible = remember(layers) { layers.mapNotNull { it.layer.file } }
+    val paused = vm.busy
+    LaunchedEffect(picture, vm.layers, visible, paused) {
+        picture.details = emptyMap()
+        if (paused || vm.error != null) return@LaunchedEffect
+        var loaded = 0f
+        snapshotFlow { if (vp.zoomPct > 0) 0f else vp.scale.coerceAtMost(1f) }.collectLatest { scale ->
+            if (scale == 0f || scale in loaded * 0.8f..loaded * 1.1f) return@collectLatest
+            delay(160.milliseconds)
+            picture.details = emptyMap()
+            loaded = 0f
+            try {
+                picture.details = vm.displayDetails(scale)
+                loaded = scale
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                vm.reportFailure("preview", e)
+            }
+        }
+    }
+    return picture
 }
 
 /** A frame tool showing the selection it will make: the outside tinted, its outline replacing the existing outline */

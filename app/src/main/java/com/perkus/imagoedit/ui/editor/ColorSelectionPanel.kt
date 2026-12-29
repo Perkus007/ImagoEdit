@@ -107,7 +107,7 @@ private val PRESETS = listOf(
 /** The picture under the pipette; points in the host Box's coordinates */
 interface PipetteSource {
     fun DrawScope.drawAround(focus: Offset, zoom: Float)
-    fun colorAt(p: Offset): Color?
+    fun pickColor(p: Offset, picked: (Color, Offset) -> Unit)
 
     /** Canvas px */
     fun canvasAt(p: Offset): Offset
@@ -186,7 +186,9 @@ private fun ColorSelectionPanel(o: ColorOptions, opacity: ColorOpacity?, source:
                         at.value = origin + down.position
                         picking = true
                         try {
-                            if (drag(down.id) { at.value = origin + it.position; it.consume() }) source.colorAt(at.value)?.let { o.value = it; o.picked = source.canvasAt(at.value) }
+                            if (drag(down.id) { at.value = origin + it.position; it.consume() }) {
+                                source.pickColor(at.value) { color, point -> o.value = color; o.picked = point }
+                            }
                         } finally { picking = false }
                     }
                 }, Alignment.Center) { Icon(AppIcons.Pipette, null, Modifier.size(24.dp), Color.White) }

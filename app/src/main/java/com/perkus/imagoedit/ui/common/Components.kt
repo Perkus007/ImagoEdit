@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,7 +102,7 @@ const val DISABLED_ALPHA = 0.3f // неактивная кнопка и пунк
 internal val MenuItemShape = RoundedCornerShape(4.dp)
 private val MENU_LIST_H = 260.dp // ~6.5 пунктов: обрезанный снизу подсказывает прокрутку
 internal val BAR_ROOM = 8.dp
-private val THUMB_W = 4.dp
+internal val THUMB_W = 4.dp
 private val THUMB_MIN = 24.dp
 
 @Composable
@@ -155,24 +156,24 @@ fun MenuList(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
 }
 
 /** Read in the draw phase: scrolling doesn't recompose. Rows of one height */
-fun Modifier.scrollbar(s: LazyListState) = drawWithContent {
+fun Modifier.scrollbar(s: LazyListState, leftInset: Dp? = null) = drawWithContent {
     drawContent()
     val info = s.layoutInfo
     val row = info.visibleItemsInfo.firstOrNull()?.size?.toFloat() ?: return@drawWithContent
-    drawThumb(s.firstVisibleItemIndex * row + s.firstVisibleItemScrollOffset, row * info.totalItemsCount)
+    drawThumb(s.firstVisibleItemIndex * row + s.firstVisibleItemScrollOffset, row * info.totalItemsCount, leftInset)
 }
 
 /** Before verticalScroll: over the viewport. Read in the draw phase */
 fun Modifier.scrollbar(s: ScrollState, left: Boolean = false) = drawWithContent {
     drawContent()
-    drawThumb(s.value.toFloat(), size.height + s.maxValue, left)
+    drawThumb(s.value.toFloat(), size.height + s.maxValue, if (left) (-1).dp else null)
 }
 
-private fun DrawScope.drawThumb(scrolled: Float, all: Float, left: Boolean = false) {
+private fun DrawScope.drawThumb(scrolled: Float, all: Float, leftInset: Dp?) {
     if (all <= size.height) return
     val w = THUMB_W.toPx()
     val len = maxOf(size.height * size.height / all, THUMB_MIN.toPx()).coerceAtMost(size.height)
-    val x = if (left) w / 2 - 3.dp.toPx() else size.width - w * 1.5f
+    val x = leftInset?.toPx() ?: (size.width - w * 1.5f)
     val y = scrolled / (all - size.height) * (size.height - len)
     drawRoundRect(Grey, Offset(x, y.coerceIn(0f, size.height - len)), Size(w, len), CornerRadius(w / 2))
 }
@@ -189,13 +190,14 @@ internal fun ReportBusyOperation() {
 }
 
 @Composable
-internal fun BusyOverlay() {
+internal fun BusyOverlay(label: String = stringResource(R.string.busy), action: @Composable () -> Unit = {}) {
     if (LocalBusyOperations.current.intValue == 0 || !LocalWindowInfo.current.isWindowFocused) return
     Box(Modifier.fillMaxSize().consumeTaps(), Alignment.Center) {
         val shadow = with(LocalDensity.current) { Shadow(Color.Black, Offset(BUSY_SHADOW_OFFSET.toPx(), BUSY_SHADOW_OFFSET.toPx()), BUSY_SHADOW_BLUR.toPx()) }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Color.White)
-            Text(stringResource(R.string.busy), color = Color.White, fontSize = 14.sp, style = TextStyle(shadow = shadow))
+            Text(label, color = Color.White, fontSize = 14.sp, style = TextStyle(shadow = shadow))
+            action()
         }
     }
 }

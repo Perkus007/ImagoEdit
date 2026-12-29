@@ -1,6 +1,7 @@
 package com.perkus.imagoedit.ui.common
 
 import android.graphics.ImageDecoder
+import android.util.Size
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.perkus.imagoedit.ImportSummary
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.BadImageSize
 import com.perkus.imagoedit.data.BadPsdSize
@@ -112,10 +114,13 @@ fun OpenerGuard(anchor: Rect, onDismiss: () -> Unit) =
 
 /** An overlay, not a window: opens instantly, system bars untouched; emitted above the caller's dismissOnPress layer. [modifier] places the card */
 @Composable
-fun Popover(anchor: Rect, onDismiss: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun Popover(anchor: Rect, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     OpenerGuard(anchor, onDismiss)
+    val position = if (modifier !== Modifier) modifier else Modifier.anchored(anchor, LocalFrame.current) { a, width, _ ->
+        Offset(a.center.x - width / 2f, a.bottom)
+    }
     // consumeTaps after position: only the card takes taps
-    PopoverCard(modifier.consumeTaps().width(IntrinsicSize.Max), content)
+    PopoverCard(position.consumeTaps().width(IntrinsicSize.Max), content)
 }
 
 /** The card alone for a self-placing popover: [modifier] places and sizes it */
@@ -227,16 +232,23 @@ fun RecoveryDialog(onAnswer: (restore: Boolean) -> Unit) = AppDialog(stringResou
 /** Back and a tap outside answer no */
 @Composable
 fun TooLargeDialog(e: TooLarge, onAnswer: (reduce: Boolean) -> Unit) = AppDialog(stringResource(R.string.too_large_title), onDismiss = { onAnswer(false) }) {
-    val s = e.size
-    Text(stringResource(R.string.too_large_text, s.width, s.height, s.width.toLong() * s.height / 1e6f, MAX_PIXELS / 1_000_000, MAX_SIDE), fontSize = 14.sp, textAlign = TextAlign.Center)
+    ImageLimitText(e.size)
     OkCancel({ onAnswer(false) }) { onAnswer(true) }
 }
+
+@Composable
+internal fun ImageLimitText(s: Size) =
+    Text(stringResource(R.string.too_large_text, s.width, s.height, s.width.toLong() * s.height / 1e6f, MAX_PIXELS / 1_000_000, MAX_SIDE), fontSize = 14.sp, textAlign = TextAlign.Center)
 
 @Composable
 fun ErrorDialog(error: Throwable, onDismiss: () -> Unit) {
     AppDialog(stringResource(R.string.error), onDismiss) {
         Text(
             when {
+                error is ImportSummary -> listOfNotNull(
+                    error.reason?.let { stringResource(it) },
+                    if (error.skipped > 0) stringResource(R.string.import_skipped, error.skipped) else null
+                ).joinToString("\n")
                 error is OutOfMemoryError || error.cause is OutOfMemoryError -> stringResource(R.string.out_of_memory)
                 error is BadImageSize -> stringResource(R.string.bad_size, error.width, error.height, MIN_SIDE, MAX_SIDE)
                 error is BadPsdSize -> stringResource(R.string.psd_import_error, error.width, error.height, error.width.toLong() * error.height / 1e6f)

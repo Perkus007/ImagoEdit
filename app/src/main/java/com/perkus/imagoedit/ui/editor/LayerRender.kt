@@ -4,11 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BlendMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -23,6 +20,7 @@ import com.perkus.imagoedit.data.LayerMask
 import com.perkus.imagoedit.data.LayerOverlay
 import com.perkus.imagoedit.data.MaskOverlay
 import com.perkus.imagoedit.data.MaskPaints
+import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.data.Tiles
 import com.perkus.imagoedit.data.drawMasked
 import com.perkus.imagoedit.data.halved
@@ -30,55 +28,63 @@ import com.perkus.imagoedit.data.levelFor
 import com.perkus.imagoedit.data.orientH
 import com.perkus.imagoedit.data.orientW
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private const val LEVEL_MIN = 64 // длинная сторона самой мелкой копии, px
 internal const val MAX_PREVIEW_LEVEL = 2
 
+private fun canvasLevel(scale: Float) = when {
+    scale > 0.7f -> 0
+    scale > 0.4f -> 1
+    else -> MAX_PREVIEW_LEVEL
+}
+
 /** Display copies by [Bitmap]: [0] — whole, then 2×, 4× smaller. Non-sRGB reduced copies also serve the software brush compositor. */
 typealias Levels = Map<Bitmap, List<ImageBitmap>>
 
 /** Read in the draw phase. Display only */
 @Composable
-fun rememberLevels(layers: List<ImageBitmap?>): State<Levels> {
-    val levels = remember { mutableStateOf<Levels>(emptyMap()) }
-    val alive = remember(layers) { layers.mapNotNull { it?.asAndroidBitmap() }.toSet() }
-    val aliveNow = rememberUpdatedState(alive)
-    LaunchedEffect(alive) { levels.value = levels.value.filterKeys { it in alive } }
-    // One worker: a list change only changes what's built next
-    LaunchedEffect(Unit) {
-        while (true) {
-            val bmp = snapshotFlow { aliveNow.value.firstOrNull { it !in levels.value } }.filterNotNull().first()
-            val built = withContext(Dispatchers.Default) { bmp.buildLevels { isActive && bmp in aliveNow.value } }
-            if (built != null && bmp in aliveNow.value) levels.value += bmp to built
+fun rememberLevels(layers: List<ImageBitmap?>, active: Int, added: ImageBitmap?, onMemoryError: (OutOfMemoryError) -> Unit): Levels {
+    val levels = remember { mutableStateMapOf<Bitmap, List<ImageBitmap>>() }
+    LaunchedEffect(layers, active, added) {
+        val alive = linkedSetOf<Bitmap>()
+        layers.getOrNull(active)?.let { alive += it.asAndroidBitmap() }
+        added?.let { alive += it.asAndroidBitmap() }
+        layers.mapNotNullTo(alive) { it?.asAndroidBitmap() }
+        levels.keys.retainAll(alive)
+        for (bmp in alive) {
+            if (bmp in levels) continue
+            val out = arrayListOf(bmp.asImageBitmap())
+            val failure = try {
+                withContext(Dispatchers.Default) {
+                    var cur = bmp
+                    while (out.lastIndex < MAX_PREVIEW_LEVEL && maxOf(cur.width, cur.height) > LEVEL_MIN) {
+                        ensureActive()
+                        cur = cur.halved()
+                        out += cur.asImageBitmap()
+                        if (out.size == 2 && bmp.allocationByteCount > 4 * SAFE_PIXELS) out[0] = out[1]
+                    }
+                    for (i in out.indices) {
+                        ensureActive()
+                        if (i > 0 && bmp.colorSpace?.isSrgb == false) break
+                        val src = if (i == 0) bmp else out[i].asAndroidBitmap()
+                        val texture = src.copy(Bitmap.Config.HARDWARE, false) ?: break
+                        out[i] = texture.asImageBitmap()
+                        if (i > 0) src.recycle()
+                    }
+                }
+                null
+            } catch (e: OutOfMemoryError) { e }
+            levels[bmp] = out
+            if (failure != null) {
+                onMemoryError(failure)
+                break
+            }
         }
     }
     return levels
-}
-
-/** [needed] false between levels → null */
-private fun Bitmap.buildLevels(needed: () -> Boolean): List<ImageBitmap>? {
-    val out = ArrayList<ImageBitmap>()
-    out += (copy(Bitmap.Config.HARDWARE, false) ?: this).asImageBitmap()
-    val software = colorSpace?.isSrgb == false
-    var cur = this
-    while (out.lastIndex < MAX_PREVIEW_LEVEL && maxOf(cur.width, cur.height) > LEVEL_MIN && minOf(cur.width, cur.height) > 1) {
-        if (!needed()) {
-            if (!software && cur !== this) cur.recycle()
-            return null
-        }
-        val half = cur.halved()
-        if (!software && cur !== this) cur.recycle()
-        cur = half
-        val display = if (software) cur else cur.copy(Bitmap.Config.HARDWARE, false) ?: break
-        out += display.asImageBitmap()
-    }
-    if (!software && cur !== this) cur.recycle()
-    return out
 }
 
 private fun pickLevel(img: ImageBitmap, levels: List<ImageBitmap>?, level: Int): ImageBitmap {
@@ -107,12 +113,12 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
     val kx = s * (t.w / (b.width * ow))
     val ky = s * (t.h / (b.height * oh))
     val k = maxOf(kx, ky)
-    val level = when {
-        !canvasPreview -> levelFor(k)
-        k > 0.7f -> 0
-        k > 0.4f -> 1
-        else -> MAX_PREVIEW_LEVEL
+    val level = if (canvasPreview) canvasLevel(k) else levelFor(k)
+    val bmp = img?.let {
+        val imageLevel = if (canvasPreview && levels != null && it.width < fw) canvasLevel(k * fw / it.width) else level
+        pickLevel(it, levels, imageLevel).asAndroidBitmap()
     }
+    if (bmp != null && bmp.config != Bitmap.Config.HARDWARE && bmp.allocationByteCount > 4 * SAFE_PIXELS) return
     clipRect(0f, 0f, canvasW * s, canvasH * s) {
         // ContentTransform.matrix's order
         withTransform({
@@ -125,7 +131,6 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
             translate(-fw / 2f, -fh / 2f)
         }) {
             paints.image.isAntiAlias = mask == null && patch == null && !t.axisAligned
-            val bmp = img?.let { pickLevel(it, levels, level).asAndroidBitmap() }
             val original = if (overlay is BrushTool) img?.asAndroidBitmap() else null
             val source = original?.takeIf { it.colorSpace?.isSrgb == false }?.let { originalBitmap -> bmp?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: originalBitmap }
             // A smaller copy is stretched over the file's px
