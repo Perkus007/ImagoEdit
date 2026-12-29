@@ -69,6 +69,8 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - An image is imported as is or at a lower resolution chosen before import, with its aspect ratio kept.
   This works for new projects and for **Add image**.
 - **Import multiple** adds several images to a new or existing project, each on its own layer.
+- **Import folder** adds images from the selected folder to a new or existing project in natural filename order (2 before 10). It skips subfolders and PSD files.
+  You can track progress and stop the scan or import early.
 - Import and export PSD files (layers, masks and blend modes).
 - Opens images from other apps: **Open with** and **Share.**
 - Rename (tap the name) and delete several projects at once
@@ -195,7 +197,9 @@ through Android's MediaStore, keeping older files intact. Images also appear in 
 
 ### Interface
 - Landscape, full screen
-- Tap **Info** in the main menu or editor to see device RAM usage, total RAM and ImagoEdit’s memory usage. Readings update every second.
+- Tap **Info** in the main menu or editor to see device RAM usage, ImagoEdit’s memory usage and graphics memory (VRAM) where available.
+  Readings update every second.
+  In the editor, opening **Info** also checks the project’s size on disk, including temporary files and autosaves.
 - 16 languages: English, German, Spanish, French, Hindi, Indonesian, Japanese, Kazakh, Korean, Malay, Polish, Portuguese (Brazil and Portugal), Russian, Turkish, Ukrainian, Chinese (Simplified)
   The app follows the system language, or uses the one set in Settings
 - Haptic feedback and sounds, each can be turned off
@@ -244,7 +248,7 @@ Android remembers the folder permission between launches. If you reinstall Imago
 access, select the same folder again. Your saved files stay in `.imagoedit` after uninstalling the app.
 If you delete the folder itself, restoring your files requires a backup.
 
-Use the file picker to select one or more images or a single PSD file. You can also
+Use the file picker to select images, an image folder or a single PSD file. Importing a folder leaves the connected project folder unchanged. You can also
 send images to ImagoEdit from another app using **Open with** or **Share**.
 
 ## Where files are stored
@@ -270,8 +274,7 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
 - Android 11 can't read AVIF, so AVIF images can't be imported there. Export works, opening the result again doesn't. Android 12+ is fine
 - AVIF files above 4K may not open on some phones
 - Undo history is kept only in memory. It is cleared when the project is closed
-- Every layer is held in RAM uncompressed, 4 bytes per pixel (25 MP ≈ 100 MB).
-  If memory runs out on a large canvas, the operation or export ends with an error
+- Large images can still exceed available memory during import, editing or export.
 - Landscape only
 
 ## How it works
@@ -289,8 +292,10 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
   both in 256×256 tiles with copy-on-write. Layer pixels stay unchanged, and Undo steps share tiles,
   so a stroke costs only the tiles it touched
 - **Healing brush**: solves the Poisson equation per color channel with a multigrid solver
-- **Smooth canvas.** The editor builds up to two smaller previews per layer bitmap in the
-  background for zoomed-out views. During a stroke at a fixed zoom, it can reuse offscreen
+- **Layer memory.** During batch imports and editing, ImagoEdit uses smaller previews for inactive layers
+  to reduce RAM usage. It loads full-resolution originals as needed for editing and export.
+- **Smooth canvas.** The editor prepares and reuses GPU textures at multiple resolutions for smoother zooming.
+  During a stroke at a fixed zoom, it can reuse offscreen
   textures for the visible layers above and below the active layer. The upper group gets its
   own texture only when all its layers use Normal blending.
 - **Project saving.** ImagoEdit writes layer data before replacing `project.json` and keeps a temporary
