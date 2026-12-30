@@ -20,9 +20,6 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -52,28 +49,28 @@ import com.perkus.imagoedit.data.AppFont
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.EnumOption
 import com.perkus.imagoedit.data.Fonts
-import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
+import com.perkus.imagoedit.ui.common.BAR_ROOM
+import com.perkus.imagoedit.ui.common.InfoDialog
+import com.perkus.imagoedit.ui.common.POPOVER_SHAPE
 import com.perkus.imagoedit.ui.common.coloredStringResource
 import com.perkus.imagoedit.ui.common.consumeTaps
 import com.perkus.imagoedit.ui.common.plainClickable
 import com.perkus.imagoedit.ui.common.rememberBounds
 import com.perkus.imagoedit.ui.common.scrollbar
 import com.perkus.imagoedit.ui.common.trackBounds
+import com.perkus.imagoedit.ui.theme.BarBg
 import com.perkus.imagoedit.ui.theme.Grey
-import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
-import com.perkus.imagoedit.ui.theme.TranslucentGray
 import com.perkus.imagoedit.ui.theme.Yellow
 
-private val PICKER_MAX = 500.dp
+private val FONT_LIST_MAX = 500.dp
 private val PAD = 8.dp
 private val TAB_PAD = 4.dp
 private val ITEM_PAD = 4.dp
-private val TAB_SP = 14.sp
+private val TAB_STYLE = TextStyle(fontSize = 14.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
 private val NAME_SP = 16.sp
 private val INFO_ICON = 20.dp
-private val PICKER_SHAPE = RoundedCornerShape(10.dp)
 private val FONT_ROW_H = 40.dp // одной высоты: на этом стоит полоса прокрутки
 
 /** name is persisted */
@@ -90,8 +87,7 @@ internal fun FontField(s: TextState, onPopup: (OpenPopup?) -> Unit, modifier: Mo
     val bounds = rememberBounds()
     Row(
         modifier.trackBounds(bounds).textPanelField(s) {
-            val shown = MutableTransitionState(false).apply { targetState = true }
-            onPopup(OpenPopup(ToolPopup.Font, bounds.rect, shown) { FontPicker(s, shown) { onPopup(null) } })
+            onPopup(slidingPopup(ToolPopup.Font, bounds.rect) { FontPicker(s, it) { onPopup(null) } })
         }.padding(start = 8.dp, end = 4.dp),
         Arrangement.spacedBy(4.dp), Alignment.CenterVertically
     ) {
@@ -112,50 +108,58 @@ private fun FontPicker(s: TextState, shown: MutableTransitionState<Boolean>, onD
         FontTab.Favorites -> o.favorites.mapNotNull(s.fonts::byKey)
     }
     AnimatedVisibility(shown, Modifier.fillMaxSize().padding(PANEL_GAP).wrapContentSize(Alignment.Center), PANEL_IN, PANEL_OUT) {
-        Column(Modifier.width(rememberPickerWidth(s.fonts)).clip(PICKER_SHAPE).background(Color.White).consumeTaps().padding(vertical = PAD), Arrangement.spacedBy(PAD)) {
+        val [width, tabWidths] = rememberPickerWidths(s.fonts)
+        Column(Modifier.width(width).clip(POPOVER_SHAPE).background(BarBg).consumeTaps().padding(vertical = PAD), Arrangement.spacedBy(PAD)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = PAD), Arrangement.spacedBy(PAD)) {
                 FontTab.entries.forEach { t ->
-                    FontTabBtn(t, t == tab, Modifier.weight(1f), onInfo = { info = true }) { o.picker.tab.value = t }
+                    FontTabBtn(t, t == tab, Modifier.weight(tabWidths[t.ordinal].value), onInfo = { info = true }) { o.picker.tab.value = t }
                 }
             }
             val scroll = o.picker.scroll[tab.ordinal]
-            LazyColumn(Modifier.weight(1f, fill = false).scrollbar(scroll), scroll, PaddingValues(horizontal = PAD)) {
+            LazyColumn(Modifier.weight(1f, fill = false).scrollbar(scroll), scroll, PaddingValues(horizontal = BAR_ROOM)) {
                 items(list, { it.key }) { f -> FontItem(f, f.key == s.content.font.key, tab, o) { s.setFont(f); onDismiss() } }
             }
         }
     }
-    if (info && shown.targetState) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
-        Text(coloredStringResource(R.string.fonts_user_hint), Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            fontSize = 14.sp, textAlign = TextAlign.Center)
-    }
+    if (info && shown.targetState) InfoDialog(coloredStringResource(R.string.fonts_user_hint), TextAlign.Center) { info = false }
 }
 
 @Composable
 private fun FontTabBtn(t: FontTab, on: Boolean, modifier: Modifier, onInfo: () -> Unit, onClick: () -> Unit) = Row(
-    modifier.fillMaxHeight().clip(SmallShape).background(if (on) TranslucentGray else Color.Transparent).border(1.dp, Grey, SmallShape).plainClickable(onClick).padding(TAB_PAD),
-    Arrangement.spacedBy(TAB_PAD, Alignment.CenterHorizontally), Alignment.CenterVertically
+    modifier.fillMaxHeight().clip(SmallShape)
+        .then(if (on) Modifier.background(Color.White) else Modifier.border(1.dp, Grey, SmallShape))
+        .plainClickable(onClick).padding(horizontal = if (t == FontTab.User) PAD else TAB_PAD, vertical = TAB_PAD),
+    Arrangement.spacedBy(PAD, if (t == FontTab.User) Alignment.End else Alignment.CenterHorizontally), Alignment.CenterVertically
 ) {
-    Text(stringResource(t.title), color = Color.Black, fontSize = TAB_SP, lineHeight = 16.sp, textAlign = TextAlign.Center, softWrap = false)
+    val color = if (on) Color.Black else Color.White
+    Text(stringResource(t.title), Modifier.weight(1f, fill = false), color, style = LocalTextStyle.current.merge(TAB_STYLE))
     if (t == FontTab.User) {
-        Icon(AppIcons.Info, null, Modifier.size(INFO_ICON).plainClickable(onInfo), Color.Black)
+        Icon(AppIcons.Info, null, Modifier.size(INFO_ICON).plainClickable(onInfo), color)
     }
 }
 
 @Composable
 private fun FontItem(f: AppFont, chosen: Boolean, tab: FontTab, o: TextOptions, onPick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().height(FONT_ROW_H).clip(SmallShape).then(if (chosen) Modifier.border(2.dp, TranslucentGray, SmallShape) else Modifier).plainClickable(onPick).padding(horizontal = ITEM_PAD),
+    Modifier.fillMaxWidth().height(FONT_ROW_H).clip(SmallShape)
+        .then(if (chosen) Modifier.background(Color.White) else Modifier).plainClickable(onPick).padding(horizontal = ITEM_PAD),
     Arrangement.spacedBy(PAD), Alignment.CenterVertically
 ) {
-    if (tab == FontTab.Favorites) ToolBtn(AppIcons.Delete, tint = Color.Black, indication = null) { o.toggleFavorite(f.key) }
-    else ToolBtn(AppIcons.StarFilled, tint = if (f.key in o.favorites) Yellow else Grey, indication = null) { o.toggleFavorite(f.key) }
-    Text(f.name, Modifier.weight(1f), Color.Black, fontSize = NAME_SP, fontFamily = remember(f) { f.family() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val delete = tab == FontTab.Favorites
+    val color = if (chosen) Color.Black else Color.White
+    ToolBtn(
+        if (delete) AppIcons.Delete else AppIcons.StarFilled,
+        tint = if (delete) color else if (f.key in o.favorites) Yellow else Grey,
+        indication = null
+    ) { o.toggleFavorite(f.key) }
+    Text(f.name, Modifier.weight(1f), color, fontSize = NAME_SP,
+        fontFamily = remember(f) { f.family() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private fun AppFont.family() = FontFamily(Typeface(typeface))
 
 /** A lazy list can't report its width: measured with the Texts' style. All fonts: no jump on another tab */
 @Composable
-private fun rememberPickerWidth(fonts: Fonts): Dp {
+private fun rememberPickerWidths(fonts: Fonts): Pair<Dp, List<Dp>> {
     val measurer = rememberTextMeasurer()
     val style = LocalTextStyle.current
     val density = LocalDensity.current
@@ -163,10 +167,15 @@ private fun rememberPickerWidth(fonts: Fonts): Dp {
     return remember(fonts, titles, style, density) {
         with(density) {
             fun width(text: String, s: TextStyle) = measurer.measure(text, s, softWrap = false).size.width.toDp()
-            val tab = FontTab.entries.maxOf { t -> width(titles[t.ordinal], style.copy(fontSize = TAB_SP)) + if (t == FontTab.User) TAB_PAD + INFO_ICON else 0.dp } + TAB_PAD * 2
+            val tabStyle = style.merge(TAB_STYLE)
+            val tabs = FontTab.entries.map { t ->
+                val extra = if (t == FontTab.User) PAD * 3 + INFO_ICON else TAB_PAD * 2
+                width(titles[t.ordinal], tabStyle) + extra + 1.dp
+            }
+            val header = tabs.reduce { a, b -> a + b } + PAD * (tabs.size + 1)
             val name = (fonts.system + fonts.user).maxOf { f -> width(f.name, style.copy(fontSize = NAME_SP, fontFamily = f.family())) }
-            // +1dp: the parts round to px one by one
-            (maxOf(tab * 3 + PAD * 4, name + ITEM_PAD * 2 + PANEL_BUTTON_SIZE + PAD * 3) + 1.dp).coerceAtMost(PICKER_MAX)
+            val list = name + ITEM_PAD * 2 + PANEL_BUTTON_SIZE + PAD + BAR_ROOM * 2 + 1.dp
+            maxOf(header, list.coerceAtMost(FONT_LIST_MAX)) to tabs
         }
     }
 }

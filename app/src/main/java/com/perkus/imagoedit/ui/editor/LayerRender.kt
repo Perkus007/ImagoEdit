@@ -48,7 +48,7 @@ typealias Levels = Map<Bitmap, List<ImageBitmap>>
 @Composable
 fun rememberLevels(layers: List<ImageBitmap?>, active: Int, added: ImageBitmap?, onMemoryError: (OutOfMemoryError) -> Unit): Levels {
     val levels = remember { mutableStateMapOf<Bitmap, List<ImageBitmap>>() }
-    LaunchedEffect(layers, active, added) {
+    LaunchedEffect(layers, added) {
         val alive = linkedSetOf<Bitmap>()
         layers.getOrNull(active)?.let { alive += it.asAndroidBitmap() }
         added?.let { alive += it.asAndroidBitmap() }

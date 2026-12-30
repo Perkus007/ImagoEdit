@@ -33,10 +33,10 @@ class PendingImage(val layer: Layer, val bitmap: Bitmap, val index: Int, val res
 }
 
 /** EXIF orientation applied; [header] may set a target size */
-fun ImageDecoder.Source.decodeImage(mutable: Boolean = false, allocator: Int = ImageDecoder.ALLOCATOR_SOFTWARE,
+fun ImageDecoder.Source.decodeImage(mutable: Boolean = false,
     header: (ImageDecoder, Size) -> Unit = { _, _ -> }): Bitmap =
     ImageDecoder.decodeBitmap(this) { d, info, _ ->
-        d.allocator = allocator
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         d.isMutableRequired = mutable
         header(d, info.size)
     }
@@ -58,19 +58,25 @@ internal fun ContentResolver.displayName(uri: Uri) = query(uri, arrayOf(Openable
     if (c.moveToFirst()) c.getString(0) else null
 } ?: uri.lastPathSegment?.substringAfterLast('/')
 
-private class Header(val size: Size, val mime: String) : RuntimeException()
+internal class ImageHeader(info: ImageDecoder.ImageInfo) : RuntimeException() {
+    val size = info.size
+    val mime = info.mimeType
+    val standard8Bit = (mime == "image/jpeg" || mime == "image/webp") && info.colorSpace?.isSrgb == true
+}
 
 /** Only the header is read (decoding stops there): the size, EXIF orientation applied */
-private fun ImageDecoder.Source.header(): Header = try {
-    ImageDecoder.decodeBitmap(this) { _, info, _ -> throw Header(info.size, info.mimeType) }
+private fun ImageDecoder.Source.header(): ImageHeader = try {
+    ImageDecoder.decodeBitmap(this) { _, info, _ -> throw ImageHeader(info) }
     throw IllegalStateException()
-} catch (h: Header) {
+} catch (h: ImageHeader) {
     h
 }
 
-fun ContentResolver.imageSize(uri: Uri): Size = ImageDecoder.createSource(this, uri).header().size
+internal fun ContentResolver.imageHeader(uri: Uri) = ImageDecoder.createSource(this, uri).header()
 
-private fun ProjectStore.importResized(src: File, header: Header, target: Size, available: Long): Pair<Layer, Bitmap> {
+fun ContentResolver.imageSize(uri: Uri): Size = imageHeader(uri).size
+
+private fun ProjectStore.importResized(src: File, header: ImageHeader, target: Size, available: Long): Pair<Layer, Bitmap> {
     val large = header.size.width.toLong() * header.size.height > SAFE_PIXELS
     @Suppress("DEPRECATION")
     val regions = if (large && header.mime in setOf("image/jpeg", "image/png", "image/webp")) {
@@ -98,7 +104,7 @@ private fun ProjectStore.importResized(src: File, header: Header, target: Size, 
             (REGION_PIXELS / original.width / rowAlignment).coerceAtLeast(1) * rowAlignment
         // Full decode may hold F16 and its ARGB copy together. Regions decode directly to ARGB.
         val scratch = available - 4L * width * height - 32L * (original.width.toLong() + original.height)
-        if (original.width.toLong() * sourceRows > scratch / (if (decoder == null) 12 else 4)) throw OutOfMemoryError()
+        if (original.width.toLong() * sourceRows > scratch / (if (decoder == null && !header.standard8Bit) 12 else 4)) throw OutOfMemoryError()
         val band = if (decoder == null) height else ((sourceRows - 2 * radius) / dy).toInt().coerceIn(1, height)
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         for (y in 0 until height step band) {

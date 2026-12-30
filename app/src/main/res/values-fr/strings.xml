@@ -11,7 +11,6 @@
     <string name="project_sort_date">Date</string>
     <string name="project_sort_name">Nom</string>
     <string name="project_sort_size">Taille</string>
-    <string name="monitor_project">Projet</string>
     <string name="sort_newest">Récents</string>
     <string name="sort_oldest">Anciens</string>
     <string name="sort_larger">Plus gros</string>
@@ -35,7 +34,6 @@
     <string name="import_image">Importer une image</string>
     <string name="import_as_is">Importer telle quelle</string>
     <string name="import_reduced">Importer en résolution réduite</string>
-    <string name="import_multiple">Importer plusieurs images</string>
     <string name="import_folder">Importer un dossier</string>
     <string name="import_searching">Recherche d’images… %1$d</string>
     <string name="import_folder_empty">Le dossier sélectionné ne contient aucune image.</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">Teinte</string>
     <string name="color_saturation">Saturation</string>
     <string name="color_brightness">Luminosité</string>
-    <string name="app_info">Cette application est open source et gratuite. Si elle vous plaît, vous pouvez soutenir l’auteur\u00A0: ce sera une belle motivation pour l’améliorer encore\u00A0:)</string>
     <string name="license">Licence\u00A0:</string>
     <string name="language">Langue de l’application</string>
+    <string name="ui_text_size">Police</string>
     <string name="language_tag">fr</string>
+    <string name="support_developer">Soutenir le développeur</string>
     <string name="vibration">Vibration</string>
     <string name="sounds">Sons</string>
     <string name="copied">Copié</string>

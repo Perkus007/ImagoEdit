@@ -11,7 +11,6 @@
     <string name="project_sort_date">Tanggal</string>
     <string name="project_sort_name">Nama</string>
     <string name="project_sort_size">Ukuran</string>
-    <string name="monitor_project">Proyek</string>
     <string name="sort_newest">Terbaru</string>
     <string name="sort_oldest">Terlama</string>
     <string name="sort_larger">Terbesar</string>
@@ -35,7 +34,6 @@
     <string name="import_image">Impor gambar</string>
     <string name="import_as_is">Impor apa adanya</string>
     <string name="import_reduced">Impor dengan resolusi lebih kecil</string>
-    <string name="import_multiple">Impor beberapa gambar</string>
     <string name="import_folder">Impor folder</string>
     <string name="import_searching">Mencari gambar… %1$d</string>
     <string name="import_folder_empty">Tidak ada gambar di folder yang dipilih.</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">Rona</string>
     <string name="color_saturation">Saturasi</string>
     <string name="color_brightness">Kecerahan</string>
-    <string name="app_info">Ini adalah aplikasi sumber terbuka yang tersedia secara gratis. Jika Anda menyukainya, Anda dapat mendukung pembuatnya — ini akan menjadi motivasi besar untuk membuatnya lebih baik lagi :)</string>
     <string name="license">Lisensi:</string>
     <string name="language">Bahasa aplikasi</string>
+    <string name="ui_text_size">Font</string>
     <string name="language_tag">id</string>
+    <string name="support_developer">Dukung pengembang</string>
     <string name="vibration">Getaran</string>
     <string name="sounds">Suara</string>
     <string name="copied">Disalin</string>

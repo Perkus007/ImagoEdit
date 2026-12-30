@@ -11,7 +11,6 @@
     <string name="project_sort_date">Date</string>
     <string name="project_sort_name">Name</string>
     <string name="project_sort_size">Size</string>
-    <string name="monitor_project">Project</string>
     <string name="sort_newest">Newest</string>
     <string name="sort_oldest">Oldest</string>
     <string name="sort_larger">Larger</string>
@@ -37,7 +36,6 @@
     <string name="import_image">Import image</string>
     <string name="import_as_is">Import as is</string>
     <string name="import_reduced">Import with reduced resolution</string>
-    <string name="import_multiple">Import multiple</string>
     <string name="import_folder">Import folder</string>
     <string name="import_searching">Searching for images… %1$d</string>
     <string name="import_folder_empty">There are no images in the selected folder.</string>
@@ -118,11 +116,12 @@
     <string name="color_hue">Hue</string>
     <string name="color_saturation">Saturation</string>
     <string name="color_brightness">Brightness</string>
-    <string name="app_info">This is an open-source, freely available application. If you like it, you can support the author — it will be a great motivation to make it even better :)</string>
     <string name="license">License:</string>
     <string name="language">App language</string>
+    <string name="ui_text_size">Font</string>
     <!-- Tag of this folder's language in SettingsScreen.LANGUAGES: the picker shows the strings in use -->
     <string name="language_tag">en</string>
+    <string name="support_developer">Support the developer</string>
     <string name="vibration">Vibration</string>
     <string name="sounds">Sounds</string>
     <string name="copied">Copied</string>

@@ -11,7 +11,6 @@
     <string name="project_sort_date">日付</string>
     <string name="project_sort_name">名前</string>
     <string name="project_sort_size">サイズ</string>
-    <string name="monitor_project">プロジェクト</string>
     <string name="sort_newest">新しい順</string>
     <string name="sort_oldest">古い順</string>
     <string name="sort_larger">大きい順</string>
@@ -35,7 +34,6 @@
     <string name="import_image">画像をインポート</string>
     <string name="import_as_is">そのままインポート</string>
     <string name="import_reduced">解像度を下げてインポート</string>
-    <string name="import_multiple">複数の画像をインポート</string>
     <string name="import_folder">フォルダをインポート</string>
     <string name="import_searching">画像を検索中… %1$d</string>
     <string name="import_folder_empty">選択したフォルダに画像がありません。</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">色相</string>
     <string name="color_saturation">彩度</string>
     <string name="color_brightness">明るさ</string>
-    <string name="app_info">このアプリはオープンソースで、無料で利用できます。気に入っていただけたら、作者を支援していただけると嬉しいです。さらに良いアプリにするための大きな励みになります :)</string>
     <string name="license">ライセンス:</string>
     <string name="language">アプリの言語</string>
+    <string name="ui_text_size">フォント</string>
     <string name="language_tag">ja</string>
+    <string name="support_developer">開発者を支援する</string>
     <string name="vibration">バイブレーション</string>
     <string name="sounds">サウンド</string>
     <string name="copied">コピーしました</string>

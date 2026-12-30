@@ -55,16 +55,13 @@ import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.Bar
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.IconBtn
-import com.perkus.imagoedit.ui.common.MemoryInfoPanel
-import com.perkus.imagoedit.ui.common.MenuBtn
+import com.perkus.imagoedit.ui.common.RamBar
 import com.perkus.imagoedit.ui.common.ReportBusyOperation
 import com.perkus.imagoedit.ui.common.SideBar
 import com.perkus.imagoedit.ui.common.dismissOnPress
 import com.perkus.imagoedit.ui.menu.CanvasSizeDialog
 import com.perkus.imagoedit.ui.menu.FinishImportButton
-import com.perkus.imagoedit.ui.menu.BusyMemorySlot
 import com.perkus.imagoedit.ui.menu.rememberImagePicker
-import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.BtnRed
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +127,10 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     val targetBitmap = layers.getOrNull(target)
     val viewport = remember { Viewport() }
     val levels = rememberLevels(layers, target, added) { vm.reportFailure("preview", it) }
+    DisposableEffect(vm, levels) {
+        vm.preparedLayers = levels.keys
+        onDispose { vm.preparedLayers = emptySet() }
+    }
     val targetMask = targetLayer?.let(vm::mask)
     val targetPatch = targetLayer?.let(vm::patch)
     val current = options.tool.value
@@ -199,7 +200,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
 
     CompositionLocalProvider(LocalCursor provides cursor) {
         Box(Modifier.fillMaxSize()) {
-            val picture = rememberCanvasPicture(vm, viewport, project.width, project.height, drawn, levels, preview, brush)
+            val picture = rememberCanvasPicture(viewport, project.width, project.height, drawn, levels, preview, brush)
             val select = remember(options, project.width, project.height) {
                 SelectTool(options.selection, project.width, project.height, idle, vm::select, vm::wand)
             }
@@ -213,17 +214,12 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             // Panels stay composed and slide away: the layer list isn't rebuilt
             val slide = animateFloatAsState(if (hidden) 1f else 0f, PANEL_ANIM, label = "panels")
             Column(Modifier.fillMaxSize().clipToBounds()) {
-                Bar(Modifier.panel(slide, hidden, dy = -1), Arrangement.spacedBy(12.dp)) {
+                RamBar(4, 12.dp, Modifier.panel(slide, hidden, dy = -1), start = {
                     IconBtn(AppIcons.Back) { requestExit() }
                     IconBtn(AppIcons.AddImage, onClick = rememberImagePicker(vm))
                     ActionMenuBtn(ToolPopup.Edit, AppIcons.CutSquare, EditAction.entries, popup?.kind, ::canEdit, ::edit) { popup = it }
                     ActionMenuBtn(ToolPopup.Selection, AppIcons.DottedLine, SelectAction.entries, popup?.kind, ::canSelect, ::selectAction) { popup = it }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (vm.loadingImages) BusyMemorySlot()
-                        else MenuBtn(AppIcons.Info, popup?.kind == ToolPopup.Memory) { anchor ->
-                            popup = OpenPopup(ToolPopup.Memory, anchor) { MemoryInfoPanel(vm) }
-                        }
-                    }
+                }) {
                     IconBtn(AppIcons.SlidersHorizontal, onClick = session::openCorrections)
                     IconBtn(AppIcons.SquareSparkles, onClick = session::openEffects)
                     MoreToolsMenu(session, popup?.kind, pointing, { vm.canCopy(target) },
@@ -253,6 +249,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
                 }
             }
             EditorToolPanels(session, picture, popup?.kind) { popup = it }
+            if (vm.hasAccess) CorrectionTemplates(session, Modifier.align(Alignment.BottomEnd))
             if (pending != null && vm.importQueue != null && !busy) {
                 FinishImportButton(vm::finishImport, Modifier.align(Alignment.TopEnd))
             }
@@ -326,10 +323,7 @@ private fun BoxScope.EditorToolPanels(session: EditorToolSession, picture: Pipet
         is SelectionTransformState -> SelectionTransformOverlay(tool, cancel, confirm)
         is FillStrokeState -> FillStrokeOverlay(tool, picture, popup, onPopup, cancel, confirm)
         is TransitionState -> TransitionOverlay(tool, onPopup, cancel, confirm)
-        is CorrectionState -> {
-            CorrectionTemplates(tool, Modifier.align(Alignment.BottomEnd), session::templateFailure, session::selectTemplate)
-            CorrectionOverlay(tool, picture, popup, onPopup)
-        }
+        is CorrectionState -> CorrectionOverlay(tool, picture, popup, onPopup)
         is EffectState -> EffectOverlay(tool, picture, popup, onPopup, cancel, confirm)
         EffectGallery, null -> Unit
     }
@@ -361,38 +355,35 @@ private fun Modifier.panel(progress: State<Float>, hidden: Boolean, dx: Int = 0,
 
 @Composable
 private fun ExitDialog(saved: Boolean, onDismiss: () -> Unit, onClose: (save: Boolean, copy: Boolean) -> Unit) = AppDialog(stringResource(R.string.exit_save_title), onDismiss, width = null) {
-    val w = Modifier.fillMaxWidth()
-    DialogButton(stringResource(R.string.exit_save), BtnGreen, w) { onClose(true, false) }
-    if (saved) DialogButton(stringResource(R.string.exit_save_copy), BtnGreen, w) { onClose(true, true) }
-    DialogButton(stringResource(R.string.exit_discard), BtnRed, w) { onClose(false, false) }
+    DialogButton(R.string.exit_save, BtnGreen) { onClose(true, false) }
+    if (saved) DialogButton(R.string.exit_save_copy, BtnGreen) { onClose(true, true) }
+    DialogButton(R.string.exit_discard, BtnRed) { onClose(false, false) }
 }
 
 @Composable
 private fun AddLayerDialog(canFromSelection: Boolean, onDismiss: () -> Unit, onFromSelection: () -> Unit, onAdd: (duplicate: Boolean) -> Unit) =
     AppDialog(stringResource(R.string.add_layer), onDismiss, width = null) {
-        val w = Modifier.fillMaxWidth()
-        DialogButton(stringResource(R.string.empty_layer), BtnGray, w) { onAdd(false) }
-        DialogButton(stringResource(R.string.duplicate_layer), BtnGray, w) { onAdd(true) }
-        DialogButton(stringResource(R.string.layer_from_selection), BtnGray, w, canFromSelection, onFromSelection)
+        DialogButton(R.string.empty_layer) { onAdd(false) }
+        DialogButton(R.string.duplicate_layer) { onAdd(true) }
+        DialogButton(R.string.layer_from_selection, enabled = canFromSelection, onClick = onFromSelection)
     }
 
 /** Active only with ≥ 2 layers to merge. All and visible close the dialog; with the previous one it stays open */
 @Composable
 private fun MergeDialog(layers: List<Layer>, target: Int, onDismiss: () -> Unit, onMerge: (indices: List<Int>, onDone: () -> Unit) -> Unit) = AppDialog(stringResource(R.string.merging_layers), onDismiss, width = null) {
-    val w = Modifier.fillMaxWidth()
-    listOf(
-        Triple(R.string.merge_all_layers, layers.indices.toList(), onDismiss),
-        Triple(R.string.merge_visible_layers, layers.indices.filter { layers[it].visible }, onDismiss),
-        Triple(R.string.merge_with_previous, listOf(target - 1, target).filter { it >= 0 }) {}
-    ).forEach { [label, indices, onDone] -> DialogButton(stringResource(label), BtnGray, w, indices.size >= 2) { onMerge(indices, onDone) } }
+    DialogButton(R.string.merge_all_layers, enabled = layers.size >= 2) { onMerge(layers.indices.toList(), onDismiss) }
+    DialogButton(R.string.merge_visible_layers, enabled = layers.count { it.visible } >= 2) {
+        onMerge(layers.indices.filter { layers[it].visible }, onDismiss)
+    }
+    DialogButton(R.string.merge_with_previous, enabled = target > 0) { onMerge(listOf(target - 1, target)) {} }
 }
 
 /** Each choice: an angle clockwise after an optional horizontal flip (vertical = horizontal + 180°) */
 @Composable
 private fun RotateCanvasDialog(onDismiss: () -> Unit, onTurn: (angle: Int, flip: Boolean) -> Unit) = AppDialog(stringResource(R.string.rotate_canvas), onDismiss, width = null) {
-    val w = Modifier.fillMaxWidth()
-    listOf(
-        Triple(R.string.rotate_right_90, 90, false), Triple(R.string.rotate_left_90, 270, false), Triple(R.string.rotate_180, 180, false),
-        Triple(R.string.flip_horizontal, 0, true), Triple(R.string.flip_vertical, 180, true)
-    ).forEach { [label, angle, flip] -> DialogButton(stringResource(label), BtnGray, w) { onTurn(angle, flip) } }
+    DialogButton(R.string.rotate_right_90) { onTurn(90, false) }
+    DialogButton(R.string.rotate_left_90) { onTurn(270, false) }
+    DialogButton(R.string.rotate_180) { onTurn(180, false) }
+    DialogButton(R.string.flip_horizontal) { onTurn(0, true) }
+    DialogButton(R.string.flip_vertical) { onTurn(180, true) }
 }

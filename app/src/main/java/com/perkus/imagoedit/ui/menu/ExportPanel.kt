@@ -5,15 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
@@ -41,19 +38,18 @@ import com.perkus.imagoedit.data.EXPORT_MIN_QUALITY
 import com.perkus.imagoedit.data.EXPORT_PATH
 import com.perkus.imagoedit.data.ExportFormat
 import com.perkus.imagoedit.data.ExportSettings
-import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSlider
+import com.perkus.imagoedit.ui.common.BAR_ROOM
 import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.IconBtn
+import com.perkus.imagoedit.ui.common.InfoDialog
 import com.perkus.imagoedit.ui.common.OkCancel
-import com.perkus.imagoedit.ui.common.THUMB_W
 import com.perkus.imagoedit.ui.common.coloredStringResource
 import com.perkus.imagoedit.ui.common.scrollbar
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
-import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import com.perkus.imagoedit.data.PublishedExport
 
@@ -85,11 +81,10 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<Publis
             if (files.isNotEmpty()) {
                 Text(stringResource(R.string.last_export), Modifier.align(Alignment.Start), fontSize = 12.sp)
                 val rowH = with(LocalDensity.current) { FILE_ROW.roundToPx().toDp() }
-                val pad = 4.dp
                 LazyColumn(
                     Modifier.weight(1f, fill = false).fillMaxWidth().clip(SmallShape).background(ScreenBg)
-                        .padding(vertical = pad).heightIn(max = rowH * VISIBLE_FILES)
-                        .scrollbar(list, leftInset = pad).absolutePadding(left = pad * 2 + THUMB_W, right = 8.dp),
+                        .padding(vertical = 4.dp).heightIn(max = rowH * VISIBLE_FILES)
+                        .scrollbar(list).padding(horizontal = BAR_ROOM),
                     list, overscrollEffect = null
                 ) {
                     items(files) { f ->
@@ -104,10 +99,7 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<Publis
             Text(stringResource(R.string.export_path, EXPORT_PATH), fontSize = 12.sp)
         }
     }
-    if (info) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
-        Text(coloredStringResource(R.string.export_info), Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            fontSize = 14.sp, textAlign = TextAlign.Left)
-    }
+    if (info) InfoDialog(coloredStringResource(R.string.export_info)) { info = false }
 }
 
 @Composable

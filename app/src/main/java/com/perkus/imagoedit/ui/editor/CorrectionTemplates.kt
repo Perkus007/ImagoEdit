@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +44,7 @@ import com.perkus.imagoedit.data.CorrectionTemplate
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.BAR_H
+import com.perkus.imagoedit.ui.common.BAR_ROOM
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.TextInputDialog
 import com.perkus.imagoedit.ui.common.coloredStringResource
@@ -62,15 +63,40 @@ import kotlin.time.Duration.Companion.seconds
 private enum class TemplateDialog { Add, Rename, Overwrite, Delete }
 
 @Composable
-internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailure: (Throwable) -> Unit, onPick: (CorrectionTemplate) -> Unit): Unit = key(s) {
+internal fun CorrectionTemplates(session: EditorToolSession, modifier: Modifier) {
     val scope = rememberCoroutineScope()
-    val scroll = rememberLazyListState()
     var templates by remember { mutableStateOf<List<CorrectionTemplate>?>(null) }
-    var selected by remember { mutableStateOf<CorrectionTemplate?>(null) }
-    var beforeTemplate by remember { mutableStateOf<CorrectionTemplate?>(null) }
-    var dialog by remember { mutableStateOf<TemplateDialog?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var overwrite by remember { mutableStateOf<Any?>(null) }
+
+    fun runIO(action: suspend () -> Unit) {
+        busy = true
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (templates == null) {
+                    val tool = session.activeTool as? CorrectionState ?: return@launch
+                    if (!tool.templatesOpen) return@launch
+                    tool.templatesOpen = false
+                }
+                session.templateFailure(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun load() = runIO { templates = CorrectionTemplate.load() }
+    LaunchedEffect(Unit) { load() }
+
+    val s = session.activeTool as? CorrectionState ?: return
+    val scroll = rememberLazyListState()
+    var selected by remember(s) { mutableStateOf<CorrectionTemplate?>(null) }
+    var beforeTemplate by remember(s) { mutableStateOf<CorrectionTemplate?>(null) }
+    var dialog by remember(s) { mutableStateOf<TemplateDialog?>(null) }
+    var overwrite by remember(s) { mutableStateOf<Any?>(null) }
     val current = selected
     val list = templates.orEmpty()
     val ready = templates != null
@@ -81,21 +107,6 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailu
         LaunchedEffect(event) {
             delay(3.seconds)
             overwrite = null
-        }
-    }
-
-    fun runIO(action: suspend () -> Unit) {
-        busy = true
-        scope.launch {
-            try {
-                action()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onFailure(e)
-            } finally {
-                busy = false
-            }
         }
     }
 
@@ -113,19 +124,17 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailu
             if (next == null) target.delete() else target.save(current?.takeIf { it.id == target.id })
             val remaining = list.filterNot { it.id == target.id }
             val updated = if (next == null) remaining else (remaining + next).sortedWith(CorrectionTemplate.byName)
+            templates = updated
+            if (session.activeTool !== s) return@runIO
             if (next == null) deselect() else {
                 selected = next
                 overwrite = if (overwriting) Any() else null
             }
-            templates = updated
             if (next != null && next.name != current?.name) scroll.requestScrollToItem(updated.indexOf(next))
         }
     }
 
     val expanded = s.templatesOpen
-    LaunchedEffect(expanded) {
-        if (expanded && templates == null && !busy) runIO { templates = CorrectionTemplate.load() }
-    }
     AnimatedVisibility(s.open == null, modifier.padding(bottom = CAROUSEL_H).padding(6.dp), PANEL_IN, PANEL_OUT) {
         Column(Modifier.clip(SmallShape).background(BarBg).consumeTaps(), horizontalAlignment = Alignment.End) {
             AnimatedVisibility(
@@ -137,7 +146,7 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailu
                     items(list, key = { it.id }) { template ->
                         val active = template.id == current?.id
                         val showSaved = active && saved
-                        Box(Modifier.fillMaxWidth().height(BAR_H).padding(3.dp).clip(SmallShape)
+                        Box(Modifier.fillMaxWidth().height(BAR_H).absolutePadding(left = BAR_ROOM, top = 3.dp, right = 3.dp, bottom = 3.dp).clip(SmallShape)
                             .background(if (active) Color.White else Color.Transparent).plainClickable {
                                 if (!busy) {
                                     if (active) {
@@ -145,7 +154,7 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailu
                                     } else {
                                         overwrite = null
                                         if (beforeTemplate == null) beforeTemplate = s.template("", id = "")
-                                        onPick(template)
+                                        session.selectTemplate(template)
                                         selected = template
                                     }
                                 }
@@ -174,7 +183,10 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailu
                         ToolBtn(AppIcons.Delete, enabled = editable) { if (!busy) dialog = TemplateDialog.Delete }
                     }
                 }
-                PanelChevron(expanded) { s.templatesOpen = !s.templatesOpen }
+                PanelChevron(expanded) {
+                    s.templatesOpen = !s.templatesOpen
+                    if (s.templatesOpen && templates == null && !busy) load()
+                }
             }
         }
     }
@@ -199,7 +211,7 @@ internal fun CorrectionTemplates(s: CorrectionState, modifier: Modifier, onFailu
                 coloredStringResource(question, target.name),
                 fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
             )
-            DialogButton(stringResource(R.string.ok), if (overwriting) BtnGreen else BtnRed, Modifier.fillMaxWidth()) {
+            DialogButton(R.string.ok, if (overwriting) BtnGreen else BtnRed) {
                 if (overwriting) update(s.template(target.name, target.id), overwriting = true) else update(null)
             }
         }

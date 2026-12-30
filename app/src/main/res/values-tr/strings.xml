@@ -11,7 +11,6 @@
     <string name="project_sort_date">Tarih</string>
     <string name="project_sort_name">Ad</string>
     <string name="project_sort_size">Boyut</string>
-    <string name="monitor_project">Proje</string>
     <string name="sort_newest">Yeni</string>
     <string name="sort_oldest">Eski</string>
     <string name="sort_larger">Büyük</string>
@@ -35,7 +34,6 @@
     <string name="import_image">Görüntü içe aktar</string>
     <string name="import_as_is">Olduğu gibi içe aktar</string>
     <string name="import_reduced">Düşük çözünürlükle içe aktar</string>
-    <string name="import_multiple">Birden fazla içe aktar</string>
     <string name="import_folder">Klasörü içe aktar</string>
     <string name="import_searching">Görüntüler aranıyor… %1$d</string>
     <string name="import_folder_empty">Seçilen klasörde görüntü yok.</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">Ton</string>
     <string name="color_saturation">Doygunluk</string>
     <string name="color_brightness">Parlaklık</string>
-    <string name="app_info">Bu, açık kaynaklı ve ücretsiz bir uygulamadır. Beğendiyseniz geliştiriciyi destekleyebilirsiniz; bu, uygulamayı daha da iyi hâle getirmek için büyük bir motivasyon olur :)</string>
     <string name="license">Lisans:</string>
     <string name="language">Uygulama dili</string>
+    <string name="ui_text_size">Yazı tipi</string>
     <string name="language_tag">tr</string>
+    <string name="support_developer">Geliştiriciyi destekle</string>
     <string name="vibration">Titreşim</string>
     <string name="sounds">Sesler</string>
     <string name="copied">Kopyalandı</string>

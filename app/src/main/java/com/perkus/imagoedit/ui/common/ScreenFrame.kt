@@ -9,13 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -27,7 +24,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.ceil
 
 private const val CORNER_K = 0.2929f // прямой угол интерфейса ложится на дугу скругления при отступе r·(1 − 1/√2)
-internal val LocalBusyMemoryAnchor = compositionLocalOf<MutableState<Rect>> { error("ScreenFrame missing") }
 val LocalFrame = compositionLocalOf { WindowInsets(0, 0, 0, 0) } // screen frame, px: dialogs (separate windows) read it here
 
 /** Side frame only: max(camera cutout, corner rounding), symmetric. Hardware values read once from Display: WindowInsets arrive async and resend on dialog close —
@@ -57,9 +53,8 @@ fun ScreenFrame(busyOverlay: @Composable () -> Unit = { BusyOverlay() }, content
         override val longPressTimeoutMillis = 250L
     } }
     val busyOperations = remember { mutableIntStateOf(0) }
-    val memoryAnchor = remember { mutableStateOf(Rect.Zero) }
     CompositionLocalProvider(LocalFrame provides frame, LocalViewConfiguration provides viewConfig,
-        LocalBusyOperations provides busyOperations, LocalBusyMemoryAnchor provides memoryAnchor) {
+        LocalBusyOperations provides busyOperations, LocalRamUsage provides rememberRamUsage()) {
         Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(frame)) {
             NumPadHost(content)
             busyOverlay()

@@ -103,7 +103,9 @@ fun LayerMenu(anchor: Rect, layer: Layer, canDelete: Boolean, preview: LayerPrev
     Popover(anchor, onDismiss, Modifier.leftOf(anchor, frame)) {
         if (blends) {
             Title(stringResource(R.string.blend_mode), Modifier.align(Alignment.CenterHorizontally))
-            MenuList { Blend.entries.forEach { b -> MenuItem(stringResource(b.title), b == preview.mode, onClick = { preview.mode = b }) {} } }
+            MenuList {
+                Blend.entries.forEach { b -> MenuItem(stringResource(b.title), b == preview.mode, onClick = { preview.mode = b }) {} }
+            }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Title(stringResource(R.string.opacity))

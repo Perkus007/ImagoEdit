@@ -10,25 +10,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,10 +33,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -61,24 +49,16 @@ import com.perkus.imagoedit.data.MIN_SIDE
 import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
-import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.common.BusyOverlay
 import com.perkus.imagoedit.ui.common.ButtonRow
 import com.perkus.imagoedit.ui.common.DialogButton
 import com.perkus.imagoedit.ui.common.IconBtn
 import com.perkus.imagoedit.ui.common.ImageLimitText
-import com.perkus.imagoedit.ui.common.LocalFrame
-import com.perkus.imagoedit.ui.common.LocalBusyMemoryAnchor
-import com.perkus.imagoedit.ui.common.MemoryInfoPanel
-import com.perkus.imagoedit.ui.common.MenuBtn
+import com.perkus.imagoedit.ui.common.InfoDialog
 import com.perkus.imagoedit.ui.common.NumField
-import com.perkus.imagoedit.ui.common.Popover
-import com.perkus.imagoedit.ui.common.anchored
-import com.perkus.imagoedit.ui.common.dismissOnPress
 import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
-import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlin.math.sqrt
 
@@ -95,9 +75,9 @@ fun rememberImagePicker(vm: AppViewModel): () -> Unit {
             R.string.import_folder -> vm.importFolder(resolver, data?.data)
             R.string.import_psd -> data?.data?.let { vm.importPsd(resolver, it) }
             else -> {
-                val clip = data?.clipData?.takeIf { choice == R.string.import_multiple && it.itemCount > 0 }
+                val clip = data?.clipData?.takeIf { choice == R.string.import_as_is && it.itemCount > 0 }
                 val files = if (clip == null) listOfNotNull(data?.data) else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
-                if (files.isNotEmpty()) vm.importImages(resolver, files, choice == R.string.import_reduced)
+                vm.importImages(resolver, files, choice == R.string.import_reduced)
             }
         }
     }
@@ -109,7 +89,7 @@ fun rememberImagePicker(vm: AppViewModel): () -> Unit {
             R.string.import_psd -> Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             else -> {
                 val image = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-                if (label == R.string.import_multiple) image.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                if (label == R.string.import_as_is) image.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 Intent.createChooser(image, title)
             }
         }
@@ -120,26 +100,18 @@ fun rememberImagePicker(vm: AppViewModel): () -> Unit {
         }
     }
     if (choosing) AppDialog(stringResource(R.string.import_image), { choosing = false }, width = null) {
-        val psd = R.string.import_psd.takeIf { vm.editing == null }
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOfNotNull(R.string.import_as_is, R.string.import_reduced, R.string.import_multiple, R.string.import_folder, psd).forEach { label ->
-                DialogButton(stringResource(label), BtnGray, Modifier.fillMaxWidth()) { pick(label) }
-            }
-        }
+        @Composable fun Option(label: Int) = DialogButton(label) { pick(label) }
+        Option(R.string.import_as_is)
+        Option(R.string.import_reduced)
+        Option(R.string.import_folder)
+        if (vm.editing == null) Option(R.string.import_psd)
     }
     return remember { { choosing = true } }
 }
 
 @Composable
 internal fun FinishImportButton(finish: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    DialogButton(stringResource(R.string.import_finish), BtnGray, modifier, enabled, finish)
-
-@Composable
-internal fun BusyMemorySlot() {
-    val anchor = LocalBusyMemoryAnchor.current
-    Spacer(Modifier.size(BAR_H).onGloballyPositioned { anchor.value = it.boundsInWindow() })
-    DisposableEffect(anchor) { onDispose { anchor.value = Rect.Zero } }
-}
+    DialogButton(R.string.import_finish, BtnGray, modifier, enabled, finish)
 
 @Composable
 internal fun ProjectBusyOverlay(vm: AppViewModel) {
@@ -151,21 +123,10 @@ internal fun ProjectBusyOverlay(vm: AppViewModel) {
         queue != null -> stringResource(if (queue.checking) R.string.import_checking else R.string.import_loading, queue.position, queue.count)
         else -> stringResource(R.string.busy)
     }
-    var shown by remember { mutableStateOf(false) }
-    BackHandler { shown = false }
+    BackHandler {}
     BusyOverlay(label) {
         if (found != null || queue != null) FinishImportButton(vm::finishImport, enabled = queue?.stopped != true)
     }
-    val anchor = LocalBusyMemoryAnchor.current.value
-    if (anchor.isEmpty) return
-    Box(Modifier.anchored(anchor, LocalFrame.current) { a, _, _ -> a.topLeft }) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-            MenuBtn(AppIcons.Info, shown) { shown = true }
-        }
-    }
-    val dismiss = { shown = false }
-    Box(Modifier.fillMaxSize().dismissOnPress(dismiss))
-    if (shown) Popover(anchor, dismiss) { MemoryInfoPanel(vm) }
 }
 
 @Composable
@@ -178,7 +139,7 @@ internal fun ImportDialogs(queue: ImageImportQueue, finish: () -> Unit) {
         AppDialog(stringResource(R.string.import_canvas_title), skip) {
             Text(stringResource(R.string.import_canvas_size, q.size.width, q.size.height, q.fit.width, q.fit.height),
                 fontSize = 14.sp, textAlign = TextAlign.Center)
-            DialogButton(stringResource(R.string.import_reduce_all), BtnGreen, full) { q.answer.complete(q.fit) }
+            DialogButton(R.string.import_reduce_all, BtnGreen) { q.answer.complete(q.fit) }
             FinishImportButton(finish, full)
         }
     } else key(image.number) {
@@ -191,8 +152,8 @@ internal fun ImportDialogs(queue: ImageImportQueue, finish: () -> Unit) {
             Text(image.name?.takeIf { it.isNotBlank() } ?: image.uri.toString(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             ImageLimitText(q.size)
             ButtonRow {
-                DialogButton(stringResource(R.string.import_skip), BtnGray, Modifier.weight(1f), onClick = skip)
-                DialogButton(stringResource(R.string.import_downscale), BtnGreen, Modifier.weight(1f)) { q.resizing = true }
+                DialogButton(R.string.import_skip, BtnGray, Modifier.weight(1f), onClick = skip)
+                DialogButton(R.string.import_downscale, BtnGreen, Modifier.weight(1f)) { q.resizing = true }
             }
             FinishImportButton(finish, full)
         }
@@ -244,10 +205,10 @@ fun CanvasSizeDialog(title: Int, width: Int, height: Int, onDismiss: () -> Unit,
                 Modifier.clip(SmallShape).background(BtnGray).clickable { link = if (link == null) dims.toIntArray() else null }.padding(4.dp).size(24.dp), Color.White)
             else Text(stringResource(R.string.import_mp, dims[0].toLong() * dims[1] / 1e6f), fontSize = 18.sp)
         }
-        DialogButton(stringResource(R.string.ok), BtnGreen, full) { onOk(dims[0], dims[1]) }
+        DialogButton(R.string.ok, BtnGreen) { onOk(dims[0], dims[1]) }
         if (finishImport != null) FinishImportButton(finishImport, full)
     }
-    if (info) AppDialog(stringResource(R.string.info_title), { info = false }, width = null, borderColor = SideBarBg) {
+    if (info) InfoDialog({ info = false }) {
         Text(stringResource(R.string.canvas_limit, SAFE_PIXELS / 1_000_000), full,
             fontSize = 14.sp, textAlign = TextAlign.Center)
         if (finishImport != null) FinishImportButton(finishImport, full)

@@ -27,9 +27,9 @@
     <string name="merge_with_previous">Fundir com a anterior</string>
     <string name="select_contiguous">Píxeis\ncontíguos</string>
     <string name="brush_edges">Respeitar\ncontornos</string>
-    <string name="app_info">Esta é uma aplicação de código aberto e gratuita. Se gostar dela, pode apoiar o autor — será uma grande motivação para a tornar ainda melhor :)</string>
     <string name="language">Idioma da aplicação</string>
     <string name="language_tag">pt-PT</string>
+    <string name="support_developer">Apoiar o programador</string>
     <string name="license_desc">A GNU General Public License v3.0 é uma licença livre do tipo copyleft. Pode utilizar, estudar, modificar e distribuir livremente este programa nos termos da versão 3 da licença ou (à sua escolha) de qualquer versão posterior. Se o distribuir (incluindo versões modificadas), tem de manter a mesma licença, indicar o autor e disponibilizar o código-fonte. O software é fornecido «tal como está», sem qualquer garantia.</string>
     <string name="cut">Cortar</string>
     <string name="deselect">Anular seleção</string>

@@ -11,7 +11,6 @@
     <string name="project_sort_date">날짜</string>
     <string name="project_sort_name">이름</string>
     <string name="project_sort_size">크기</string>
-    <string name="monitor_project">프로젝트</string>
     <string name="sort_newest">최신순</string>
     <string name="sort_oldest">오래된 순</string>
     <string name="sort_larger">큰 순</string>
@@ -35,7 +34,6 @@
     <string name="import_image">이미지 가져오기</string>
     <string name="import_as_is">그대로 가져오기</string>
     <string name="import_reduced">해상도를 줄여서 가져오기</string>
-    <string name="import_multiple">여러 이미지 가져오기</string>
     <string name="import_folder">폴더 가져오기</string>
     <string name="import_searching">이미지 검색 중… %1$d</string>
     <string name="import_folder_empty">선택한 폴더에 이미지가 없습니다.</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">색조</string>
     <string name="color_saturation">채도</string>
     <string name="color_brightness">밝기</string>
-    <string name="app_info">이 앱은 누구나 무료로 사용할 수 있는 오픈 소스 앱입니다. 마음에 드신다면 개발자를 후원해 주세요. 앱을 더 좋게 만드는 큰 동기 부여가 됩니다 :)</string>
     <string name="license">라이선스:</string>
     <string name="language">앱 언어</string>
+    <string name="ui_text_size">글꼴</string>
     <string name="language_tag">ko</string>
+    <string name="support_developer">개발자 후원하기</string>
     <string name="vibration">진동</string>
     <string name="sounds">소리</string>
     <string name="copied">복사됨</string>

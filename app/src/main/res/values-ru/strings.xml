@@ -11,7 +11,6 @@
     <string name="project_sort_date">Дата</string>
     <string name="project_sort_name">Имя</string>
     <string name="project_sort_size">Размер</string>
-    <string name="monitor_project">Проект</string>
     <string name="sort_newest">Новое</string>
     <string name="sort_oldest">Старое</string>
     <string name="sort_larger">Больше</string>
@@ -35,7 +34,6 @@
     <string name="import_image">Импорт изображения</string>
     <string name="import_as_is">Импортировать как есть</string>
     <string name="import_reduced">Импортировать с уменьшением разрешения</string>
-    <string name="import_multiple">Импортировать несколько</string>
     <string name="import_folder">Импортировать папку</string>
     <string name="import_searching">Поиск изображений… %1$d</string>
     <string name="import_folder_empty">В выбранной папке нет изображений</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">Тон цвета</string>
     <string name="color_saturation">Насыщенность</string>
     <string name="color_brightness">Яркость</string>
-    <string name="app_info">Это приложение общедоступно и имеет открытый исходный код. Если оно вам нравится, вы можете поддержать автора: это станет отличной мотивацией делать его ещё лучше :)</string>
     <string name="license">Лицензия:</string>
     <string name="language">Язык приложения</string>
+    <string name="ui_text_size">Шрифт</string>
     <string name="language_tag">ru</string>
+    <string name="support_developer">Поддержать разработчика</string>
     <string name="vibration">Вибрация</string>
     <string name="sounds">Звуки</string>
     <string name="copied">Скопировано</string>

@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.PorterDuff
 import android.graphics.Rect
@@ -14,7 +13,6 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.RegionIterator
 import android.os.storage.StorageManager
-import android.os.Process
 import android.webkit.MimeTypeMap
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withSave
@@ -25,28 +23,11 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 private const val THUMB_SIDE = 384 // длинная сторона, px
 private const val META = "project.json"
 private const val THUMB = "thumb.webp"
 private const val RECOVERY = "recovery.json" // несохранённое состояние, в staging рядом со своими файлами
-
-internal fun Layer.original(b: Bitmap?) = if (file == null) b == null else b != null && b.width == fileW && b.height == fileH
-
-private fun previewSize(w: Int, h: Int, limit: Int): Pair<Int, Int> {
-    val k = sqrt(limit.toDouble() / (w.toLong() * h))
-    return (w * k).toInt().coerceAtLeast(1) to (h * k).toInt().coerceAtLeast(1)
-}
-
-internal fun Bitmap.preview(limit: Int): Bitmap {
-    if (width.toLong() * height <= limit) return this
-    val [w, h] = previewSize(width, height, limit)
-    val small = halveWhile({ it.width >= 2 * w }, { it.height >= 2 * h })
-    val result = Bitmap.createScaledBitmap(small, w, h, true)
-    if (small !== this && small !== result) small.recycle()
-    return result
-}
 
 private fun Layer.toJson() = JSONObject().put("file", file).put("visible", visible).put("x", x).put("y", y).put("w", w).put("h", h).put("opacity", opacity).put("blend", blend.name)
     .put("orient", orient).put("mask", mask).put("patch", patch).put("id", id)
@@ -77,13 +58,6 @@ private var initialSweepCompleted = false
 class ProjectStore(app: Application) {
     internal val memory: ActivityManager = app.getSystemService(ActivityManager::class.java)
     internal val ram = ActivityManager.MemoryInfo().also(memory::getMemoryInfo).totalMem
-    private val previewPixels = minOf(ram / 128, if (Process.is64Bit()) 48_000_000L else 16_000_000L).toInt()
-
-    // Double the slot count in steps so inserting a layer rarely resizes the whole stack.
-    internal fun previewLimit(count: Int): Int {
-        val slots = if (count <= 1) 1 else Integer.highestOneBit(count - 1) * 2
-        return (previewPixels / slots).coerceAtLeast(1)
-    }
     internal val cacheDir: File = app.cacheDir
     internal val storage: StorageManager = app.getSystemService(StorageManager::class.java)
     private val root get() = ProjectTree.root
@@ -96,15 +70,6 @@ class ProjectStore(app: Application) {
     private fun layersDir(id: Long) = dirOf(id)?.get("layers")?.children()
 
     fun projectBytes(id: Long) = sizes.getOrPut(id) { dirOf(id)?.totalBytes() ?: throw IOException(id.toString()) }
-
-    internal fun sessionBytes(id: Long, snapshots: List<Project>, pending: String?): Long {
-        val saved = if (root[id.toString()] == null) 0L else projectBytes(id)
-        val files = snapshots.flatMapTo(HashSet()) { it.layers.files() }
-        pending?.let { files.add(it) }
-        if (recorded?.id == id) files.add(RECOVERY)
-        val dir = staging
-        return saved + files.sumOf { dir.file(it)?.totalBytes() ?: 0L }
-    }
 
     fun initialize(): Pair<Project?, List<Project>> {
         thumbnails.clear()
@@ -215,36 +180,17 @@ class ProjectStore(app: Application) {
         return name
     }
 
-    /** One full source for the active file. Other files share the preview budget. */
     fun loadLayers(p: Project, have: Map<String, Bitmap> = emptyMap()): List<Bitmap?> {
-        val loaded = HashMap<String, Bitmap>()
-        val active = p.layers[p.active].file
-        val limit = previewLimit(p.layers.size)
-        return p.layers.map { l -> l.file?.let { k ->
-            loaded.getOrPut(k) {
-                val b = have[k]
-                if (k == active) b?.takeIf { l.original(it) } ?: decodeLayer(p, l)
-                else b?.preview(limit) ?: decodeLayer(p, l, limit)
-            }
-        } }
+        val loaded = HashMap(have)
+        return p.layers.map { l -> l.file?.let { loaded.getOrPut(it) { decodeLayer(p, l) } } }
     }
 
     private fun layerFile(id: Long, name: String) = staging.file(name) ?: layersDir(id)?.file(name) ?: throw IOException(name)
 
-    internal fun decodeLayer(p: Project, l: Layer, limit: Int = Int.MAX_VALUE, allocator: Int = ImageDecoder.ALLOCATOR_SOFTWARE): Bitmap =
-        layerFile(p.id, l.file!!).source().decodeImage(allocator = allocator) { decoder, size ->
+    internal fun decodeLayer(p: Project, l: Layer): Bitmap =
+        layerFile(p.id, l.file!!).source().decodeImage { _, size ->
             if (size.width != l.fileW || size.height != l.fileH) throw IOException("Layer dimensions changed")
-            if (size.width.toLong() * size.height > limit) {
-                val [w, h] = previewSize(size.width, size.height, limit)
-                decoder.setTargetSize(w, h)
-            }
         }
-
-    internal inline fun <T> withOriginal(p: Project, l: Layer, cached: Bitmap?, use: (Bitmap?) -> T): T {
-        if (l.file == null || l.original(cached)) return use(cached)
-        val full = decodeLayer(p, l)
-        return try { use(full) } finally { full.recycle() }
-    }
 
     fun readMask(p: Project, l: Layer): LayerMask? = l.mask?.let { layerFile(p.id, it).input().use { input -> input.readTiles(it, l.fileW, l.fileH, ::blankMaskTile) } }
 
@@ -375,7 +321,7 @@ class ProjectStore(app: Application) {
             if (area != null) clipPath(r.boundaryPath) // whole-px edges: no AA
         }
         val paints = MaskPaints() // 1:1 on integer coordinates
-        for (i in parts) withOriginal(p, p.layers[i], mem[i]) { canvas.drawLayer(p.layers[i], it, masks[i], patches[i], paints) }
+        for (i in parts) canvas.drawLayer(p.layers[i], mem[i], masks[i], patches[i], paints)
         area?.feather?.draw(canvas, keepPaint())
         return writeLayer(out, rect)
     }

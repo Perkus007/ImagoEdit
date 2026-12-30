@@ -157,10 +157,8 @@ class ColorOpacity(val value: () -> Int, val finish: () -> Unit = {}, val slide:
 }
 
 /** Slides up to the host Box's bottom on opening, down on closing (ToolPopover). [opacity] null — no opacity slider */
-fun colorPopup(o: ColorOptions, opacity: ColorOpacity?, source: PipetteSource, anchor: Rect): OpenPopup {
-    val shown = MutableTransitionState(false).apply { targetState = true }
-    return OpenPopup(ToolPopup.Color, anchor, shown) { ColorSelectionPanel(o, opacity, source, shown) }
-}
+fun colorPopup(o: ColorOptions, opacity: ColorOpacity?, source: PipetteSource, anchor: Rect) =
+    slidingPopup(ToolPopup.Color, anchor) { ColorSelectionPanel(o, opacity, source, it) }
 
 /** The mode resets to the palette, the third slider to brightness on each opening. Pipette: press its button and slide onto the picture — the loupe follows, release picks the color */
 @Composable

@@ -71,8 +71,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -101,16 +103,20 @@ private val BUSY_SHADOW_BLUR = 2.dp
 const val DISABLED_ALPHA = 0.3f // неактивная кнопка и пункт меню
 internal val MenuItemShape = RoundedCornerShape(4.dp)
 private val MENU_LIST_H = 260.dp // ~6.5 пунктов: обрезанный снизу подсказывает прокрутку
-internal val BAR_ROOM = 8.dp
-internal val THUMB_W = 4.dp
+private val BAR_GAP = 2.dp
+private val THUMB_W = 4.dp
+internal val BAR_ROOM = THUMB_W + BAR_GAP * 2
 private val THUMB_MIN = 24.dp
 
 @Composable
 fun Bar(modifier: Modifier = Modifier, arrangement: Arrangement.Horizontal = Arrangement.spacedBy(16.dp), content: @Composable RowScope.() -> Unit) = Row(modifier.fillMaxWidth().background(BarBg).height(BAR_H), arrangement, Alignment.CenterVertically, content = content)
+private val titleFont = FontFamily(Font(R.font.roboto_slab_variable, weight = FontWeight.Black,
+    variationSettings = FontVariation.Settings(FontVariation.weight(400))))
+
 @Composable
-fun AppTitle(modifier: Modifier = Modifier, fontFamily: FontFamily? = null, fontWeight: FontWeight? = null) =
-    Text(stringResource(R.string.app_name), modifier, fontSize = 22.sp, fontStyle = FontStyle.Italic,
-        fontFamily = fontFamily, fontWeight = fontWeight)
+fun AppTitle(modifier: Modifier = Modifier, text: String = stringResource(R.string.app_name)) =
+    Text(text, modifier, fontSize = 22.sp, fontStyle = FontStyle.Italic,
+        fontFamily = titleFont, fontWeight = FontWeight.Black)
 @Composable
 fun SideBar(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.width(SIDEBAR_W).fillMaxHeight().background(SideBarBg), content = content)
 @Composable
@@ -150,30 +156,33 @@ fun MenuItem(text: String, selected: Boolean = false, enabled: Boolean = true, i
 }
 
 @Composable
-fun MenuList(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun MenuList(modifier: Modifier = Modifier, maxHeight: Dp = MENU_LIST_H, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
-    Column(modifier.heightIn(max = MENU_LIST_H).scrollbar(scroll).verticalScroll(scroll, overscrollEffect = null).padding(end = BAR_ROOM), Arrangement.spacedBy(4.dp), content = content)
+    Column(
+        modifier.heightIn(max = maxHeight).scrollbar(scroll).verticalScroll(scroll, overscrollEffect = null),
+        Arrangement.spacedBy(4.dp), content = content
+    )
 }
 
 /** Read in the draw phase: scrolling doesn't recompose. Rows of one height */
-fun Modifier.scrollbar(s: LazyListState, leftInset: Dp? = null) = drawWithContent {
+fun Modifier.scrollbar(s: LazyListState) = drawWithContent {
     drawContent()
     val info = s.layoutInfo
     val row = info.visibleItemsInfo.firstOrNull()?.size?.toFloat() ?: return@drawWithContent
-    drawThumb(s.firstVisibleItemIndex * row + s.firstVisibleItemScrollOffset, row * info.totalItemsCount, leftInset)
+    drawThumb(s.firstVisibleItemIndex * row + s.firstVisibleItemScrollOffset, row * info.totalItemsCount, BAR_GAP)
 }
 
-/** Before verticalScroll: over the viewport. Read in the draw phase */
-fun Modifier.scrollbar(s: ScrollState, left: Boolean = false) = drawWithContent {
+/** Draw in the card’s reserved left padding, outside the scrolling content. */
+internal fun Modifier.scrollbar(s: ScrollState) = drawWithContent {
     drawContent()
-    drawThumb(s.value.toFloat(), size.height + s.maxValue, if (left) (-1).dp else null)
+    drawThumb(s.value.toFloat(), size.height + s.maxValue, BAR_GAP - BAR_ROOM)
 }
 
-private fun DrawScope.drawThumb(scrolled: Float, all: Float, leftInset: Dp?) {
+private fun DrawScope.drawThumb(scrolled: Float, all: Float, leftInset: Dp) {
     if (all <= size.height) return
     val w = THUMB_W.toPx()
     val len = maxOf(size.height * size.height / all, THUMB_MIN.toPx()).coerceAtMost(size.height)
-    val x = leftInset?.toPx() ?: (size.width - w * 1.5f)
+    val x = leftInset.toPx()
     val y = scrolled / (all - size.height) * (size.height - len)
     drawRoundRect(Grey, Offset(x, y.coerceIn(0f, size.height - len)), Size(w, len), CornerRadius(w / 2))
 }

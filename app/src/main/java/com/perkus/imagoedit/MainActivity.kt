@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         window.hideSystemBars()
         setContent {
-            ImagoEditTheme {
+            ImagoEditTheme(vm.uiTextSize.value / 100f) {
                 ScreenFrame(busyOverlay = { ProjectBusyOverlay(vm) }) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         val editing = vm.editing

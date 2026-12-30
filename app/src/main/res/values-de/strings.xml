@@ -11,7 +11,6 @@
     <string name="project_sort_date">Datum</string>
     <string name="project_sort_name">Name</string>
     <string name="project_sort_size">Größe</string>
-    <string name="monitor_project">Projekt</string>
     <string name="sort_newest">Neueste</string>
     <string name="sort_oldest">Älteste</string>
     <string name="sort_larger">Größer</string>
@@ -35,7 +34,6 @@
     <string name="import_image">Bild importieren</string>
     <string name="import_as_is">Unverändert importieren</string>
     <string name="import_reduced">Mit verringerter Auflösung importieren</string>
-    <string name="import_multiple">Mehrere importieren</string>
     <string name="import_folder">Ordner importieren</string>
     <string name="import_searching">Bilder werden gesucht… %1$d</string>
     <string name="import_folder_empty">Der ausgewählte Ordner enthält keine Bilder.</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">Farbton</string>
     <string name="color_saturation">Sättigung</string>
     <string name="color_brightness">Helligkeit</string>
-    <string name="app_info">Diese App ist quelloffen und frei verfügbar. Wenn sie dir gefällt, kannst du den Autor unterstützen – das ist eine große Motivation, sie noch besser zu machen :)</string>
     <string name="license">Lizenz:</string>
     <string name="language">App-Sprache</string>
+    <string name="ui_text_size">Schrift</string>
     <string name="language_tag">de</string>
+    <string name="support_developer">Entwickler unterstützen</string>
     <string name="vibration">Vibration</string>
     <string name="sounds">Töne</string>
     <string name="copied">Kopiert</string>

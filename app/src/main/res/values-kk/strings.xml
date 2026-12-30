@@ -11,7 +11,6 @@
     <string name="project_sort_date">Күні</string>
     <string name="project_sort_name">Атауы</string>
     <string name="project_sort_size">Өлшем</string>
-    <string name="monitor_project">Жоба</string>
     <string name="sort_newest">Жаңа</string>
     <string name="sort_oldest">Ескі</string>
     <string name="sort_larger">Үлкен</string>
@@ -35,7 +34,6 @@
     <string name="import_image">Суретті импорттау</string>
     <string name="import_as_is">Сол күйінде импорттау</string>
     <string name="import_reduced">Ажыратымдылығын азайтып импорттау</string>
-    <string name="import_multiple">Бірнеше суретті импорттау</string>
     <string name="import_folder">Қалтаны импорттау</string>
     <string name="import_searching">Суреттер ізделуде… %1$d</string>
     <string name="import_folder_empty">Таңдалған қалтада суреттер жоқ.</string>
@@ -116,10 +114,11 @@
     <string name="color_hue">Түс тоны</string>
     <string name="color_saturation">Қанықтық</string>
     <string name="color_brightness">Жарықтық</string>
-    <string name="app_info">Бұл — ашық бастапқы коды бар, тегін қолданба. Ұнаса, авторды қолдай аласыз: бұл оны одан әрі жақсартуға үлкен мотивация болады :)</string>
     <string name="license">Лицензия:</string>
     <string name="language">Қолданба тілі</string>
+    <string name="ui_text_size">Қаріп</string>
     <string name="language_tag">kk</string>
+    <string name="support_developer">Әзірлеушіні қолдау</string>
     <string name="vibration">Діріл</string>
     <string name="sounds">Дыбыстар</string>
     <string name="copied">Көшірілді</string>

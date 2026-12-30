@@ -1,73 +1,77 @@
 package com.perkus.imagoedit.ui.common
 
 import android.app.ActivityManager
-import android.os.Debug
-import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.perkus.imagoedit.AppViewModel
-import com.perkus.imagoedit.R
+import java.text.NumberFormat
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+internal val LocalRamUsage = staticCompositionLocalOf<State<String>> { error("ScreenFrame missing") }
+
 @Composable
-fun MemoryInfoPanel(vm: AppViewModel) {
+internal fun RamBar(
+    buttonsPerSide: Int, maxGap: Dp, modifier: Modifier = Modifier,
+    start: @Composable RowScope.() -> Unit, end: @Composable RowScope.() -> Unit
+) {
+    BoxWithConstraints(modifier) {
+        val available = maxWidth - BAR_H * (2 * buttonsPerSide)
+        val width = available.coerceIn(0.dp, 168.dp)
+        val gap = ((available - width) / (2 * buttonsPerSide)).coerceIn(0.dp, maxGap)
+        Bar(arrangement = Arrangement.Start) {
+            Row(Modifier.weight(1f), Arrangement.spacedBy(gap), Alignment.CenterVertically, content = start)
+            RamUsage(width)
+            Row(Modifier.weight(1f), Arrangement.spacedBy(gap, Alignment.End), Alignment.CenterVertically, content = end)
+        }
+    }
+}
+
+@Composable
+internal fun rememberRamUsage(): State<String> {
     val context = LocalContext.current
     val focused = LocalWindowInfo.current.isWindowFocused
-    var device by remember { mutableStateOf("…") }
-    var app by remember { mutableStateOf("…") }
-    var gpu by remember { mutableStateOf<String?>(null) }
     val locales = LocalConfiguration.current.locales
-    val projectId = vm.editing?.id
-    var disk by remember(projectId) { mutableStateOf<String?>(null) }
-    if (projectId != null) LaunchedEffect(projectId) {
-        disk = vm.currentProjectBytes()?.let { Formatter.formatFileSize(context, it) }
-    }
-    LaunchedEffect(context, locales, focused) {
-        if (!focused) return@LaunchedEffect
+    return produceState("…", context, locales, focused) {
+        if (!focused) return@produceState
         withContext(Dispatchers.Default) {
             val manager: ActivityManager = context.getSystemService(ActivityManager::class.java)
             val system = ActivityManager.MemoryInfo()
-            val process = Debug.MemoryInfo()
-            fun size(bytes: Long) = Formatter.formatFileSize(context, bytes)
+            val format = NumberFormat.getNumberInstance(locales[0]).apply { maximumFractionDigits = 2 }
+            fun size(bytes: Long) = "${format.format(bytes / 1_000_000_000.0)} Gb"
+            val total by lazy(LazyThreadSafetyMode.NONE) { size(system.totalMem) }
             while (true) {
                 manager.getMemoryInfo(system)
-                Debug.getMemoryInfo(process)
-                device = "${size(system.totalMem - system.availMem)} / ${size(system.totalMem)}"
-                app = size(process.totalPss * 1024L)
-                gpu = process.getMemoryStat("summary.graphics")?.toLongOrNull()
-                    ?.takeIf { it > 0 }?.let { size(it * 1024L) }
+                value = "${size(system.totalMem - system.availMem)} / $total"
                 delay(1.seconds)
             }
         }
     }
-    @Composable
-    fun MemoryRow(label: String, amount: String) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Text(label, Modifier.padding(end = 16.dp), fontSize = 14.sp)
-            Text(amount, fontSize = 14.sp)
-        }
-    }
-    MemoryRow("RAM", device)
-    MemoryRow(stringResource(R.string.app_name), app)
-    gpu?.let { MemoryRow("VRAM", it) }
-    disk?.let { MemoryRow(stringResource(R.string.monitor_project), it) }
+}
+
+@Composable
+private fun RamUsage(width: Dp) {
+    val amount by LocalRamUsage.current
+    val fontSize = if (width < 150.dp) 12.sp else 14.sp
+    Text("RAM\n$amount", Modifier.width(width), fontSize = fontSize, lineHeight = fontSize,
+        textAlign = TextAlign.Center, softWrap = false)
 }

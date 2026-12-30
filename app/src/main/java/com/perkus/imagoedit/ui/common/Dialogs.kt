@@ -3,6 +3,7 @@ package com.perkus.imagoedit.ui.common
 import android.graphics.ImageDecoder
 import android.util.Size
 import android.view.WindowManager
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
@@ -77,17 +78,20 @@ import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.BtnRed
 import com.perkus.imagoedit.ui.theme.CardShape
+import com.perkus.imagoedit.ui.theme.SideBarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlin.math.roundToInt
 
 val DIALOG_W = 360.dp // по умолчанию
 val DIALOG_MARGIN = 64.dp
-private val POPOVER_SHAPE = RoundedCornerShape(10.dp)
+internal val POPOVER_SHAPE = RoundedCornerShape(10.dp)
+private val CARD_INSETS = Modifier.padding(horizontal = BAR_ROOM, vertical = 8.dp)
+private val CARD_ROWS = Arrangement.spacedBy(4.dp)
 
 @Composable
 fun DialogCard(title: CharSequence?, modifier: Modifier = Modifier, titleEnd: (@Composable () -> Unit)? = null, borderColor: Color? = null, content: @Composable ColumnScope.() -> Unit) =
     Surface(modifier, shape = CardShape, border = borderColor?.let { BorderStroke(1.5.dp, it) }) {
-        Column(Modifier.padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+        Column(CARD_INSETS, CARD_ROWS, Alignment.CenterHorizontally) {
             if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title as? AnnotatedString ?: AnnotatedString(title.toString()),
                     if (titleEnd != null) Modifier.weight(1f, fill = false) else Modifier,
@@ -126,7 +130,7 @@ fun Popover(anchor: Rect, onDismiss: () -> Unit, modifier: Modifier = Modifier, 
 /** The card alone for a self-placing popover: [modifier] places and sizes it */
 @Composable
 fun PopoverCard(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Surface(modifier, POPOVER_SHAPE, Color.White, Color.Black) { Column(Modifier.padding(8.dp), Arrangement.spacedBy(4.dp), content = content) }
+    Surface(modifier, POPOVER_SHAPE, Color.White, Color.Black) { Column(CARD_INSETS, CARD_ROWS, content = content) }
 
 /** Fullscreen dialog centered and lifted above the keyboard by Compose: the cutout and IME don't shift it. */
 @Composable
@@ -177,6 +181,16 @@ fun AppDialog(title: String?, onDismiss: () -> Unit, width: Dp? = DIALOG_W, bord
     titleEnd: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
     CenteredDialog(onDismiss) { DialogCard(title, if (width != null) Modifier.width(width) else Modifier.width(IntrinsicSize.Max), titleEnd, borderColor, content) }
 
+@Composable
+internal fun InfoDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    AppDialog(stringResource(R.string.info_title), onDismiss, width = null, borderColor = SideBarBg, content = content)
+
+@Composable
+internal fun InfoDialog(text: AnnotatedString, align: TextAlign = TextAlign.Left, onDismiss: () -> Unit) =
+    InfoDialog(onDismiss) {
+        Text(text, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), fontSize = 14.sp, textAlign = align)
+    }
+
 /** [newLines] — Enter types a new line, only OK finishes */
 @Composable
 fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = false, valid: ((String) -> Boolean)? = null, onResult: (String) -> Unit) {
@@ -191,7 +205,7 @@ fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = fal
         DialogCard(null, Modifier.fillMaxWidth()) {
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
                 BasicTextField(
-                    state, Modifier.weight(1f).scrollbar(scroll, left = true).absolutePadding(left = BAR_ROOM).focusRequester(focus),
+                    state, Modifier.weight(1f).scrollbar(scroll).focusRequester(focus),
                     textStyle = LocalTextStyle.current.copy(color = LocalContentColor.current),
                     // Default in a multi-line field: Enter, not an action key
                     keyboardOptions = KeyboardOptions(imeAction = if (newLines) ImeAction.Default else ImeAction.Done),
@@ -201,7 +215,7 @@ fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = fal
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)
                 )
                 // matchParentSize: OK takes the row height without Material's minimum
-                Box(Modifier.width(56.dp).fillMaxHeight()) { DialogButton(stringResource(R.string.ok), BtnGreen, Modifier.matchParentSize(), enabled, submit) }
+                Box(Modifier.width(56.dp).fillMaxHeight()) { DialogButton(R.string.ok, BtnGreen, Modifier.matchParentSize(), enabled, submit) }
             }
         }
     }
@@ -211,6 +225,14 @@ fun TextInputDialog(text: String, onDismiss: () -> Unit, newLines: Boolean = fal
 fun ButtonRow(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
+internal fun DialogButton(@StringRes label: Int, color: Color = BtnGray, enabled: Boolean = true, onClick: () -> Unit) =
+    DialogButton(label, color, Modifier.fillMaxWidth(), enabled, onClick)
+
+@Composable
+internal fun DialogButton(@StringRes label: Int, color: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    DialogButton(stringResource(label), color, modifier, enabled, onClick)
+
+@Composable
 fun DialogButton(text: String, color: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Button(
     onClick, modifier, enabled, shape = SmallShape,
     colors = ButtonDefaults.buttonColors(color, Color.White, color.copy(alpha = 0.5f), Color.White.copy(alpha = 0.5f)), contentPadding = PaddingValues(horizontal = 8.dp)
@@ -218,7 +240,7 @@ fun DialogButton(text: String, color: Color, modifier: Modifier = Modifier, enab
 
 @Composable
 fun OkCancel(onCancel: () -> Unit, okColor: Color = BtnGreen, cancelColor: Color = BtnGray, okEnabled: Boolean = true, okText: String = stringResource(R.string.ok), onOk: () -> Unit) = ButtonRow {
-    DialogButton(stringResource(R.string.cancel), cancelColor, Modifier.weight(1f), onClick = onCancel)
+    DialogButton(R.string.cancel, cancelColor, Modifier.weight(1f), onClick = onCancel)
     DialogButton(okText, okColor, Modifier.weight(1f), okEnabled, onOk)
 }
 

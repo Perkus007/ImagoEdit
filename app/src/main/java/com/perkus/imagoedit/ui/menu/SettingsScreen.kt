@@ -8,6 +8,8 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,9 +32,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -52,14 +59,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.BuildConfig
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.Feedback
+import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
+import com.perkus.imagoedit.ui.common.AppSlider
 import com.perkus.imagoedit.ui.common.AppSwitch
 import com.perkus.imagoedit.ui.common.AppTitle
 import com.perkus.imagoedit.ui.common.Bar
@@ -73,6 +83,7 @@ import com.perkus.imagoedit.ui.common.MenuList
 import com.perkus.imagoedit.ui.common.Popover
 import com.perkus.imagoedit.ui.common.anchored
 import com.perkus.imagoedit.ui.common.dismissOnPress
+import com.perkus.imagoedit.ui.common.doubleTapped
 import com.perkus.imagoedit.ui.common.rememberBounds
 import com.perkus.imagoedit.ui.common.trackBounds
 import com.perkus.imagoedit.ui.theme.BtnGray
@@ -124,7 +135,7 @@ private val LinkStyles = TextLinkStyles(SpanStyle(color = LinkBlue))
 
 /** Over the menu: the grid scroll is kept */
 @Composable
-fun SettingsScreen(onClose: () -> Unit) {
+fun SettingsScreen(uiTextSize: IntOption, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val context = LocalContext.current
     val settings = remember(context) { AppSettings(context) }
@@ -143,32 +154,51 @@ fun SettingsScreen(onClose: () -> Unit) {
             Column(Modifier.fillMaxSize()) {
                 Bar {
                     IconBtn(AppIcons.Cancel, onClick = onClose)
-                    AppTitle(Modifier.weight(1f))
+                    AppTitle()
+                    AppTitle(text = "${BuildConfig.VERSION_NAME} · $COPYRIGHT")
                 }
                 // No stretch overscroll: it resamples the layer, text pixels shift
-                Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), overscrollEffect = null).padding(16.dp), Arrangement.spacedBy(24.dp)) {
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(R.string.app_info), fontSize = 14.sp)
-                        DONATIONS.forEach { [ticker, address] -> CoinRow(ticker, address) { context.copyToClipboard(ticker, address) } }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), overscrollEffect = null).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                        LinkText(LinkAnnotation.Url(GITHUB_URL, LinkStyles), "GitHub")
+                        LinkText(LinkAnnotation.Url(TELEGRAM_URL, LinkStyles), "Telegram")
+                        val languageBounds = rememberBounds()
+                        Text(stringResource(R.string.language), Modifier.weight(1f), fontSize = 16.sp, textAlign = TextAlign.End)
+                        DialogButton("${language.second} ${language.third}", BtnGray, Modifier.trackBounds(languageBounds)) { languageMenu = languageBounds.rect }
                     }
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val languageBounds = rememberBounds()
-                            Text(stringResource(R.string.language), Modifier.weight(1f), fontSize = 16.sp)
-                            DialogButton("${language.second} ${language.third}", BtnGray, Modifier.trackBounds(languageBounds)) { languageMenu = languageBounds.rect }
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                        Text(stringResource(R.string.ui_text_size), Modifier.doubleTapped(uiTextSize) { uiTextSize.value = uiTextSize.default }, fontSize = 16.sp)
+                        // Keep pointer input stable while the surrounding font scale changes.
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density)) {
+                            AppSlider(
+                                uiTextSize.value,
+                                { if (it != uiTextSize.value) uiTextSize.value = it },
+                                uiTextSize.range,
+                                Modifier.weight(1f).height(32.dp)
+                            )
                         }
-                        HorizontalDivider()
-                        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                            SwitchRow(stringResource(R.string.vibration), vibration, Modifier.weight(1f)) { vibration = it; settings.vibration = it }
-                            SwitchRow(stringResource(R.string.sounds), sounds, Modifier.weight(1f)) { sounds = it; Feedback.sounds = it }
-                        }
-                        HorizontalDivider()
-                        Text("${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME} · $COPYRIGHT", fontSize = 14.sp)
+                        SwitchRow(stringResource(R.string.vibration), vibration) { vibration = it; settings.vibration = it }
+                        SwitchRow(stringResource(R.string.sounds), sounds) { sounds = it; Feedback.sounds = it }
+                    }
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         LinkText(LinkAnnotation.Clickable("license", LinkStyles) { showLicense = true }, LICENSE_NAME, "${stringResource(R.string.license)} ")
                         LinkText(LinkAnnotation.Clickable("notices", LinkStyles) { showNotices = true }, stringResource(R.string.third_party))
-                        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                            LinkText(LinkAnnotation.Url(GITHUB_URL, LinkStyles), "GitHub")
-                            LinkText(LinkAnnotation.Url(TELEGRAM_URL, LinkStyles), "Telegram")
+                    }
+                    HorizontalDivider()
+                    var expanded by remember { mutableStateOf(false) }
+                    val angle = animateFloatAsState(if (expanded) 0f else 180f, label = "supportChevron")
+                    Row(
+                        Modifier.align(Alignment.CenterHorizontally).clickable(interactionSource = null, indication = null) { expanded = !expanded }.padding(8.dp),
+                        Arrangement.spacedBy(8.dp), Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.support_developer), fontSize = 16.sp)
+                        Icon(AppIcons.ChevronUp, null, Modifier.size(24.dp).graphicsLayer { rotationZ = angle.value })
+                    }
+                    AnimatedVisibility(expanded) {
+                        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                            DONATIONS.forEach { [ticker, address] -> CoinRow(ticker, address) { context.copyToClipboard(ticker, address) } }
                         }
                     }
                 }
@@ -223,9 +253,9 @@ private fun CoinRow(ticker: String, address: String, onCopy: () -> Unit) =
     }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) =
-    Row(modifier.toggleable(checked, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), fontSize = 16.sp)
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) =
+    Row(Modifier.toggleable(checked, onValueChange = onChange), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Text(label, fontSize = 16.sp)
         AppSwitch(checked)
     }
 
