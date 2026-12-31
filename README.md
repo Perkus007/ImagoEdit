@@ -26,7 +26,6 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - [Where files are stored](#where-files-are-stored)
 - [Known limitations](#known-limitations)
 - [How it works](#how-it-works)
-- [Project structure](#project-structure)
 - [Contributing](#contributing)
 - [Third-party](#third-party)
 - [License](#license)
@@ -181,15 +180,15 @@ through Android's MediaStore, keeping older files intact. Images also appear in 
 | Format | Quality  | Compression                    | Chroma at 100 % / below | Transparency |
 |--------|----------|--------------------------------|-------------------------|--------------|
 | PNG    | —        | lossless                       | —                       | yes          |
-| JPEG   | 10–100 % | lossy                          | 4:4:4 / 4:2:0           | no, white background |
+| JPEG   | 10–100 % | lossy even at 100 %            | chosen by Android       | no, white background |
 | WebP   | 10–100 % | lossless at 100 %, else lossy  | —                       | yes          |
-| AVIF   | 10–100 % | always lossy                   | 4:4:4 / 4:2:0           | yes          |
+| AVIF   | 10–100 % | always lossy                   | 4:4:4 / automatic       | yes          |
 | PSD    | —        | lossless (RLE)                 | —                       | yes          |
 
-- The image keeps its color space (for example Display P3). JPEG, WebP and PSD embed its ICC profile
-- A fully opaque image is written without an alpha channel: smaller and faster
-- JPEG uses libjpeg-turbo and WebP uses libwebp, both built from source. The Android encoders
-  only take a quality value: their JPEG is always 4:2:0 and their WebP runs at medium effort
+- To export a WebP image without losing detail, set the quality slider to **100 %**.
+  At 10–99 %, WebP uses lossy compression and still supports transparency.
+- Android handles color profiles for JPEG and WebP. ImagoEdit embeds the canvas ICC profile in PSD files.
+- Fully opaque images are exported without an alpha channel.
 - PSD is exported as 8-bit RGB with PackBits RLE compression, preserving layers, visibility,
   opacity, blend modes, eraser raster masks and a white-matted composite preview (layers with
   brush strokes are flattened with their masks into layer pixels)
@@ -300,7 +299,9 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
 - **Project saving.** ImagoEdit writes layer data before replacing `project.json` and keeps a temporary
   backup of the previous metadata. If saving is interrupted, ImagoEdit checks the files when
   loading the project list and can restore a valid backup.
-- **Native encoders**: C code in `app/src/main/cpp`, called through JNI.
+- **Image export.** ImagoEdit uses Android’s `Bitmap.compress()` for JPEG, WebP and PNG.
+  For WebP, it selects `WEBP_LOSSLESS` at 100 % quality and `WEBP_LOSSY` below 100 %.
+  AVIF export uses `avif-coder`.
 
 ## Contributing
 
@@ -312,9 +313,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for translation guidelines, pull requests
 To report a vulnerability privately, follow the [security policy](SECURITY.md).
 
 ## Third-party
-- [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo) — IJG, BSD-3-Clause, zlib.
-  This software is based in part on the work of the Independent JPEG Group.
-- [libwebp](https://chromium.googlesource.com/webm/libwebp) — BSD-3-Clause
 - [avif-coder](https://github.com/awxkee/avif-coder) — MIT (bundles libavif, dav1d — BSD-2-Clause; libyuv — BSD-3-Clause; Eigen — MPL-2.0; Rust codecs — Apache-2.0)
 - AndroidX / Jetpack Compose — Apache-2.0
 - Fonts: Caveat, Handjet, Tiny5 — SIL OFL 1.1; Roboto Slab — Apache-2.0

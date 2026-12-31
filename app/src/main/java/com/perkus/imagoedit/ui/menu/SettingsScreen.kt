@@ -111,8 +111,7 @@ private const val LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
 
 // Third-party code, fonts and icons in the APK: their notices ship with the binary (texts: res/values/licenses.xml)
 private val NOTICES = listOf(
-    "libjpeg-turbo" to R.string.notice_libjpeg_turbo,
-    "libwebp, libyuv" to R.string.notice_bsd3,
+    "libyuv" to R.string.notice_bsd3,
     "libavif" to R.string.notice_libavif,
     "dav1d" to R.string.notice_dav1d,
     "avif-coder" to R.string.notice_avif_coder,

@@ -264,5 +264,6 @@ internal inline fun <T> Bitmap.withLanczosPixels(block: (Bitmap) -> T): T {
 /** Level of the smallest copy downscaled ≤ 2× at [k] px per original px */
 fun levelFor(k: Float) = if (k >= 1f) 0 else floor(log2(1f / k)).toInt()
 
-/** Lossless: the file decodes exactly to these pixels */
-fun Bitmap.writePng(out: OutputStream) { if (!compress(Bitmap.CompressFormat.PNG, 100, out)) throw IOException("PNG encode failed") }
+internal fun Bitmap.writeCompressed(out: OutputStream, format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG, quality: Int = 100) {
+    if (!compress(format, quality, out)) throw IOException("$format encode failed")
+}

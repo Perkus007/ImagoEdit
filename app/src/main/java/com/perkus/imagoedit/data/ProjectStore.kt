@@ -360,7 +360,7 @@ class ProjectStore(app: Application) {
     /** [out] becomes the layer's pixels as is (its PNG decodes exactly to them); [orient] — how it lies in [rect]. Visible, 100% */
     internal fun writeLayer(out: Bitmap, rect: Rect, orient: Int = 0): Pair<Layer, Bitmap> {
         val name = stagedName("png")
-        staging.publish(name) { out.writePng(it) }
+        staging.publish(name) { out.writeCompressed(it) }
         return Layer(name, x = rect.left, y = rect.top, w = rect.width(), h = rect.height(), orient = orient) to out
     }
 
@@ -408,7 +408,7 @@ class ProjectStore(app: Application) {
             }
             val dir = checkNotNull(dirOf(p.id))
             dir.file(THUMB)?.let(dir::delete)
-            dir.publish(THUMB) { check(thumb.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it)) }
+            dir.publish(THUMB) { thumb.writeCompressed(it, Bitmap.CompressFormat.WEBP_LOSSLESS) }
         } finally { thumb.recycle() }
     }
 }

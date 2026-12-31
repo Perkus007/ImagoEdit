@@ -2,18 +2,11 @@
 
 ImagoEdit is licensed under GPL-3.0-or-later (see [LICENSE](LICENSE)). It includes the third-party software, fonts and icons listed below, under their own licenses. The same notices are shown in the app: Settings → Third-party licenses.
 
-## libjpeg-turbo
+## libyuv
 
-Downloaded and built from source by CMake (`app/src/main/cpp/CMakeLists.txt`). Licenses: IJG License, Modified (3-clause) BSD License, zlib License — https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/LICENSE.md
-
-This software is based in part on the work of the Independent JPEG Group.
-
-## libwebp, libyuv
-
-libwebp is downloaded and built from source by CMake; libyuv is bundled in avif-coder.
+ImagoEdit includes libyuv through avif-coder.
 
 ```text
-Copyright (c) 2010, Google Inc. All rights reserved.
 Copyright 2011 The LibYuv Project Authors. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without

@@ -2,6 +2,7 @@ package com.perkus.imagoedit.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Bitmap.CompressFormat
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorSpace
@@ -13,7 +14,6 @@ import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import android.webkit.MimeTypeMap
 import android.os.Environment
-import androidx.annotation.Keep
 import androidx.core.graphics.createBitmap
 import com.radzivon.bartoshyk.avif.coder.AvSpeed
 import com.radzivon.bartoshyk.avif.coder.AvifChromaSubsampling
@@ -36,11 +36,7 @@ enum class ExportFormat(val label: String, val ext: String, val mime: String, va
     PSD("PSD", "psd", "image/vnd.adobe.photoshop", false)
 }
 
-/** AVIF is always lossy: avif-coder's lossless mode writes a YCgCo matrix Samsung's decoder can't open. [fullChroma] — 4:4:4 for JPEG and AVIF, below 100% 4:2:0 */
-data class ExportSettings(val format: ExportFormat = ExportFormat.PNG, val quality: Int = 100) {
-    val lossless get() = !format.hasQuality || (format == ExportFormat.WEBP && quality == 100)
-    val fullChroma get() = quality == 100
-}
+data class ExportSettings(val format: ExportFormat = ExportFormat.PNG, val quality: Int = 100)
 
 data class PublishedExport(val uri: Uri, val displayName: String)
 class ExportError(val format: ExportFormat, cause: Throwable) : RuntimeException(cause)
@@ -84,21 +80,13 @@ private fun ProjectStore.composite(p: Project, fmt: ExportFormat): Bitmap {
     }
 }
 
-/** WebP defaults to sRGB without ICC and recycles the bitmap after copying its pixels. */
-@Keep
-private object Encoders {
-    init { System.loadLibrary("imagoedit") }
-    external fun jpeg(bitmap: Bitmap, quality: Int, fullChroma: Boolean, icc: ByteArray, fd: Int)
-    external fun webp(bitmap: Bitmap, quality: Int, lossless: Boolean, icc: ByteArray?, fd: Int)
-}
-
 private fun Bitmap.writeExportPng(out: OutputStream) {
     val srgb = colorSpace?.isSrgb == true
     val header = ByteBuffer.allocate(8)
     var remaining = 8L // PNG signature, then chunk payload + CRC
     var keep = true
     var type = ""
-    writePng(object : OutputStream() {
+    writeCompressed(object : OutputStream() {
         private val single = ByteArray(1)
         override fun write(b: Int) {
             single[0] = b.toByte()
@@ -198,22 +186,18 @@ fun ProjectStore.exportImage(ctx: Context, p: Project, s: ExportSettings, checkA
         val bmp = if (fmt == ExportFormat.PSD) null else composite(p, fmt)
         try {
             checkActive()
-            if (fmt == ExportFormat.JPEG || fmt == ExportFormat.WEBP) {
-                val pixels = checkNotNull(bmp)
-                (resolver.openFileDescriptor(uri, "w") ?: throw IOException(EXPORT_PATH)).use { fd ->
-                    if (fmt == ExportFormat.JPEG) Encoders.jpeg(pixels, s.quality, s.fullChroma, pixels.icc(), fd.fd)
-                    else Encoders.webp(pixels, s.quality, s.lossless, if (pixels.colorSpace?.isSrgb == true) null else pixels.icc(), fd.fd)
-                }
-            } else {
-                (resolver.openOutputStream(uri, "w") ?: throw IOException(EXPORT_PATH)).buffered(IO_BUFFER).use { out ->
-                    when (fmt) {
-                        ExportFormat.PSD -> writePsd(p, out, ctx.cacheDir)
-                        ExportFormat.PNG -> checkNotNull(bmp).writeExportPng(out)
-                        ExportFormat.AVIF -> out.write(Coder().encodeAvif(checkNotNull(bmp), options = AvifEncodingOptions(
-                            quality = s.quality, preciseMode = PreciseMode.LOSSY, speed = AvSpeed.SLOW,
-                            chromaSubsampling = if (s.fullChroma) AvifChromaSubsampling.YUV444 else AvifChromaSubsampling.AUTO
-                        )).also { check(it.isNotEmpty()) })
-                    }
+            (resolver.openOutputStream(uri, "w") ?: throw IOException(EXPORT_PATH)).buffered(IO_BUFFER).use { out ->
+                when (fmt) {
+                    ExportFormat.PSD -> writePsd(p, out, ctx.cacheDir)
+                    ExportFormat.PNG -> checkNotNull(bmp).writeExportPng(out)
+                    ExportFormat.JPEG -> checkNotNull(bmp).writeCompressed(out, CompressFormat.JPEG, s.quality)
+                    ExportFormat.WEBP -> checkNotNull(bmp).writeCompressed(out,
+                        if (s.quality == 100) CompressFormat.WEBP_LOSSLESS else CompressFormat.WEBP_LOSSY, s.quality)
+                    // Samsung decoders may reject avif-coder's lossless YCgCo matrix.
+                    ExportFormat.AVIF -> out.write(Coder().encodeAvif(checkNotNull(bmp), options = AvifEncodingOptions(
+                        quality = s.quality, preciseMode = PreciseMode.LOSSY, speed = AvSpeed.SLOW,
+                        chromaSubsampling = if (s.quality == 100) AvifChromaSubsampling.YUV444 else AvifChromaSubsampling.AUTO
+                    )).also { check(it.isNotEmpty()) })
                 }
             }
         } finally { bmp?.recycle() }

@@ -16,7 +16,7 @@ android {
     }
     externalNativeBuild {
         cmake {
-            path = file("src/main/cpp/CMakeLists.txt") // собственные кодировщики JPEG и WebP (libjpeg-turbo, libwebp), попиксельные циклы кистей
+            path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
         }
     }
