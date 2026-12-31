@@ -9,9 +9,9 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 **[Download the latest APK](https://github.com/Perkus007/ImagoEdit/releases/latest)** · Select the `.apk` file under **Assets**.
 
 - Up to **100 MP** canvases, **16 000 px** per side.
-- Layers with blend modes, selections, drawing, clone stamp, healing brush, eraser, blur brush, text, opacity transition.
-- Image corrections and effects: brightness, contrast, sharpness, grain, saturation, temperature, shadows/highlights, levels, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and more.
-- Export to **PNG, JPEG, WebP, AVIF**
+- Layers with blend modes; Area selection with multiple modes; Drawing; Clone stamp; Healing brush; Eraser; Blur brush; Adding text; Transparency transitions; Cropping; Fill; Stroke; Resizing; Moving layers on the canvas; Layer warping; and other tools.
+- Image corrections and effects: brightness, contrast, sharpness, grain, saturation, temperature, shadows/highlights, levels, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and other things.
+- Export to **PNG**, as well as **JPEG**, **WebP**, and **AVIF** with quality settings**
 - **PSD** import and export.
 
 ![Editor with layers. Certain interface menus](docs/screenshots/editor.webp)
@@ -63,16 +63,13 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 ## Features
 
 ### Projects
-- Tap the funnel icon in the main menu’s top bar to sort projects by last edit date, name or total file size in either direction. The app remembers your choice.
+- Tap the funnel icon in the main menu’s top bar to sort projects by last edit date, name or total file size in either direction.
 - New project with a set canvas size (aspect-ratio lock), or a project made from an image.
 - **Import as is** adds one or more images to a new or existing project, each on its own layer.
 - **Import with reduced resolution** lets you resize a single image before import while keeping its aspect ratio.
-- **Import folder** adds images from the selected folder to a new or existing project in natural filename order (2 before 10). It skips subfolders and PSD files.
-  You can track progress and stop the scan or import early.
-- Import and export PSD files (layers, masks and blend modes).
+- **Import folder** adds images from the selected folder to a new or existing project. It skips subfolders and PSD files.
+- Import and export PSD files.
 - Opens images from other apps: **Open with** and **Share.**
-- Rename (tap the name) and delete several projects at once
-- On exit: **Save**, **Save a copy** or **Exit without saving.**
 - Automatic project saving in the event of a crash. Recovery upon restart.
 
 ### Layers
@@ -88,8 +85,18 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - Modes: new, add, subtract.
 - Menu: select all, deselect, select a layer's pixels, invert
 - **Transform selection**: expand or shrink the edge, blur, smooth the outline, move, scale and rotate the selection itself.
+- **Moving the selected area**: click in the center and drag in the desired direction.
 - Brushes, eraser, stamp, and paint fill within a selected area, including soft edges.
-- **Edit** menu: cut, copy, copy from all layers, paste (into the current or another project), clear, extract.
+
+### Edit menu
+ImagoEdit’s clipboard holds the last item you cut or copied. You can paste it into the same project or another one.
+
+- **Cut** copies the selected pixels to the clipboard and removes them from the active layer. Without a selection, it cuts the entire contents of the layer.
+- **Copy** copies the selected pixels or the entire active layer if there’s no selection. The original stays unchanged. The layer’s opacity setting doesn’t affect the copy.
+- **Copy from visible layers** copies the selected area as it appears on the canvas, including layer opacity, masks and blend modes. Without a selection, it copies the combined image. Hidden layers are excluded.
+- **Paste** opens the **Move** tool with the clipboard contents on a new layer above the active one. The image keeps its original position if it fits on the canvas. Otherwise, it starts centered.
+- **Clear** removes the selected pixels or empties the active layer if there’s no selection. It keeps the layer and leaves the clipboard unchanged.
+- **Extract** keeps only the selected pixels on the active layer and removes everything outside the selection. It requires a selection.
 
 ### Painting and retouching
 - **Drawing**: size, hardness, flow, opacity.
@@ -123,12 +130,11 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - **Fill**: fills the selection with color, or the entire canvas when there is no selection.
   If the selection covers only part of the canvas, the fill is created on a separate layer
   directly above the selected layer. A whole-canvas fill is applied to the selected layer.
-- **Stroke**: the outline of a selection or the visible pixels of a layer.
-* *Confirming the stroke creates it on a separate layer directly above the selected layer.*
-* *The stroke can sit outside, inside, or centered on the outline.*
-* *Rectangles and drawn polygons have sharp stroke corners by default.*
-* *The corner toggle is available in Stroke mode for sharp-cornered rectangular images and selections.*
-* *In «rounded corners» mode, the corners of the stroke become rounded, while the thickness remains uniform around the entire perimeter.*
+- **Stroke**: outlines the selection or, if there’s no selection, the visible pixels of the active layer.
+  When you confirm, the stroke appears on a new layer directly above the active layer.
+  - **Position** — place the stroke inside, outside or centered on the outline.
+  - **Corners** — rectangles and drawn polygons have sharp corners by default.
+    For rectangular images and selections with sharp corners, you can round the stroke’s corners while keeping its width uniform.
 
 ### Transition
 - Fades the layer's opacity: **Linear** between two points, or **Radial** from the center of a circle or ellipse to its edge.
@@ -169,19 +175,21 @@ The guides invert the colors underneath them and disappear when you lift your fi
   A second finger on the click button acts as a touch at the pointer, with any tool.
 
 ### History and recovery
-- Undo/Redo for every edit.
+- Undo and redo edits during the current session. History depth adapts to available RAM
+  and the size of temporary files. See [Limits](#limits).
 - Autosave: 3 s after the last edit and when the app goes to the background.
   After a crash or a forced stop the app offers to restore the project
 
 ### Export
-Start an export from the project list. ImagoEdit saves each file to `Pictures/ImagoEdit/`
-through Android's MediaStore, keeping older files intact. Images also appear in the gallery.
+From the project list, open Export and select one or more projects. ImagoEdit saves each
+file to `Pictures/ImagoEdit/` through Android's MediaStore without overwriting existing files.
+Gallery apps can display exported files in formats they support.
 
 | Format | Quality  | Compression                    | Chroma sampling         | Transparency |
 |--------|----------|--------------------------------|-------------------------|--------------|
 | PNG    | —        | lossless                       | —                       | yes          |
 | JPEG   | 10–100 % | lossy even at 100 %            | chosen by Android       | no, white background |
-| WebP   | 10–100 % | lossless at 100 %, else lossy  | —                       | yes          |
+| WebP   | 10–100 % | lossless at 100 %, else lossy  | 4:2:0 at 10–99 %, no subsampling at 100 % | yes |
 | AVIF   | 10–100 % | lossy even at 100 %            | 4:4:4 at 90–100 %, 4:2:0 below 90 % | yes, lossless alpha |
 | PSD    | —        | lossless (RLE)                 | —                       | yes          |
 
@@ -189,13 +197,17 @@ through Android's MediaStore, keeping older files intact. Images also appear in 
   At 10–99 %, WebP uses lossy compression and still supports transparency.
 - For AVIF images with fine colored text or sharp color boundaries, choose **90 % or higher**
   to keep full color resolution. Transparency is preserved at every quality setting.
+- For sRGB images, ImagoEdit writes the standard `sRGB` chunk to PNG files. For other color
+  spaces, it keeps supported color metadata from Android's PNG encoder.
 - AVIF files use standard color metadata for sRGB. For other RGB color spaces, ImagoEdit
   embeds an ICC profile generated from the canvas color space.
 - Android handles color profiles for JPEG and WebP. ImagoEdit embeds the canvas ICC profile in PSD files.
-- Fully opaque images are exported without an alpha channel.
-- PSD is exported as 8-bit RGB with PackBits RLE compression, preserving layers, visibility,
-  opacity, blend modes, eraser raster masks and a white-matted composite preview (layers with
-  brush strokes are flattened with their masks into layer pixels)
+- ImagoEdit omits the alpha channel for fully opaque PNG, WebP and AVIF images.
+  PSD files always include an alpha channel.
+- ImagoEdit exports PSD files as 8-bit RGB with PackBits RLE compression and a white-matted
+  composite preview. It preserves layers, visibility, opacity and blend modes. Eraser masks
+  remain editable raster masks unless the layer contains brush strokes. In that case,
+  ImagoEdit applies the mask to the layer pixels.
 
 ### Interface
 - Landscape, full screen
@@ -205,7 +217,7 @@ through Android's MediaStore, keeping older files intact. Images also appear in 
   The app follows the system language, or uses the one set in Settings
 - Adjust the interface font size in **Settings → Font**.
 - Haptic feedback and sounds, each can be turned off
-- Double-tap a slider's name to reset it to its default
+- Double-tap a slider's name or its icon to reset it to its default
 - Settings → About: version, license, links, third-party licenses
 
 ## Limits
@@ -214,8 +226,10 @@ through Android's MediaStore, keeping older files intact. Images also appear in 
 |-------------------------------|-------|
 | Canvas side                   | 4 – 16 000 px |
 | Canvas area                   | up to 100 MP. Above 25 MP it depends on the device |
-| Undo steps                    | 200 light edits (strokes, selection, visibility, order…) and 25 heavy ones (adding an image, paste, scaling or rotating a layer, crop, canvas resize, merge) |
-| Undo memory for strokes and masks | 1/24 of the device RAM, from 100 to 300 MB. Beyond it the oldest steps are dropped |
+| Undo and Redo combined | Up to 200 light edits (such as visibility or selection changes) and 100 heavy edits that introduce new image files (such as importing, pasting or merging layers) |
+| History storage | Up to 1 GB of temporary files kept solely for Undo and Redo |
+| History RAM for brush strokes, masks and feathered selections | A base budget of 1/24 of device RAM, bounded to 100–300 MB. It can drop below 100 MB when memory is low |
+| Undo and Redo image cache | Up to 100 MB of RAM. Evicted images reload from disk when needed |
 | Export quality                | 10–100 % |
 
 Images over the canvas limits can't be imported as is: the app offers to reduce their resolution first.
@@ -274,8 +288,8 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
 
 ## Known limitations
 - Android 11 can't read AVIF, so AVIF images can't be imported there. Export works, opening the result again doesn't. Android 12+ is fine
-- AVIF files above 4K may not open on some phones
-- Undo history is kept only in memory. It is cleared when the project is closed
+- AVIF files with a side resolution greater than 4096px or 25MP may not open on some devices.
+- Closing a project clears its Undo and Redo history. Autosave restores the project without its history.
 - Large images can still exceed available memory during import, editing or export.
 - Landscape only
 
@@ -293,6 +307,10 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
 - **Non-destructive strokes**: the eraser writes a mask and brushes write a patch over the layer,
   both in 256×256 tiles with copy-on-write. Layer pixels stay unchanged, and Undo steps share tiles,
   so a stroke costs only the tiles it touched
+- **Adaptive history.** Undo and Redo share the same budgets. Shared files and tiles count only
+  once, and resources used by the current project are excluded. When RAM runs low, the editor
+  shrinks the image cache first, then drops older steps that hold extra data. It tries to keep
+  20 steps, but large edits or limited resources can leave fewer.
 - **Healing brush**: solves the Poisson equation per color channel with a multigrid solver
 - **Layer memory.** Keeping all full-resolution layers in RAM uses more memory but lets you switch layers
   without waiting for images or thumbnails to reload.

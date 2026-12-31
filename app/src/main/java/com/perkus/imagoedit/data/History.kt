@@ -1,61 +1,133 @@
 package com.perkus.imagoedit.data
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.mutableStateListOf
 
-private const val MAX_LIGHT_CHECKPOINTS = 200 // лёгкие шаги Undo: без новых файлов изображения, почти бесплатны
-private const val MAX_HEAVY_CHECKPOINTS = 25 // тяжёлые шаги Undo (фото, вставка, запекание, слияние): каждый держит свой файл пикселей; только RAM
-private const val TILE_UNDO_RAM_SHARE = 24 // RAM тайлов и мягких краёв, что держит только история: 1/24 RAM устройства; сверх — отрезаются старейшие, последний шаг остаётся
-private const val MIN_TILE_UNDO_BYTES = 4L * SAFE_PIXELS // ≥ 100 МБ
-private const val MAX_TILE_UNDO_BYTES = 12L * SAFE_PIXELS // ≤ 300 МБ
+private const val MAX_LIGHT_CHECKPOINTS = 200
+private const val MAX_HEAVY_CHECKPOINTS = 100
+private const val PREFERRED_DEPTH = 20
+private const val MAX_DISK_BYTES = 1_000_000_000L
 
-/** Checkpoints are Project snapshots taken before an edit (cheap: everything immutable, files never overwritten); the current state moves to Redo on Undo. Main thread only */
-class History(ram: Long) {
-    private val maxTileBytes = (ram / TILE_UNDO_RAM_SHARE).coerceIn(MIN_TILE_UNDO_BYTES, MAX_TILE_UNDO_BYTES)
-
-    // Weight travels with the snapshot between Undo and Redo; [bytes] — tiles freed with the step (bytesBeyond)
-    private class Checkpoint(val state: Project, val heavy: Boolean, var bytes: Long)
+/** Main thread. Reference counts include the live state, so travel only changes what's deducted. */
+class History(private val tiles: Map<String, Tiles>, private val stagedSizes: Map<String, Long>) {
+    private class Checkpoint(val state: Project, val heavy: Boolean)
 
     private val past = mutableStateListOf<Checkpoint>()
     private val future = mutableStateListOf<Checkpoint>()
+    private val files = HashMap<String, Int>()
+    private val pixels = HashMap<Bitmap, Int>()
+    private val livePixels = HashSet<Bitmap>()
+    private var live: Project? = null
+    private var totalBytes = 0L
+    private var liveBytes = 0L
+    private var liveFiles = emptySet<String>()
 
     val canUndo get() = past.isNotEmpty()
     val canRedo get() = future.isNotEmpty()
-
     val snapshots: List<Project> get() = (past + future).map { it.state }
+    val ramBytes get() = totalBytes - liveBytes
+    val retainedFiles: Set<String> get() = files.keys
 
-    /** Heavy = [after] has an image file [before] lacks. Over a limit → trimmed from the oldest end, never this edit; a light step dropped over its limit merges
-    into the previous one. Returns the dropped snapshots: the Redo branch and the evicted */
-    fun record(before: Project, after: Project, bytes: Long): List<Project> {
+    private fun <T> HashMap<T, Int>.adjust(key: T, delta: Int): Boolean {
+        val old = this[key] ?: 0
+        val count = old + delta
+        if (count == 0) remove(key) else put(key, count)
+        return old == 0 || count == 0
+    }
+
+    private fun track(state: Project, delta: Int, names: Collection<String> = state.layers.files()) {
+        fun count(bitmap: Bitmap) {
+            if (pixels.adjust(bitmap, delta)) totalBytes += delta.toLong() * bitmap.allocationByteCount
+        }
+        for (name in names) {
+            if (files.adjust(name, delta)) tiles[name]?.mutableTiles?.forEach(::count)
+        }
+        state.selection?.feather?.alpha?.let(::count)
+    }
+
+    private fun current(state: Project, add: Boolean) {
+        val names = state.layers.files().toHashSet()
+        if (add) track(state, 1, names)
+        val alpha = state.selection?.feather?.alpha
+        if (names != liveFiles || alpha !== live?.selection?.feather?.alpha) {
+            livePixels.clear()
+            for (name in names) tiles[name]?.mutableTiles?.toCollection(livePixels)
+            alpha?.let(livePixels::add)
+            liveBytes = livePixels.sumOf { it.allocationByteCount.toLong() }
+        }
+        liveFiles = names
+        live = state
+    }
+
+    fun record(after: Project): List<Project> {
+        val before = live
+        current(after, add = true)
+        if (before == null) return emptyList()
         val dropped = future.mapTo(ArrayList()) { it.state }
         future.clear()
-        val files = before.layers.mapNotNullTo(HashSet()) { it.file }
-        past.add(Checkpoint(before, heavy = after.layers.any { it.file != null && it.file !in files }, bytes))
-        var heavy = past.count { it.heavy }
-        var held = past.sumOf { it.bytes }
-        while (past.size > 1 && (heavy > MAX_HEAVY_CHECKPOINTS || held > maxTileBytes)) {
-            val oldest = past.removeAt(0)
-            dropped.add(oldest.state)
-            if (oldest.heavy) heavy--
-            held -= oldest.bytes
+        val images = before.layers.mapNotNullTo(HashSet()) { it.file }
+        past.add(Checkpoint(before, after.layers.any { it.file != null && it.file !in images }))
+        val heavy = past.count { it.heavy }
+        if (heavy > MAX_HEAVY_CHECKPOINTS) {
+            repeat(past.indexOfFirst { it.heavy } + 1) { dropped.add(past.removeAt(0).state) }
+        } else if (past.size - heavy > MAX_LIGHT_CHECKPOINTS) {
+            dropped.add(past.removeAt(past.indexOfFirst { !it.heavy }).state)
         }
-        while (past.size - heavy > MAX_LIGHT_CHECKPOINTS) {
-            val k = past.indexOfFirst { !it.heavy }
-            val c = past.removeAt(k)
-            if (k > 0) past[k - 1].bytes += c.bytes
-            dropped.add(c.state)
-        }
+        dropped.forEach { track(it, -1) }
         return dropped
     }
 
     fun peek(back: Boolean) = (if (back) past else future).lastOrNull()?.state
 
-    // Separate from [peek]: history changes only once the target's pixels are loaded
-    fun step(back: Boolean, now: Project) {
+    fun step(back: Boolean) {
         val from = if (back) past else future
         val to = if (back) future else past
         val c = from.removeAt(from.lastIndex)
-        to.add(Checkpoint(now, c.heavy, c.bytes))
+        to.add(Checkpoint(checkNotNull(live), c.heavy))
+        current(c.state, add = false)
     }
 
-    fun clear(): List<Project> = snapshots.also { past.clear(); future.clear() }
+    fun trim(maxRam: Long, preferredRam: Long = maxRam): List<Project> {
+        var disk = files.keys.sumOf { if (it in liveFiles) 0L else stagedSizes[it] ?: 0L }
+        val dropped = ArrayList<Project>()
+        var undo = 0
+        var redo = 0
+        while (true) {
+            val overRam = ramBytes > (if (past.size + future.size <= PREFERRED_DEPTH) preferredRam else maxRam)
+            val overDisk = disk > MAX_DISK_BYTES
+            if (!overRam && !overDisk) break
+            val back = past.size - undo >= future.size - redo
+            val branch = if (back) past else future
+            val index = if (back) undo else redo
+            val state = branch.getOrNull(index)?.state ?: break
+            val names = state.layers.files()
+            val alpha = state.selection?.feather?.alpha
+            val holdsEdge = overRam && alpha != null && alpha !in livePixels
+            val holdsFile = names.any { name ->
+                name !in liveFiles && ((overDisk && stagedSizes[name] != null) ||
+                    (overRam && tiles[name]?.mutableTiles?.any { it !in livePixels } == true))
+            }
+            if (!holdsEdge && !holdsFile) {
+                if (back) undo++ else redo++
+                continue
+            }
+            branch.removeAt(index)
+            track(state, -1, names)
+            for (name in names) if (name !in files) disk -= stagedSizes[name] ?: 0L
+            dropped.add(state)
+        }
+        return dropped
+    }
+
+    fun clear() {
+        past.clear()
+        future.clear()
+        files.clear()
+        pixels.clear()
+        livePixels.clear()
+        liveFiles = emptySet()
+        live = null
+        totalBytes = 0L
+        liveBytes = 0L
+    }
 }

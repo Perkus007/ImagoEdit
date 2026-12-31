@@ -1,5 +1,6 @@
 package com.perkus.imagoedit
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.ContentResolver
 import android.content.Context
@@ -46,7 +47,6 @@ import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.Tiles
 import com.perkus.imagoedit.data.TooLarge
 import com.perkus.imagoedit.data.bake
-import com.perkus.imagoedit.data.bytesBeyond
 import com.perkus.imagoedit.data.centered
 import com.perkus.imagoedit.data.cleared
 import com.perkus.imagoedit.data.exportImage
@@ -194,7 +194,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val saved get() = editing?.let { (id) -> projects.any { it.id == id } } ?: false
 
-    private val history = History(store.ram)
+    private val history = History(tiles, store.stagedSizes)
+    private val maxHistoryRam = (store.ram / 24).coerceIn(4L * SAFE_PIXELS, 12L * SAFE_PIXELS)
+    private var memoryCheck: Job? = null
     val canUndo get() = history.canUndo
     val canRedo get() = history.canRedo
 
@@ -235,7 +237,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!hasAccess || busy || baking > 0 || (recovered != null && tag != "recovery")) return
         operation = tag
         viewModelScope.launch {
-            withContext(dispatcher) { runCatching(work) }
+            withContext(dispatcher) {
+                runCatching {
+                    if (parked.size() > 0 && memoryHeadroom() < PARKED_BYTES) parked.evictAll()
+                    work()
+                }
+            }
                 .mapCatching(onOk)
                 .onFailure { reportFailure(tag, it) }
             operation = null
@@ -289,6 +296,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onResume() {
         if (!hasAccess) return refreshAccess()
+        checkHistoryMemory()
         viewModelScope.launch {
             val valid = withContext(io) { runCatching { ProjectTree.verifyRoot() }.isSuccess }
             if (!valid && hasAccess) refreshAccess()
@@ -434,7 +442,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun openProject(p: Project, restoring: Boolean) = runBusy(io, if (restoring) "recovery" else "open", { store.loadLayers(p).let { it to store.loadTiles(p, it) } }) { [bitmaps, ts] ->
         if (restoring) recovered = null
         ts.forEach { tiles[it.id] = it }
-        show(p, bitmaps.map { it?.asImageBitmap() })
+        edit(p, bitmaps.map { it?.asImageBitmap() })
     }
 
     /** Enters the list only after "Exit and save" */
@@ -443,7 +451,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun createProject(width: Int, height: Int, layers: List<Layer>, images: List<ImageBitmap?>) {
-        show(Project(System.currentTimeMillis(), uniqueName(), width, height, layers = layers), images)
+        edit(Project(System.currentTimeMillis(), uniqueName(), width, height, layers = layers), images)
     }
 
     private fun createFromImages(images: List<Pair<Layer, Bitmap>>) {
@@ -501,6 +509,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun importMultiple(resolver: ContentResolver, queue: ImageImportQueue) {
+        parked.evictAll()
         importQueue = queue
         val newProject = editing == null
         viewModelScope.launch {
@@ -576,7 +585,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runBusy(io, "importPsd", { store.importPsd(resolver, uri) }) { r ->
             r.tiles.forEach { tiles[it.id] = it }
             val name = uniqueName(r.suggestedName)
-            show(r.project.copy(name = name), r.bitmaps.map { it?.asImageBitmap() })
+            edit(r.project.copy(name = name), r.bitmaps.map { it?.asImageBitmap() })
         }
     }
 
@@ -601,7 +610,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             store.saveRecovery(null)
         }) {
             if (next != null) projects = listOf(next) + projects.filterNot { it.id == next.id }
-            val session = (history.clear() + old).flatMapTo(HashSet()) { it.layers.files() }
+            val session = history.retainedFiles.toHashSet()
+            history.clear()
+            memoryCheck?.cancel()
             pending?.layer?.file?.let { session += it }
             session.addAll(doomed)
             clip?.first?.file?.let { session.remove(it) }
@@ -1073,18 +1084,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         forEachLayerBitmap(now) { file, bitmap -> have[file] = bitmap.asAndroidBitmap() }
         val need = target.layers.mapNotNull { it.file }
         need.forEach { f -> if (f !in have) parked[f]?.let { have[f] = it } }
-        val go = { bitmaps: List<Bitmap?> -> history.step(back, now); show(target, bitmaps.map { it?.asImageBitmap() }) }
+        val go = { bitmaps: List<Bitmap?> -> edit(target, bitmaps.map { it?.asImageBitmap() }, back) }
         if (need.all { it in have }) go(target.layers.map { it.file?.let(have::get) })
         else runBusy(io, "history", { store.loadLayers(target, have) }, go)
-    }
-
-    /** Single entry for history edits (open/create/Undo/Redo go to show); once per completed edit. Its new rasters must be in [tiles] by then: a step weighs them */
-    private fun edit(p: Project, bitmaps: List<ImageBitmap?>) {
-        val before = editing ?: return
-        val edge = before.selection?.feather?.alpha?.takeIf { it !== p.selection?.feather?.alpha }?.allocationByteCount ?: 0
-        val dropped = history.record(before, p, tilesOf(before).bytesBeyond(tilesOf(p)) + edge)
-        show(p, bitmaps)
-        if (dropped.isNotEmpty()) release(dropped.flatMap { it.layers.files() })
     }
 
     private fun editLayer(i: Int, change: (Layer) -> Layer) {
@@ -1117,8 +1119,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Every displayed state passes here → autosaved */
-    private fun show(p: Project, bitmaps: List<ImageBitmap?>) {
+    /** New rasters must already be in [tiles]. Travel commits only after loading the target. */
+    private fun edit(p: Project, bitmaps: List<ImageBitmap?>, back: Boolean? = null) {
+        val dropped = if (back == null) history.record(p) else {
+            history.step(back)
+            emptyList()
+        }
         val used = p.layers.mapNotNullTo(HashSet()) { it.file }
         editing?.let { current ->
             forEachLayerBitmap(current) { file, bitmap ->
@@ -1129,6 +1135,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         editing = p
         layers = bitmaps
         autosave()
+        trimHistory(maxHistoryRam, dropped = dropped)
+        checkHistoryMemory()
+    }
+
+    private fun checkHistoryMemory() {
+        if (memoryCheck?.isActive != true && (parked.size() > 0 || history.ramBytes > 0)) {
+            memoryCheck = viewModelScope.launch {
+                delay(500.milliseconds)
+                val free = withContext(Dispatchers.Default) { memoryHeadroom() }
+                val reserve = (layers.maxOfOrNull { it?.asAndroidBitmap()?.allocationByteCount ?: 0 } ?: 0)
+                    .coerceIn(PARKED_BYTES / 2, PARKED_BYTES * 2)
+                val deficit = reserve - free
+                if (deficit <= 0) return@launch
+                val cache = parked.size()
+                parked.trimToSize((cache - deficit).coerceAtLeast(0).toInt())
+                if (operation == "history" || deficit <= cache || closing) return@launch
+                val limit = history.ramBytes + cache - deficit
+                trimHistory(limit.coerceAtLeast(0), (limit + reserve / 2).coerceIn(0L, maxHistoryRam))
+            }
+        }
+    }
+
+    private fun memoryHeadroom(): Long {
+        val info = ActivityManager.MemoryInfo().also(store.memory::getMemoryInfo)
+        return if (info.lowMemory) 0L else info.availMem - info.threshold
+    }
+
+    private fun trimHistory(limit: Long, preferred: Long = limit, dropped: List<Project> = emptyList()) {
+        val removed = dropped + history.trim(limit, preferred)
+        if (removed.isEmpty()) return
+        release(removed.flatMapTo(HashSet()) { it.layers.files() })
+        if (doomed.isNotEmpty() && autosaving == null && !closing && hasAccess) autosave()
     }
 
     /** Recovery file = the open session's unsaved state, written AUTOSAVE_DELAY_MS after the last change. While the dialog is pending it belongs to the interrupted session */
@@ -1152,13 +1190,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (flushRequested) return
         val gone = doomed.toList().also { doomed.clear() }
         val u = unsaved
-        write { saveRecovery(u?.first, u?.second.orEmpty()); discardStaged(gone) }
+        write {
+            saveRecovery(u?.first, u?.second.orEmpty())
+            discardStaged(gone)
+            if (u != null && u.second.isNotEmpty()) viewModelScope.launch {
+                if (u !== unsaved && operation != "history" && !closing && hasAccess) trimHistory(maxHistoryRam)
+            }
+        }
     }
 
     /** Files are immutable and live while any state references them. A staged one no state needs goes after the next recovery write (at once while the dialog is pending).
     Project (non-staging) files are left to save()'s pruning */
     private fun release(names: Collection<String>) {
-        val used = (history.snapshots + listOfNotNull(editing)).flatMapTo(HashSet()) { it.layers.files() }
+        val used = history.retainedFiles.toHashSet()
         pending?.layer?.file?.let { used += it }
         clip?.first?.file?.let { used += it }
         pending?.rest?.first?.let { used += listOfNotNull(it.mask, it.patch) }

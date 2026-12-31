@@ -317,12 +317,12 @@ internal fun built(id: String, w: Int, h: Int, tiles: Array<Bitmap?>): Tiles? {
     return Tiles(id, w, h, levels)
 }
 
-private val Tiles.everyTile get() = levels.asSequence().flatMap { it.asSequence() }.filterNotNull()
+internal val Tiles.mutableTiles get() = levels.asSequence().flatMap { it.asSequence() }.filterNotNull().filter { it.isMutable }
 
-/** RAM only these rasters' tiles hold beyond [others]: a history step's weight. Immutable shared tiles (cutOut) are free */
+/** Immutable shared tiles (cutOut) are free. */
 fun List<Tiles>.bytesBeyond(others: List<Tiles>): Long {
-    val kept = others.asSequence().flatMap { it.everyTile }.toHashSet()
-    return asSequence().flatMap { it.everyTile }.sumOf { if (kept.add(it) && it.isMutable) it.allocationByteCount.toLong() else 0L }
+    val kept = others.asSequence().flatMap { it.mutableTiles }.toHashSet()
+    return asSequence().flatMap { it.mutableTiles }.sumOf { if (kept.add(it)) it.allocationByteCount.toLong() else 0L }
 }
 
 /** Tiles of this bitmap lying at file px ([x0], [y0]) of a [w]×[h] layer, only where some px isn't transparent */

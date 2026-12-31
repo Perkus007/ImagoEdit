@@ -23,7 +23,9 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 private const val THUMB_SIDE = 384 // длинная сторона, px
@@ -64,6 +66,7 @@ class ProjectStore(app: Application) {
     internal val storage: StorageManager = app.getSystemService(StorageManager::class.java)
     private val root get() = ProjectTree.root
     private val staging get() = ProjectTree.staging
+    internal val stagedSizes = ConcurrentHashMap<String, Long>()
     internal var recorded: Project? = null
         private set
     private val thumbnails = HashMap<Long, ProjectTree.Entry>()
@@ -117,6 +120,9 @@ class ProjectStore(app: Application) {
             discardStaged(staging.all.map { it.name }.filterNot { it in keep })
             initialSweepCompleted = true
         }
+        stagedSizes.clear()
+        for (entry in staging.all) if (ProjectTree.managed(entry.name) && !entry.directory)
+            stagedSizes[entry.name] = entry.size ?: 0L
         recorded = recovered
         return recovered to projects
     }
@@ -205,9 +211,14 @@ class ProjectStore(app: Application) {
 
     fun stagedName(ext: String) = "${UUID.randomUUID()}.$ext"
 
+    private fun publish(name: String, write: (OutputStream) -> Unit) {
+        staging.publish(name, write)
+        stagedSizes[name] = checkNotNull(staging[name]?.size)
+    }
+
     internal fun stage(src: File, mime: String?): String {
         val name = stagedName(MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img")
-        staging.publish(name) { out -> src.inputStream().use { check(it.copyTo(out, IO_BUFFER) == src.length()) } }
+        publish(name) { out -> src.inputStream().use { check(it.copyTo(out, IO_BUFFER) == src.length()) } }
         return name
     }
 
@@ -234,10 +245,14 @@ class ProjectStore(app: Application) {
 
     /** Writes those not on disk yet: a file is needed only by a saved state */
     private fun writeTiles(tiles: List<Tiles>, origin: Long) = tiles.forEach { t ->
-        if (staging.file(t.id) == null && layersDir(origin)?.file(t.id) == null) staging.publish(t.id) { t.write(it) }
+        if (staging.file(t.id) == null && layersDir(origin)?.file(t.id) == null) publish(t.id) { t.write(it) }
     }
 
-    fun copyLayer(p: Project, name: String, dst: String) = staging.copy(layerFile(p.id, name), dst)
+    fun copyLayer(p: Project, name: String, dst: String) {
+        val source = layerFile(p.id, name)
+        staging.copy(source, dst)
+        stagedSizes[dst] = checkNotNull(source.size)
+    }
 
     /** [src] rendered by [t] into its canvas rect, its [mask] the same way. With a [patch] all is flattened into one file; a patch alone → a new one over the canvas.
     Returns the layer, its pixels and new rasters */
@@ -360,7 +375,7 @@ class ProjectStore(app: Application) {
     /** [out] becomes the layer's pixels as is (its PNG decodes exactly to them); [orient] — how it lies in [rect]. Visible, 100% */
     internal fun writeLayer(out: Bitmap, rect: Rect, orient: Int = 0): Pair<Layer, Bitmap> {
         val name = stagedName("png")
-        staging.publish(name) { out.writeCompressed(it) }
+        publish(name) { out.writeCompressed(it) }
         return Layer(name, x = rect.left, y = rect.top, w = rect.width(), h = rect.height(), orient = orient) to out
     }
 
@@ -368,6 +383,7 @@ class ProjectStore(app: Application) {
         val keep = recorded?.layers?.files().orEmpty().toSet()
         names.filter { ProjectTree.managed(it) && it !in keep }.forEach { name ->
             staging[name]?.takeUnless { it.directory }?.let(staging::delete)
+            stagedSizes.remove(name)
         }
     }
 
