@@ -190,13 +190,13 @@ Gallery apps can display exported files in formats they support.
 | PNG    | —        | lossless                       | —                       | yes          |
 | JPEG   | 10–100 % | lossy even at 100 %            | chosen by Android       | no, white background |
 | WebP   | 10–100 % | lossless at 100 %, else lossy  | 4:2:0 at 10–99 %, no subsampling at 100 % | yes |
-| AVIF   | 10–100 % | lossy even at 100 %            | 4:4:4 at 90–100 %, 4:2:0 below 90 % | yes, lossless alpha |
+| AVIF   | 10–100 % | lossy even at 100 %            | 4:4:4 at 90–100 %, 4:2:0 below 90 % | yes |
 | PSD    | —        | lossless (RLE)                 | —                       | yes          |
 
+- All formats that support transparency preserve the alpha channel losslessly at every quality setting.
 - To export a WebP image without losing detail, set the quality slider to **100 %**.
-  At 10–99 %, WebP uses lossy compression and still supports transparency.
 - For AVIF images with fine colored text or sharp color boundaries, choose **90 % or higher**
-  to keep full color resolution. Transparency is preserved at every quality setting.
+  to keep full color resolution.
 - For sRGB images, ImagoEdit writes the standard `sRGB` chunk to PNG files. For other color
   spaces, it keeps supported color metadata from Android's PNG encoder.
 - AVIF files use standard color metadata for sRGB. For other RGB color spaces, ImagoEdit
