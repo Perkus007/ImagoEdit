@@ -6,10 +6,13 @@ import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 
-/** Native pixel loops */
+/** Native image processing and export */
 @Keep
 internal object Kernels {
     init { System.loadLibrary("imagoedit") }
+
+    external fun writeAvif(bitmap: Bitmap, fd: Int, quality: Int, alpha: Boolean, icc: ByteArray?)
+    external fun aomLicense(): String
 
     external fun deform(src: Bitmap, dst: Bitmap, mesh: FloatBuffer, divisions: Int, left: Int, top: Int, step: Int, first: Int, end: Int)
 

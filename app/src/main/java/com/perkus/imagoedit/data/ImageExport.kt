@@ -15,11 +15,6 @@ import android.provider.MediaStore.MediaColumns
 import android.webkit.MimeTypeMap
 import android.os.Environment
 import androidx.core.graphics.createBitmap
-import com.radzivon.bartoshyk.avif.coder.AvSpeed
-import com.radzivon.bartoshyk.avif.coder.AvifChromaSubsampling
-import com.radzivon.bartoshyk.avif.coder.AvifEncodingOptions
-import com.radzivon.bartoshyk.avif.coder.Coder
-import com.radzivon.bartoshyk.avif.coder.PreciseMode
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -186,18 +181,18 @@ fun ProjectStore.exportImage(ctx: Context, p: Project, s: ExportSettings, checkA
         val bmp = if (fmt == ExportFormat.PSD) null else composite(p, fmt)
         try {
             checkActive()
-            (resolver.openOutputStream(uri, "w") ?: throw IOException(EXPORT_PATH)).buffered(IO_BUFFER).use { out ->
-                when (fmt) {
-                    ExportFormat.PSD -> writePsd(p, out, ctx.cacheDir)
-                    ExportFormat.PNG -> checkNotNull(bmp).writeExportPng(out)
-                    ExportFormat.JPEG -> checkNotNull(bmp).writeCompressed(out, CompressFormat.JPEG, s.quality)
-                    ExportFormat.WEBP -> checkNotNull(bmp).writeCompressed(out,
-                        if (s.quality == 100) CompressFormat.WEBP_LOSSLESS else CompressFormat.WEBP_LOSSY, s.quality)
-                    // Samsung decoders may reject avif-coder's lossless YCgCo matrix.
-                    ExportFormat.AVIF -> out.write(Coder().encodeAvif(checkNotNull(bmp), options = AvifEncodingOptions(
-                        quality = s.quality, preciseMode = PreciseMode.LOSSY, speed = AvSpeed.SLOW,
-                        chromaSubsampling = if (s.quality == 100) AvifChromaSubsampling.YUV444 else AvifChromaSubsampling.AUTO
-                    )).also { check(it.isNotEmpty()) })
+            fun stream() = (resolver.openOutputStream(uri, "w") ?: throw IOException(EXPORT_PATH)).buffered(IO_BUFFER)
+            when (fmt) {
+                ExportFormat.PSD -> stream().use { writePsd(p, it, ctx.cacheDir) }
+                ExportFormat.PNG -> stream().use { checkNotNull(bmp).writeExportPng(it) }
+                ExportFormat.JPEG -> stream().use { checkNotNull(bmp).writeCompressed(it, CompressFormat.JPEG, s.quality) }
+                ExportFormat.WEBP -> stream().use {
+                    val mode = if (s.quality == 100) CompressFormat.WEBP_LOSSLESS else CompressFormat.WEBP_LOSSY
+                    checkNotNull(bmp).writeCompressed(it, mode, s.quality)
+                }
+                ExportFormat.AVIF -> (resolver.openFileDescriptor(uri, "w") ?: throw IOException(EXPORT_PATH)).use {
+                    checkNotNull(bmp)
+                    Kernels.writeAvif(bmp, it.fd, s.quality, bmp.hasAlpha(), if (bmp.colorSpace?.isSrgb == true) null else bmp.icc())
                 }
             }
         } finally { bmp?.recycle() }

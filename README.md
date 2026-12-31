@@ -177,16 +177,20 @@ The guides invert the colors underneath them and disappear when you lift your fi
 Start an export from the project list. ImagoEdit saves each file to `Pictures/ImagoEdit/`
 through Android's MediaStore, keeping older files intact. Images also appear in the gallery.
 
-| Format | Quality  | Compression                    | Chroma at 100 % / below | Transparency |
+| Format | Quality  | Compression                    | Chroma sampling         | Transparency |
 |--------|----------|--------------------------------|-------------------------|--------------|
 | PNG    | —        | lossless                       | —                       | yes          |
 | JPEG   | 10–100 % | lossy even at 100 %            | chosen by Android       | no, white background |
 | WebP   | 10–100 % | lossless at 100 %, else lossy  | —                       | yes          |
-| AVIF   | 10–100 % | always lossy                   | 4:4:4 / automatic       | yes          |
+| AVIF   | 10–100 % | lossy even at 100 %            | 4:4:4 at 90–100 %, 4:2:0 below 90 % | yes, lossless alpha |
 | PSD    | —        | lossless (RLE)                 | —                       | yes          |
 
 - To export a WebP image without losing detail, set the quality slider to **100 %**.
   At 10–99 %, WebP uses lossy compression and still supports transparency.
+- For AVIF images with fine colored text or sharp color boundaries, choose **90 % or higher**
+  to keep full color resolution. Transparency is preserved at every quality setting.
+- AVIF files use standard color metadata for sRGB. For other RGB color spaces, ImagoEdit
+  embeds an ICC profile generated from the canvas color space.
 - Android handles color profiles for JPEG and WebP. ImagoEdit embeds the canvas ICC profile in PSD files.
 - Fully opaque images are exported without an alpha channel.
 - PSD is exported as 8-bit RGB with PackBits RLE compression, preserving layers, visibility,
@@ -301,7 +305,14 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
   loading the project list and can restore a valid backup.
 - **Image export.** ImagoEdit uses Android’s `Bitmap.compress()` for JPEG, WebP and PNG.
   For WebP, it selects `WEBP_LOSSLESS` at 100 % quality and `WEBP_LOSSY` below 100 %.
-  AVIF export uses `avif-coder`.
+- **AVIF export.** ImagoEdit calls libavif and libaom through JNI on `arm64-v8a`, `armeabi-v7a`,
+  `x86_64` and `x86`. The encoder can use all logical CPUs available to the app. It writes
+  the encoded data directly to the MediaStore file descriptor without copying the entire
+  file into a Java byte array.
+- **AVIF color encoding.** ImagoEdit uses the BT.709 matrix to convert RGB pixels to
+  full-range 8-bit Y′CbCr (0–255). For sRGB canvases, the file’s CICP metadata specifies
+  BT.709 color primaries and the sRGB transfer function. For other RGB canvases, ImagoEdit
+  embeds an ICC profile generated from the canvas color space.
 
 ## Contributing
 
@@ -313,12 +324,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for translation guidelines, pull requests
 To report a vulnerability privately, follow the [security policy](SECURITY.md).
 
 ## Third-party
-- [avif-coder](https://github.com/awxkee/avif-coder) — MIT (bundles libavif, dav1d — BSD-2-Clause; libyuv — BSD-3-Clause; Eigen — MPL-2.0; Rust codecs — Apache-2.0)
+- [libavif](https://github.com/AOMediaCodec/libavif) — BSD-2-Clause
+- [libaom](https://aomedia.googlesource.com/aom/) — BSD-2-Clause and AOMedia Patent License 1.0
 - AndroidX / Jetpack Compose — Apache-2.0
 - Fonts: Caveat, Handjet, Tiny5 — SIL OFL 1.1; Roboto Slab — Apache-2.0
 - Icons: [Lucide](https://lucide.dev) — ISC (some are derived from [Feather](https://github.com/feathericons/feather) — MIT)
 
-Full license texts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+See [third-party notices and license texts](THIRD_PARTY_NOTICES.md).
 
 ## License
 Copyright (C) 2026 Perkus

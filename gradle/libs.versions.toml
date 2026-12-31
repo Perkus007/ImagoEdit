@@ -5,7 +5,6 @@ exifInterface = "1.4.2"
 activityCompose = "1.13.0"
 kotlin = "2.5.0"
 composeBom = "2026.12.00"
-avifCoder = "3.0.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -15,7 +14,6 @@ androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", versi
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
-avif-coder = { group = "io.github.awxkee", name = "avif-coder", version.ref = "avifCoder" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

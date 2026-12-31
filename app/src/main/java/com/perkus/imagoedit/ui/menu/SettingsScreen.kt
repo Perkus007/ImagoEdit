@@ -67,6 +67,7 @@ import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.Feedback
 import com.perkus.imagoedit.data.IntOption
+import com.perkus.imagoedit.data.Kernels
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSlider
@@ -111,14 +112,10 @@ private const val LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
 
 // Third-party code, fonts and icons in the APK: their notices ship with the binary (texts: res/values/licenses.xml)
 private val NOTICES = listOf(
-    "libyuv" to R.string.notice_bsd3,
     "libavif" to R.string.notice_libavif,
-    "dav1d" to R.string.notice_dav1d,
-    "avif-coder" to R.string.notice_avif_coder,
-    "Eigen" to R.string.notice_eigen,
     "Fonts: Caveat, Handjet, Tiny5" to R.string.notice_ofl,
     "Icons: Lucide, Feather" to R.string.notice_lucide,
-    "AndroidX, Jetpack Compose, Kotlin, kotlinx.coroutines; Rust: std, tealdust, maroontree, hpvca, hpvcd, pic-scale, yuv, moxcms, gainforge, bytemuck, num-traits, thiserror, anyhow, libc, log, jni, ndk-sys; font: Roboto Slab" to R.string.notice_apache
+    "AndroidX, Jetpack Compose, Kotlin, kotlinx.coroutines, Roboto Slab" to R.string.notice_apache
 )
 
 // Тег (= R.string.language_tag его папки), флаг, название на самом языке; "en" — по умолчанию (values/). Индонезийский: папка values-in (её ищет Android)
@@ -218,7 +215,10 @@ fun SettingsScreen(uiTextSize: IntOption, onClose: () -> Unit) {
     if (showNotices) CenteredDialog({ showNotices = false }) {
         DialogCard(stringResource(R.string.info_title), Modifier.fillMaxWidth(), borderColor = SideBarBg) {
             val res = LocalResources.current
-            val notices = remember(LocalConfiguration.current) { NOTICES.map { [name, id] -> name to res.getString(id).split("\n\n") } }
+            val notices = remember(LocalConfiguration.current) {
+                NOTICES.map { [name, id] -> name to res.getString(id).split("\n\n") } +
+                    ("libaom" to Kernels.aomLicense().split("\n\n"))
+            }
             LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), overscrollEffect = null) {
                 notices.forEach { [name, paragraphs] ->
                     item { Text(name, Modifier.padding(top = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold) }

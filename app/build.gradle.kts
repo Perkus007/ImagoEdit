@@ -10,6 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.perkus.imagoedit"
         minSdk = 30
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
         targetSdk = 37
         versionCode = 21
         versionName = "3.1"
@@ -55,5 +56,4 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.exifinterface)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    implementation(libs.avif.coder) // единственный способ получить AVIF-кодировщик: в платформе Android его нет
 }
