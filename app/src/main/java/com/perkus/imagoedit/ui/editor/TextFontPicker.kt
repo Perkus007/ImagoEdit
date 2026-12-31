@@ -3,13 +3,11 @@ package com.perkus.imagoedit.ui.editor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,11 +64,8 @@ import com.perkus.imagoedit.ui.theme.Yellow
 
 private val FONT_LIST_MAX = 500.dp
 private val PAD = 8.dp
-private val TAB_PAD = 4.dp
 private val ITEM_PAD = 4.dp
-private val TAB_STYLE = TextStyle(fontSize = 14.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
 private val NAME_SP = 16.sp
-private val INFO_ICON = 20.dp
 private val FONT_ROW_H = 40.dp // одной высоты: на этом стоит полоса прокрутки
 
 /** name is persisted */
@@ -112,7 +107,8 @@ private fun FontPicker(s: TextState, shown: MutableTransitionState<Boolean>, onD
         Column(Modifier.width(width).clip(POPOVER_SHAPE).background(BarBg).consumeTaps().padding(vertical = PAD), Arrangement.spacedBy(PAD)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = PAD), Arrangement.spacedBy(PAD)) {
                 FontTab.entries.forEach { t ->
-                    FontTabBtn(t, t == tab, Modifier.weight(tabWidths[t.ordinal].value), onInfo = { info = true }) { o.picker.tab.value = t }
+                    PanelTab(t.title, t == tab, Modifier.weight(tabWidths[t.ordinal].value),
+                        onInfo = if (t == FontTab.User) ({ info = true }) else null) { o.picker.tab.value = t }
                 }
             }
             val scroll = o.picker.scroll[tab.ordinal]
@@ -122,20 +118,6 @@ private fun FontPicker(s: TextState, shown: MutableTransitionState<Boolean>, onD
         }
     }
     if (info && shown.targetState) InfoDialog(coloredStringResource(R.string.fonts_user_hint), TextAlign.Center) { info = false }
-}
-
-@Composable
-private fun FontTabBtn(t: FontTab, on: Boolean, modifier: Modifier, onInfo: () -> Unit, onClick: () -> Unit) = Row(
-    modifier.fillMaxHeight().clip(SmallShape)
-        .then(if (on) Modifier.background(Color.White) else Modifier.border(1.dp, Grey, SmallShape))
-        .plainClickable(onClick).padding(horizontal = if (t == FontTab.User) PAD else TAB_PAD, vertical = TAB_PAD),
-    Arrangement.spacedBy(PAD, if (t == FontTab.User) Alignment.End else Alignment.CenterHorizontally), Alignment.CenterVertically
-) {
-    val color = if (on) Color.Black else Color.White
-    Text(stringResource(t.title), Modifier.weight(1f, fill = false), color, style = LocalTextStyle.current.merge(TAB_STYLE))
-    if (t == FontTab.User) {
-        Icon(AppIcons.Info, null, Modifier.size(INFO_ICON).plainClickable(onInfo), color)
-    }
 }
 
 @Composable
@@ -169,8 +151,7 @@ private fun rememberPickerWidths(fonts: Fonts): Pair<Dp, List<Dp>> {
             fun width(text: String, s: TextStyle) = measurer.measure(text, s, softWrap = false).size.width.toDp()
             val tabStyle = style.merge(TAB_STYLE)
             val tabs = FontTab.entries.map { t ->
-                val extra = if (t == FontTab.User) PAD * 3 + INFO_ICON else TAB_PAD * 2
-                width(titles[t.ordinal], tabStyle) + extra + 1.dp
+                width(titles[t.ordinal], tabStyle) + tabInsets(t == FontTab.User) + 1.dp
             }
             val header = tabs.reduce { a, b -> a + b } + PAD * (tabs.size + 1)
             val name = (fonts.system + fonts.user).maxOf { f -> width(f.name, style.copy(fontSize = NAME_SP, fontFamily = f.family())) }

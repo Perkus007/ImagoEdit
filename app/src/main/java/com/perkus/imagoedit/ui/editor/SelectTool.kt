@@ -96,6 +96,7 @@ class SelectTool(private val o: SelectionOptions, private val cw: Int, private v
     private val undone = mutableStateListOf<Offset>() // latest last
     val canUndoVertex get() = undoable > 0
     val canRedoVertex get() = undone.isNotEmpty()
+    internal val historyBytes get() = 20L * (corners.size + undone.size)
 
     private var on = false
     private var mode = SelectMode.New

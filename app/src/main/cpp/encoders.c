@@ -45,6 +45,7 @@ static const char* encode_jpeg(JNIEnv* env, jobject bitmap, int quality, int ful
         c.input_components = 4;
         c.in_color_space = JCS_EXT_RGBX;
         jpeg_set_defaults(&c);
+        c.write_JFIF_header = FALSE;
         jpeg_set_quality(&c, quality, TRUE);
         if (full_chroma) c.comp_info[0].h_samp_factor = c.comp_info[0].v_samp_factor = 1; // luma at chroma's resolution: 4:4:4 instead of 4:2:0
         jpeg_simple_progression(&c); // implies optimized Huffman tables
@@ -105,7 +106,7 @@ static const char* encode_webp(JNIEnv* env, jobject bitmap, int quality, int los
     WebPPictureFree(&pic);
     WebPData file;
     WebPDataInit(&file);
-    if (!err) {
+    if (!err && icc) {
         // An ICC profile needs the extended container: the mux rebuilds the file around the encoded image
         WebPData image = {out.mem, out.size}, profile = {icc, icc_size};
         WebPMux* mux = WebPMuxNew();
@@ -113,8 +114,9 @@ static const char* encode_webp(JNIEnv* env, jobject bitmap, int quality, int los
             || WebPMuxAssemble(mux, &file) != WEBP_MUX_OK) err = "WebP: can't add the color profile";
         WebPMuxDelete(mux);
     }
+    const WebPData result = icc ? file : (WebPData) {out.mem, out.size};
+    if (!err && fwrite(result.bytes, 1, result.size, f) != result.size) err = "Can't write the file";
     WebPMemoryWriterClear(&out);
-    if (!err && fwrite(file.bytes, 1, file.size, f) != file.size) err = "Can't write the file";
     WebPDataClear(&file);
     return err;
 }
@@ -127,13 +129,13 @@ static void run(JNIEnv* env, Encoder encode, jobject bitmap, jint quality, jbool
     const char* err = "Can't create the file";
     if (f) {
         setvbuf(f, NULL, _IOFBF, 1 << 16); // as IO_BUFFER: fewer system calls on shared storage (FUSE)
-        jbyte* profile = (*env)->GetByteArrayElements(env, icc, NULL);
-        if (!profile) {
+        jbyte* profile = icc ? (*env)->GetByteArrayElements(env, icc, NULL) : NULL;
+        if (icc && !profile) {
             fclose(f);
             return;
         }
-        err = encode(env, bitmap, quality, mode, (const uint8_t*) profile, (unsigned) (*env)->GetArrayLength(env, icc), f, msg);
-        (*env)->ReleaseByteArrayElements(env, icc, profile, JNI_ABORT);
+        err = encode(env, bitmap, quality, mode, (const uint8_t*) profile, icc ? (unsigned) (*env)->GetArrayLength(env, icc) : 0, f, msg);
+        if (profile) (*env)->ReleaseByteArrayElements(env, icc, profile, JNI_ABORT);
         if (ferror(f) && !err) err = "Write failed";
         if (fclose(f) && !err) err = "Can't write the file";
     }

@@ -21,6 +21,7 @@ import com.radzivon.bartoshyk.avif.coder.AvifEncodingOptions
 import com.radzivon.bartoshyk.avif.coder.Coder
 import com.radzivon.bartoshyk.avif.coder.PreciseMode
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
@@ -83,13 +84,59 @@ private fun ProjectStore.composite(p: Project, fmt: ExportFormat): Bitmap {
     }
 }
 
-/** libjpeg-turbo and libwebp (app/src/main/cpp): platform encoders take only quality (JPEG always 4:2:0, WebP at medium effort). Write `fd` with `icc`;
-webp recycles `bitmap` once its pixels are copied */
+/** WebP defaults to sRGB without ICC and recycles the bitmap after copying its pixels. */
 @Keep
 private object Encoders {
     init { System.loadLibrary("imagoedit") }
     external fun jpeg(bitmap: Bitmap, quality: Int, fullChroma: Boolean, icc: ByteArray, fd: Int)
-    external fun webp(bitmap: Bitmap, quality: Int, lossless: Boolean, icc: ByteArray, fd: Int)
+    external fun webp(bitmap: Bitmap, quality: Int, lossless: Boolean, icc: ByteArray?, fd: Int)
+}
+
+private fun Bitmap.writeExportPng(out: OutputStream) {
+    val srgb = colorSpace?.isSrgb == true
+    val header = ByteBuffer.allocate(8)
+    var remaining = 8L // PNG signature, then chunk payload + CRC
+    var keep = true
+    var type = ""
+    writePng(object : OutputStream() {
+        private val single = ByteArray(1)
+        override fun write(b: Int) {
+            single[0] = b.toByte()
+            write(single, 0, 1)
+        }
+
+        override fun write(bytes: ByteArray, off: Int, len: Int) {
+            var pos = off
+            val end = off + len
+            while (pos < end) {
+                if (remaining == 0L) {
+                    val n = minOf(header.remaining(), end - pos)
+                    header.put(bytes, pos, n)
+                    pos += n
+                    if (header.hasRemaining()) return
+                    remaining = header.getInt(0).toLong() + 4
+                    if (remaining < 4) throw IOException("Invalid PNG chunk length")
+                    type = if (header.getInt(4) == 0x49444154) "IDAT" else String(header.array(), 4, 4, Charsets.US_ASCII)
+                    keep = when (type) {
+                        "IHDR", "PLTE", "tRNS", "IDAT", "IEND" -> true
+                        "iCCP", "gAMA", "cHRM", "cICP", "mDCV", "cLLI" -> !srgb
+                        else -> false
+                    }
+                    if (keep) out.write(header.array())
+                    header.clear()
+                }
+                val n = minOf(remaining, (end - pos).toLong()).toInt()
+                if (keep) out.write(bytes, pos, n)
+                pos += n
+                remaining -= n
+                if (remaining == 0L && srgb && type == "IHDR") {
+                    // sRGB, perceptual intent, CRC
+                    out.write(ByteBuffer.allocate(13).putInt(1).putInt(0x73524742).put(0).putInt(0xAECE1CE9.toInt()).array())
+                }
+            }
+        }
+    })
+    if (type != "IEND" || remaining != 0L || header.position() != 0) throw IOException("Incomplete PNG")
 }
 
 /** Matrix/TRC ICC v4 profile, built like Skia's. The canvas space is RGB with a parametric curve: createBitmap requires it */
@@ -155,13 +202,13 @@ fun ProjectStore.exportImage(ctx: Context, p: Project, s: ExportSettings, checkA
                 val pixels = checkNotNull(bmp)
                 (resolver.openFileDescriptor(uri, "w") ?: throw IOException(EXPORT_PATH)).use { fd ->
                     if (fmt == ExportFormat.JPEG) Encoders.jpeg(pixels, s.quality, s.fullChroma, pixels.icc(), fd.fd)
-                    else Encoders.webp(pixels, s.quality, s.lossless, pixels.icc(), fd.fd)
+                    else Encoders.webp(pixels, s.quality, s.lossless, if (pixels.colorSpace?.isSrgb == true) null else pixels.icc(), fd.fd)
                 }
             } else {
                 (resolver.openOutputStream(uri, "w") ?: throw IOException(EXPORT_PATH)).buffered(IO_BUFFER).use { out ->
                     when (fmt) {
                         ExportFormat.PSD -> writePsd(p, out, ctx.cacheDir)
-                        ExportFormat.PNG -> checkNotNull(bmp).writePng(out)
+                        ExportFormat.PNG -> checkNotNull(bmp).writeExportPng(out)
                         ExportFormat.AVIF -> out.write(Coder().encodeAvif(checkNotNull(bmp), options = AvifEncodingOptions(
                             quality = s.quality, preciseMode = PreciseMode.LOSSY, speed = AvSpeed.SLOW,
                             chromaSubsampling = if (s.fullChroma) AvifChromaSubsampling.YUV444 else AvifChromaSubsampling.AUTO

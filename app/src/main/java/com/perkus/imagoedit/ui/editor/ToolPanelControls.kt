@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
@@ -36,7 +39,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -47,10 +52,12 @@ import com.perkus.imagoedit.ui.common.AppSlider
 import com.perkus.imagoedit.ui.common.DISABLED_ALPHA
 import com.perkus.imagoedit.ui.common.NumField
 import com.perkus.imagoedit.ui.common.doubleTapped
+import com.perkus.imagoedit.ui.common.plainClickable
 import com.perkus.imagoedit.ui.common.rememberBounds
 import com.perkus.imagoedit.ui.common.rememberCheckerBrush
 import com.perkus.imagoedit.ui.common.trackBounds
 import com.perkus.imagoedit.ui.theme.BtnGreen
+import com.perkus.imagoedit.ui.theme.Grey
 import com.perkus.imagoedit.ui.theme.Red
 import com.perkus.imagoedit.ui.theme.ScreenBg
 import com.perkus.imagoedit.ui.theme.SmallShape
@@ -62,6 +69,24 @@ private const val LIGHT = 0.18f // яркость цвета (luminance), выш
 private val ROUND_BTN = 50.dp
 private val CHECKER = 4.dp // клетка шахматки под цветом кнопки
 private val PAGE_ANIM = tween<IntOffset>(PANEL_ANIM_DURATION_MS)
+internal val TAB_STYLE = TextStyle(fontSize = 14.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+private val TAB_PAD = 4.dp
+private val TAB_GAP = 8.dp
+private val INFO_ICON = 20.dp
+
+internal fun tabInsets(info: Boolean) = if (info) TAB_GAP * 3 + INFO_ICON else TAB_PAD * 2
+
+@Composable
+internal fun PanelTab(title: Int, on: Boolean, modifier: Modifier, onInfo: (() -> Unit)? = null, onClick: () -> Unit) = Row(
+    modifier.fillMaxHeight().clip(SmallShape)
+        .then(if (on) Modifier.background(Color.White) else Modifier.border(1.dp, Grey, SmallShape))
+        .plainClickable(onClick).padding(horizontal = if (onInfo != null) TAB_GAP else TAB_PAD, vertical = TAB_PAD),
+    Arrangement.spacedBy(TAB_GAP, if (onInfo != null) Alignment.End else Alignment.CenterHorizontally), Alignment.CenterVertically
+) {
+    val color = if (on) Color.Black else Color.White
+    Text(stringResource(title), Modifier.weight(1f, fill = false), color, style = LocalTextStyle.current.merge(TAB_STYLE))
+    if (onInfo != null) Icon(AppIcons.Info, null, Modifier.size(INFO_ICON).plainClickable(onInfo), color)
+}
 
 /** [fill] is read in the draw phase; [onLongClick] null — none, no system haptic: Feedback follows the app's settings */
 @Composable

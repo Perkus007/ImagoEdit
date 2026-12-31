@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.core.graphics.withTranslation
 import com.perkus.imagoedit.data.AppSettings
+import com.perkus.imagoedit.data.BoolOption
 import com.perkus.imagoedit.data.ContentBox
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.IntOption
@@ -40,10 +41,9 @@ private val cutPaint = Paint().apply { isAntiAlias = false; isFilterBitmap = tru
 /** Before the frame, selection px: grown by [grow], smoothed by [smooth], edge blurred by [blur]; 0 — not */
 data class SelectionEdgeSettings(val grow: Int = 0, val blur: Int = 0, val smooth: Int = 0)
 
-/** Persisted: the frame's toggles and the last ✓'s edge — the next open starts from it */
 @Stable
 class SelectionTransformOptions(settings: AppSettings) {
-    val frame = FrameOptions(settings, "transform")
+    val snapOff = BoolOption(settings, "transform.snapOff", false)
     private val grow = IntOption(settings, "transform.grow", SELECTION_GROW_RANGE, 0)
     private val blur = IntOption(settings, "transform.blur", 0..MAX_FEATHER, 0)
     private val smooth = IntOption(settings, "transform.smooth", 0..MAX_FEATHER, 0)
@@ -88,7 +88,7 @@ class SelectionTransformState(cw: Int, ch: Int, private val sel: Selection, priv
 
     // After boundsGrowth/grownBounds: applyEdge reads sourceBounds. The saved edge is the start, not a step
     init {
-        restoreFrameOptions(options.frame)
+        snapOff = options.snapOff.value
         applyEdge(options.edge)
     }
 
@@ -123,7 +123,7 @@ class SelectionTransformState(cw: Int, ch: Int, private val sel: Selection, priv
         sourceBounds.let { if (it != old) transform = transform.framing(old, it) }
     }
 
-    fun saveFrame() = saveFrameOptions(options.frame)
+    fun saveSnapping() { options.snapOff.value = snapOff }
 
     fun saveEdge() { options.edge = edge }
 

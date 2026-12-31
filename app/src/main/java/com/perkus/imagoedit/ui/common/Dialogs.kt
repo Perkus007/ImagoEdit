@@ -132,9 +132,9 @@ fun Popover(anchor: Rect, onDismiss: () -> Unit, modifier: Modifier = Modifier, 
 fun PopoverCard(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) =
     Surface(modifier, POPOVER_SHAPE, Color.White, Color.Black) { Column(CARD_INSETS, CARD_ROWS, content = content) }
 
-/** Fullscreen dialog centered and lifted above the keyboard by Compose: the cutout and IME don't shift it. */
+/** Centered above the keyboard unless a fixed top margin is specified. */
 @Composable
-fun CenteredDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) =
+fun CenteredDialog(onDismiss: () -> Unit, horizontalMargin: Dp = DIALOG_MARGIN, topMargin: Dp? = null, content: @Composable () -> Unit) =
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         DisposableEffect(window) {
@@ -161,9 +161,10 @@ fun CenteredDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) =
             // Own NumPad host: the dialog is a separate window
             NumPadHost {
                 Box(
-                    Modifier.padding(horizontal = DIALOG_MARGIN)
+                    Modifier.padding(start = horizontalMargin, end = horizontalMargin, top = topMargin ?: 0.dp)
                         .layout { measurable, c ->
                             val p = measurable.measure(c)
+                            if (topMargin != null) return@layout layout(p.width, c.maxHeight) { p.place(0, 0) }
                             // Lift as if centered above the keyboard, up to the screen's top
                             val lift = minOf(ime.getBottom(this) / 2, (c.maxHeight - p.height) / 2 - 4.dp.roundToPx()).coerceAtLeast(0)
                             layout(p.width, p.height) { p.place(0, -lift) }

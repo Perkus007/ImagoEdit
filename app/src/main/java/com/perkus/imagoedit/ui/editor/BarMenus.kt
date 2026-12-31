@@ -19,7 +19,7 @@ enum class SelectAction(override val icon: ImageVector, override val title: Int)
 enum class MoreToolsAction(override val icon: ImageVector, override val title: Int) : ToolStyle {
     Crop(AppIcons.Crop, R.string.frame), SizeCanvas(AppIcons.Scaling, R.string.size_canvas), Rotation(AppIcons.RefreshCcw, R.string.rotate_canvas),
     FillStroke(AppIcons.PaintBucket, R.string.fill_stroke), Text(AppIcons.Text, R.string.text), Transition(AppIcons.Opacity, R.string.transition),
-    Cursor(AppIcons.MousePointer, R.string.show_cursor)
+    Cursor(AppIcons.MousePointer, R.string.show_cursor), Info(AppIcons.Info, R.string.info_title)
 }
 
 /** One-shot actions; inactive unless [enabled], marked while [selected] (a mode on). The open menu keeps its lambdas: they must read state, not the opener's values */

@@ -84,6 +84,9 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     var popup by remember { mutableStateOf<OpenPopup?>(null) }
     val idle = remember { { popup == null && layerMenu == null } }
     val brush = remember(options) { BrushTool(options, idle, vm::stroke) }
+    val select = remember(options, project.width, project.height) {
+        SelectTool(options.selection, project.width, project.height, idle, vm::select, vm::wand)
+    }
     val cursor = remember { CanvasCursor() }
     var pointing by remember { mutableStateOf(false) } // the cursor shown
 
@@ -201,9 +204,6 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     CompositionLocalProvider(LocalCursor provides cursor) {
         Box(Modifier.fillMaxSize()) {
             val picture = rememberCanvasPicture(viewport, project.width, project.height, drawn, levels, preview, brush)
-            val select = remember(options, project.width, project.height) {
-                SelectTool(options.selection, project.width, project.height, idle, vm::select, vm::wand)
-            }
             val handlesTap = session.handlesCanvasTap
             val tap: (() -> Unit)? = if (handlesTap && popup == null && !session.applying) session::tapCanvas else null
             CanvasView(picture, activeTool, select.takeIf { selecting },
@@ -269,6 +269,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             EditorDialog.Exit -> ExitDialog(vm.saved, close, vm::closeEditor)
             EditorDialog.AddLayer -> AddLayerDialog(vm.canCopy(target) && vm.selection != null, close, { vm.layerFromSelection(target) }) { vm.addLayer(target, it) }
             EditorDialog.Merge -> MergeDialog(project.layers, target, close, vm::mergeLayers)
+            EditorDialog.Info -> ProjectInfoDialog(vm, levels, select, activeTool, close)
             // Open under the indicator until the canvas is turned or resized
             EditorDialog.RotateCanvas -> RotateCanvasDialog(close) { angle, flip -> vm.turnCanvas(angle, flip, close) }
             EditorDialog.SizeCanvas -> CanvasSizeDialog(R.string.size_canvas, project.width, project.height, close, busy) { w, h -> vm.resizeCanvas(w, h, close) }
@@ -295,6 +296,7 @@ private fun MoreToolsMenu(
             MoreToolsAction.FillStroke -> session.openFillStroke()
             MoreToolsAction.Transition -> session.openTransition()
             MoreToolsAction.Cursor -> onToggleCursor()
+            MoreToolsAction.Info -> onDialog(EditorDialog.Info)
         }
     }
 
@@ -329,7 +331,7 @@ private fun BoxScope.EditorToolPanels(session: EditorToolSession, picture: Pipet
     }
 }
 
-private enum class EditorDialog { Exit, AddLayer, Merge, RotateCanvas, SizeCanvas }
+private enum class EditorDialog { Exit, AddLayer, Merge, RotateCanvas, SizeCanvas, Info }
 
 private suspend fun LazyListState.reveal(i: Int) {
     val info = layoutInfo

@@ -16,18 +16,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
+import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal val LocalRamUsage = staticCompositionLocalOf<State<String>> { error("ScreenFrame missing") }
+
+internal fun sizeFormat(locale: Locale) = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
+
+private fun NumberFormat.gigabytes(bytes: Long) = "${format(bytes / 1_000_000_000.0)} Gb"
+
+internal fun NumberFormat.byteSize(bytes: Long) = when {
+    bytes >= 1_000_000_000 -> gigabytes(bytes)
+    bytes >= 1_000_000 -> "${format(bytes / 1_000_000.0)} Mb"
+    bytes >= 1_000 -> "${format(bytes / 1_000.0)} Kb"
+    else -> "${format(bytes)} B"
+}
 
 @Composable
 internal fun RamBar(
@@ -49,19 +60,16 @@ internal fun RamBar(
 @Composable
 internal fun rememberRamUsage(): State<String> {
     val context = LocalContext.current
-    val focused = LocalWindowInfo.current.isWindowFocused
     val locales = LocalConfiguration.current.locales
-    return produceState("…", context, locales, focused) {
-        if (!focused) return@produceState
-        withContext(Dispatchers.Default) {
+    return produceState("…", context, locales) {
+        withContext(Dispatchers.IO) {
             val manager: ActivityManager = context.getSystemService(ActivityManager::class.java)
             val system = ActivityManager.MemoryInfo()
-            val format = NumberFormat.getNumberInstance(locales[0]).apply { maximumFractionDigits = 2 }
-            fun size(bytes: Long) = "${format.format(bytes / 1_000_000_000.0)} Gb"
-            val total by lazy(LazyThreadSafetyMode.NONE) { size(system.totalMem) }
+            val format = sizeFormat(locales[0])
+            val total by lazy(LazyThreadSafetyMode.NONE) { format.gigabytes(system.totalMem) }
             while (true) {
                 manager.getMemoryInfo(system)
-                value = "${size(system.totalMem - system.availMem)} / $total"
+                value = "${format.gigabytes(system.totalMem - system.availMem)} / $total"
                 delay(1.seconds)
             }
         }

@@ -39,6 +39,7 @@ import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.data.PATCH
 import com.perkus.imagoedit.data.PendingImage
 import com.perkus.imagoedit.data.Project
+import com.perkus.imagoedit.data.ProjectInfo
 import com.perkus.imagoedit.data.ProjectStore
 import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
@@ -74,6 +75,8 @@ import com.perkus.imagoedit.data.rebased
 import com.perkus.imagoedit.data.region
 import com.perkus.imagoedit.data.room
 import com.perkus.imagoedit.data.selected
+import com.perkus.imagoedit.data.stateBytes
+import com.perkus.imagoedit.data.temporaryBytes
 import com.perkus.imagoedit.data.toSelection
 import com.perkus.imagoedit.data.transformed
 import com.perkus.imagoedit.data.wandRegion
@@ -257,6 +260,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun patch(l: Layer): Tiles? = l.patch?.let { tiles[it] }
 
     private fun tilesOf(p: Project) = p.layers.asSequence().flatMap { listOfNotNull(mask(it), patch(it)) }.distinct().toList()
+
+    internal suspend fun projectInfo(toolBytes: Long): ProjectInfo {
+        val current = checkNotNull(editing)
+        val savedId = current.id.takeIf { saved }
+        val snapshots = history.snapshots
+        val recovery = unsaved
+        val rasters = tiles.values.toList()
+        val live = tilesOf(current)
+        val originals = layers.mapNotNullTo(HashSet()) { it?.asAndroidBitmap() }
+        val cached = parked.snapshot().values.toMutableSet()
+        cached.removeAll(originals)
+        val [staging, savedFiles, recorded] = withContext(io) {
+            Triple(store.fileSizes(), savedId?.let { store.fileSizes(it) }, store.recorded)
+        }
+        return withContext(Dispatchers.Default) {
+            val states = stateBytes(snapshots, current, recovery?.first, recorded)
+            val autosave = if (recovery == null) 0L else 56L + 4L * recovery.second.size
+            val temporary = states + autosave + rasters.temporaryBytes(live) + cached.sumOf { it.allocationByteCount.toLong() } + toolBytes
+            ProjectInfo(staging, savedFiles, originals.sumOf { it.allocationByteCount.toLong() }, temporary)
+        }
+    }
 
     fun pickerReturned(result: Intent?) {
         if (result == null) storageNotice = StorageNotice.Setup

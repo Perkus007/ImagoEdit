@@ -19,6 +19,10 @@
     <string name="recovery_text">A aplicação foi encerrada inesperadamente enquanto trabalhava num projeto. Pretende recuperar o projeto e continuar a trabalhar?</string>
     <string name="export_info">⚠️ Android 11: o «ImageDecoder» não consegue ler AVIF.\nAs fotos AVIF da galeria não podem ser importadas no Android 11. A exportação para AVIF funciona, mas não é possível voltar a abrir esse ficheiro na aplicação. No Android 12+, tudo funciona normalmente.\n⚠️ Ficheiros AVIF exportados com resolução acima de 4K podem não abrir em alguns smartphones.\n⚠️ Quanto maior a resolução da exportação, mais RAM é necessária.\nSe a memória se esgotar, a exportação terminará com erro ou a aplicação será fechada.</string>
     <string name="last_export">Últimos ficheiros exportados:</string>
+    <string name="info_staging">[BtnGreen]Ficheiros temporários em disco:[/]</string>
+    <string name="info_saved">[BtnGreen]Ficheiros do projeto guardado em disco:[/]</string>
+    <string name="info_ram">[BtnGreen]Ficheiros na RAM:[/]</string>
+    <string name="info_temporary_ram">Ficheiros temporários na RAM:</string>
     <string name="blend_mode">Modo de mistura</string>
     <string name="blend_screen">Ecrã</string>
     <string name="merging_layers">Fundir camadas</string>

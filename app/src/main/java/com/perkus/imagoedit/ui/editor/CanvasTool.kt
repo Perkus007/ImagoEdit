@@ -9,6 +9,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import java.util.Collections
+import java.util.IdentityHashMap
 
 internal const val DRAG_MOVE = -1
 internal const val DRAG_NONE = -2
@@ -42,6 +44,23 @@ sealed class CanvasTool<S> : EditorTool {
 
     val canUndo get() = past.isNotEmpty()
     val canRedo get() = future.isNotEmpty()
+
+    internal fun historyBytes(): Long {
+        val seen = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        fun points(list: List<Offset>) = if (seen.add(list)) 40L + 20L * list.size else 0L
+        return (past + future).sumOf { value ->
+            when (value) {
+                is PlacementStep<*> -> {
+                    val text = (value.content as? TextContent)?.text
+                    val grid = value.shape
+                    68L + points(grid.rest) + points(grid.points) + if (text != null && seen.add(text)) 16L + 2L * text.length else 0L
+                }
+                is TransitionStep -> 28L + points(value.points)
+                is Pair<*, *> -> 84L // selection transform and edge settings
+                else -> 44L // crop
+            }
+        }
+    }
 
     protected var before: S? = null
         private set

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.core.graphics.createBitmap
 import com.perkus.imagoedit.data.AppFont
 import com.perkus.imagoedit.data.AppSettings
+import com.perkus.imagoedit.data.BoolOption
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.DEFAULT_FONT
 import com.perkus.imagoedit.data.EnumOption
@@ -61,7 +62,7 @@ class TextOptions(private val settings: AppSettings) {
     val slant = IntOption(settings, "text.slant", -30..30, 0)
     val spacing = IntOption(settings, "text.spacing", -30..100, 0) // % кегля
     val lineSpacing = IntOption(settings, "text.lineSpacing", -50..100, 0)
-    val frame = FrameOptions(settings, "text")
+    val snapOff = BoolOption(settings, "text.snapOff", false)
     var font = settings.string("text.font") ?: DEFAULT_FONT // AppFont.key
         set(v) { field = v; settings.setString("text.font", v) }
     var text = settings.string("text.text").orEmpty()
@@ -111,7 +112,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
 
     val color get() = options.color.value
 
-    init { restoreFrameOptions(options.frame) }
+    init { snapOff = options.snapOff.value }
 
     private data class Source(val content: TextContent, val color: Int, val width: Int, val height: Int) {
         fun render(): Bitmap {
@@ -125,7 +126,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
         }
     }
 
-    private val source by derivedStateOf(structuralEqualityPolicy<Source?>()) {
+    private val source by derivedStateOf(structuralEqualityPolicy()) {
         if (empty || (!deforming && !grid.changed)) null else {
             val frame = if (moving) before?.transform ?: transform else transform
             val w = frame.w / widthFactor
@@ -135,8 +136,8 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
         }
     }
 
-    internal override val raster by derivedStateOf { source?.let { DeformationPreview(cw, ch, it::render) } }
-    internal override var readyRaster by mutableStateOf<DeformationPreview?>(null)
+    override val raster by derivedStateOf { source?.let { DeformationPreview(cw, ch, it::render) } }
+    override var readyRaster by mutableStateOf<DeformationPreview?>(null)
         private set
 
     override suspend fun preview() {
@@ -184,7 +185,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
         options.size.value = size
         options.angle.value = transform.angle
         options.opacity.value = opacity
-        saveFrameOptions(options.frame)
+        options.snapOff.value = snapOff
     }
 
     /** As TextLayout.render bakes it; opacity applies to the text as a whole */

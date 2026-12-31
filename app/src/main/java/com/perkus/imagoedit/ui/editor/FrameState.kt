@@ -9,8 +9,6 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.perkus.imagoedit.data.AppSettings
-import com.perkus.imagoedit.data.BoolOption
 import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.MAX_SIDE
 import com.perkus.imagoedit.data.RADIANS_PER_DEGREE
@@ -70,13 +68,6 @@ enum class FrameField(val suffix: String = "") { X, Y, W, H, ANGLE("°") }
 
 enum class FrameAction { MOVE, RESIZE, ROTATE }
 
-/** Persisted toggles under [tool]'s keys: snapping and the unfolded row */
-@Stable
-class FrameOptions(settings: AppSettings, tool: String) {
-    val snapOff = BoolOption(settings, "$tool.snapOff", false)
-    val expanded = BoolOption(settings, "$tool.expanded", false)
-}
-
 /** A frame [transform] on the [cw]×[ch] canvas: 8 handles, move, X/Y/W/H fields. [min] — the least side; [inside] — an unrotated frame stays on the canvas, whole px */
 @Stable
 sealed class FrameState<S>(protected val cw: Int, protected val ch: Int, initial: ContentTransform, freeResize: Boolean, private val min: Float, private val inside: Boolean, private val moveGuides: Boolean) : CanvasTool<S>() {
@@ -100,16 +91,6 @@ sealed class FrameState<S>(protected val cw: Int, protected val ch: Int, initial
     open fun togglePreciseMove() { preciseMove = !preciseMove }
 
     fun nudge(dx: Float, dy: Float) = hold { transform = limited(transform.copy(cx = transform.cx + dx, cy = transform.cy + dy)) }
-
-    fun restoreFrameOptions(o: FrameOptions) {
-        snapOff = o.snapOff.value
-        expanded = o.expanded.value
-    }
-
-    fun saveFrameOptions(o: FrameOptions) {
-        o.snapOff.value = snapOff
-        o.expanded.value = expanded
-    }
 
     protected fun limited(r: ContentTransform) = if (inside) r.inCanvas(cw, ch) else r
 

@@ -190,7 +190,7 @@ internal class EditorToolSession(
 
     private fun close(tool: EditorTool) {
         if (tool is TextState) tool.save()
-        if (tool is SelectionTransformState) tool.saveFrame()
+        if (tool is SelectionTransformState) tool.saveSnapping()
         activeTool = if (tool is EffectState) EffectGallery else null
     }
 

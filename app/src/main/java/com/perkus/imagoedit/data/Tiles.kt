@@ -322,7 +322,7 @@ private val Tiles.everyTile get() = levels.asSequence().flatMap { it.asSequence(
 /** RAM only these rasters' tiles hold beyond [others]: a history step's weight. Immutable shared tiles (cutOut) are free */
 fun List<Tiles>.bytesBeyond(others: List<Tiles>): Long {
     val kept = others.asSequence().flatMap { it.everyTile }.toHashSet()
-    return asSequence().flatMap { it.everyTile }.filter { it.isMutable && it !in kept }.toHashSet().sumOf { it.byteCount.toLong() }
+    return asSequence().flatMap { it.everyTile }.sumOf { if (kept.add(it) && it.isMutable) it.allocationByteCount.toLong() else 0L }
 }
 
 /** Tiles of this bitmap lying at file px ([x0], [y0]) of a [w]×[h] layer, only where some px isn't transparent */
@@ -379,6 +379,14 @@ fun Tiles.over(px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int) {
 
 /** Compressed mask tiles, cached: tiles never change. Patch tiles aren't cached: too big */
 private val packed = Collections.synchronizedMap(WeakHashMap<Bitmap, ByteArray>())
+
+internal fun List<Tiles>.temporaryBytes(current: List<Tiles>): Long {
+    val old = this - current.toSet()
+    val grids = old.sumOf { t -> t.levels.sumOf { 16L + 4L * it.size } }
+    val masks = asSequence().filter { it.id.endsWith(".$MASK") }.flatMap { it.levels[0].asSequence() }
+        .filterNotNull().distinct().sumOf { packed[it]?.size?.toLong() ?: 0L }
+    return old.bytesBeyond(current) + grids + masks
+}
 
 private val Bitmap.packable get() = config == Bitmap.Config.ALPHA_8
 

@@ -16,6 +16,8 @@ import android.os.storage.StorageManager
 import android.webkit.MimeTypeMap
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withSave
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -62,7 +64,8 @@ class ProjectStore(app: Application) {
     internal val storage: StorageManager = app.getSystemService(StorageManager::class.java)
     private val root get() = ProjectTree.root
     private val staging get() = ProjectTree.staging
-    private var recorded: Project? = null
+    internal var recorded: Project? = null
+        private set
     private val thumbnails = HashMap<Long, ProjectTree.Entry>()
     private val sizes = HashMap<Long, Long>()
 
@@ -70,6 +73,34 @@ class ProjectStore(app: Application) {
     private fun layersDir(id: Long) = dirOf(id)?.get("layers")?.children()
 
     fun projectBytes(id: Long) = sizes.getOrPut(id) { dirOf(id)?.totalBytes() ?: throw IOException(id.toString()) }
+
+    internal suspend fun fileSizes(id: Long? = null): ProjectFiles {
+        val context = currentCoroutineContext()
+        context.ensureActive()
+        val dir = if (id == null) staging else dirOf(id) ?: throw IOException(id.toString())
+        val meta = dir.file(if (id == null) RECOVERY else META)
+        val thumb = id?.let { dir[THUMB] }
+        val layerFiles = id?.let(::layersDir)
+        var metadata = 0L
+        var images = 0L
+        var count = 0
+        var patches = 0L
+        var masks = 0L
+        val total = dir.totalBytes { file, bytes ->
+            context.ensureActive()
+            val name = file.name
+            when {
+                file === meta || file === thumb -> metadata += bytes
+                name.endsWith(".$PATCH", ignoreCase = true) -> patches += bytes
+                name.endsWith(".$MASK", ignoreCase = true) -> masks += bytes
+                (id == null || layerFiles?.get(name) === file) && (ProjectTree.managed(name) || isImage(name, file.mime)) -> {
+                    images += bytes
+                    count++
+                }
+            }
+        }
+        return ProjectFiles(total, metadata, images, count, patches, masks)
+    }
 
     fun initialize(): Pair<Project?, List<Project>> {
         thumbnails.clear()

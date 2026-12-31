@@ -103,10 +103,14 @@ internal object ProjectTree {
         fun text() = input().bufferedReader().use { it.readText() }
         fun source() = ImageDecoder.createSource(resolver, uri)
         fun descriptor() = resolver.openFileDescriptor(uri, "r") ?: throw IOException(name)
-        fun totalBytes(): Long = if (directory) children().totalBytes()
-            else size?.takeIf { it >= 0 } ?: descriptor().use { fd ->
+        fun totalBytes(visit: ((Entry, Long) -> Unit)? = null): Long {
+            if (directory) return children().totalBytes(visit)
+            val bytes = size?.takeIf { it >= 0 } ?: descriptor().use { fd ->
                 fd.statSize.takeIf { it >= 0 } ?: throw IOException(name)
             }
+            visit?.invoke(this, bytes)
+            return bytes
+        }
     }
 
     val root get() = indexes.getOrPut(ROOT) { check(connected); Directory(ROOT) }
@@ -130,7 +134,7 @@ internal object ProjectTree {
         private val names = HashSet<String>()
         val all get() = entries.values.toList()
 
-        fun totalBytes(): Long = entries.values.sumOf { it.totalBytes() }
+        fun totalBytes(visit: ((Entry, Long) -> Unit)? = null): Long = entries.values.sumOf { it.totalBytes(visit) }
 
         init {
             val ids = HashSet<String>()

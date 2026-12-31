@@ -66,9 +66,8 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 ### Projects
 - Tap the funnel icon in the main menu’s top bar to sort projects by last edit date, name or total file size in either direction. The app remembers your choice.
 - New project with a set canvas size (aspect-ratio lock), or a project made from an image.
-- An image is imported as is or at a lower resolution chosen before import, with its aspect ratio kept.
-  This works for new projects and for **Add image**.
-- **Import multiple** adds several images to a new or existing project, each on its own layer.
+- **Import as is** adds one or more images to a new or existing project, each on its own layer.
+- **Import with reduced resolution** lets you resize a single image before import while keeping its aspect ratio.
 - **Import folder** adds images from the selected folder to a new or existing project in natural filename order (2 before 10). It skips subfolders and PSD files.
   You can track progress and stop the scan or import early.
 - Import and export PSD files (layers, masks and blend modes).
@@ -197,11 +196,11 @@ through Android's MediaStore, keeping older files intact. Images also appear in 
 
 ### Interface
 - Landscape, full screen
-- Tap **Info** in the main menu or editor to see device RAM usage, ImagoEdit’s memory usage and graphics memory (VRAM) where available.
-  Readings update every second.
-  In the editor, opening **Info** also checks the project’s size on disk, including temporary files and autosaves.
+- The top bar shows device RAM usage. Open **Information** in the editor for app RAM and graphics memory usage where available.
+  The **Project** tab shows disk space used by temporary and saved files and estimates the project’s RAM usage.
 - 16 languages: English, German, Spanish, French, Hindi, Indonesian, Japanese, Kazakh, Korean, Malay, Polish, Portuguese (Brazil and Portugal), Russian, Turkish, Ukrainian, Chinese (Simplified)
   The app follows the system language, or uses the one set in Settings
+- Adjust the interface font size in **Settings → Font**.
 - Haptic feedback and sounds, each can be turned off
 - Double-tap a slider's name to reset it to its default
 - Settings → About: version, license, links, third-party licenses
@@ -292,8 +291,8 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
   both in 256×256 tiles with copy-on-write. Layer pixels stay unchanged, and Undo steps share tiles,
   so a stroke costs only the tiles it touched
 - **Healing brush**: solves the Poisson equation per color channel with a multigrid solver
-- **Layer memory.** During batch imports and editing, ImagoEdit uses smaller previews for inactive layers
-  to reduce RAM usage. It loads full-resolution originals as needed for editing and export.
+- **Layer memory.** Keeping all full-resolution layers in RAM uses more memory but lets you switch layers
+  without waiting for images or thumbnails to reload.
 - **Smooth canvas.** The editor prepares and reuses GPU textures at multiple resolutions for smoother zooming.
   During a stroke at a fixed zoom, it can reuse offscreen
   textures for the visible layers above and below the active layer. The upper group gets its

@@ -26,7 +26,7 @@ private val psdTypes = setOf(ExportFormat.PSD.mime, "image/x-photoshop", "image/
     "image/adobe-photoshop", "image/psd", "image/x-psd", "image/vnd.adobe.psd")
 private class FolderImage(val name: String, val id: String)
 
-private fun isImage(name: String, mime: String?): Boolean {
+internal fun isImage(name: String, mime: String?): Boolean {
     if (mime == Doc.MIME_TYPE_DIR || name.endsWith(".psd", ignoreCase = true)) return false
     val type = mime.orEmpty().substringBefore(';').trim().lowercase()
     val resolved = if (type.isEmpty() || type == "application/octet-stream") {
