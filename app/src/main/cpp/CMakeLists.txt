@@ -49,6 +49,7 @@ string(REPLACE "\n" "\\n\"\n\"" notice "${notice}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aom_notice.h" CONTENT "static const char aom_notice[] = \"${notice}\";\n")
 
 add_library(imagoedit SHARED kernels.c blur.c lanczos.c deformation.c heal.c avif.c)
+set_property(SOURCE avif.c APPEND PROPERTY COMPILE_DEFINITIONS _GNU_SOURCE)
 target_include_directories(imagoedit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(imagoedit PRIVATE avif jnigraphics m)
 target_link_options(imagoedit PRIVATE -Wl,--exclude-libs,ALL)

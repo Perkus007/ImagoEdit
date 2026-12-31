@@ -1,6 +1,3 @@
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
 #include <android/bitmap.h>
 #include <avif/avif.h>
 #include <errno.h>
