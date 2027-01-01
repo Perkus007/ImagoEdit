@@ -34,10 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.R
-import com.perkus.imagoedit.data.EXPORT_MIN_QUALITY
 import com.perkus.imagoedit.data.EXPORT_PATH
 import com.perkus.imagoedit.data.ExportFormat
-import com.perkus.imagoedit.data.ExportSettings
+import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSlider
 import com.perkus.imagoedit.ui.common.BAR_ROOM
@@ -58,7 +57,7 @@ private val FILE_ROW = 20.sp // высота строки списка: в sp, �
 
 /** Non-modal: the grid stays interactive. [files] — exported, newest first */
 @Composable
-fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<PublishedExport>, onChange: (ExportSettings) -> Unit, onCancel: () -> Unit, onExport: () -> Unit, modifier: Modifier = Modifier) {
+fun ExportPanel(format: ExportFormat, quality: IntOption, busy: Boolean, count: Int, files: List<PublishedExport>, onFormatChange: (ExportFormat) -> Unit, onCancel: () -> Unit, onExport: () -> Unit, modifier: Modifier = Modifier) {
     var info by remember { mutableStateOf(false) }
     val canExport = count > 0
     val list = rememberLazyListState()
@@ -67,13 +66,13 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<Publis
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
             ExportFormat.entries.forEach { f ->
                 Button(
-                    { if (!busy) onChange(s.copy(format = f)) }, Modifier.weight(1f), shape = SmallShape,
-                    colors = ButtonDefaults.buttonColors(if (f == s.format) BtnGreen else BtnGray, Color.White),
+                    { if (!busy) onFormatChange(f) }, Modifier.weight(1f), shape = SmallShape,
+                    colors = ButtonDefaults.buttonColors(if (f == format) BtnGreen else BtnGray, Color.White),
                     contentPadding = PaddingValues(horizontal = 2.dp)
                 ) { Text(f.label, fontSize = 14.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
             }
         }
-        if (s.format.hasQuality) ParamRow(stringResource(R.string.quality), s.quality, EXPORT_MIN_QUALITY..100, !busy, "${s.quality}%") { onChange(s.copy(quality = it)) }
+        if (format.hasQuality) QualityRow(quality, !busy)
         if (!busy) OkCancel(onCancel, if (canExport) BtnGreen else BtnGray, okEnabled = canExport, okText = stringResource(R.string.ok_count, count), onOk = onExport)
         else LinearProgressIndicator(Modifier.fillMaxWidth(), color = BtnGreen, trackColor = BtnGray)
         // Short screen: the list shrinks first, the path stays
@@ -103,10 +102,11 @@ fun ExportPanel(s: ExportSettings, busy: Boolean, count: Int, files: List<Publis
 }
 
 @Composable
-private fun ParamRow(label: String, value: Int, range: IntRange, enabled: Boolean, text: String, onChange: (Int) -> Unit) {
+private fun QualityRow(quality: IntOption, enabled: Boolean) {
+    val value = quality.value
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.width(76.dp), fontSize = 14.sp)
-        AppSlider(value, onChange, range, Modifier.weight(1f), enabled)
-        Text(text, Modifier.width(44.dp), fontSize = 14.sp, textAlign = TextAlign.End)
+        Text(stringResource(R.string.quality), Modifier.width(76.dp), fontSize = 14.sp)
+        AppSlider(value, { if (it != quality.value) quality.value = it }, quality.range, Modifier.weight(1f), enabled)
+        Text("$value%", Modifier.width(44.dp), fontSize = 14.sp, textAlign = TextAlign.End)
     }
 }

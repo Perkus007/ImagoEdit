@@ -1,4 +1,4 @@
-# ImagoEdit
+# ImagoEdit 3.2
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Android 11+](https://img.shields.io/badge/Android-11%2B-3DDC84.svg)](#requirements)

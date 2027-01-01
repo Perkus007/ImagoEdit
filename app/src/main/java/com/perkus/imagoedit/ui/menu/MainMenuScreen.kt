@@ -57,8 +57,10 @@ import com.perkus.imagoedit.StorageNotice
 import com.perkus.imagoedit.StorageState
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.BoolOption
+import com.perkus.imagoedit.data.EXPORT_MIN_QUALITY
 import com.perkus.imagoedit.data.EnumOption
 import com.perkus.imagoedit.data.ExportSettings
+import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.Project
 import com.perkus.imagoedit.data.ProjectTree.FOLDER_NAME
 import com.perkus.imagoedit.data.PublishedExport
@@ -110,12 +112,15 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
     var selected by remember { mutableStateOf<Set<Long>?>(null) } // null — normal, Set — delete mode
     var exporting by remember { mutableStateOf(false) }
     var exportIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var exportSettings by remember { mutableStateOf(ExportSettings()) }
+    var exportFormat by remember { mutableStateOf(ExportSettings().format) }
     var exported by remember { mutableStateOf(emptyList<PublishedExport>()) }
     var showSettings by rememberSaveable { mutableStateOf(false) } // survives recreation (language change)
     val appContext = LocalContext.current.applicationContext // export may outlive the Activity
-    val [sort, directions] = remember(appContext) {
-        val settings = AppSettings(appContext)
+    val settings = remember(appContext) { AppSettings(appContext) }
+    val exportQuality = remember(settings) {
+        IntOption(settings, "exportQuality", EXPORT_MIN_QUALITY..100, ExportSettings().quality)
+    }
+    val [sort, directions] = remember(settings) {
         EnumOption(settings, "projectSort", ProjectSort.entries) to ProjectSort.entries.associateWith {
             BoolOption(settings, "projectSortDescending.${it.name}", it.defaultDescending)
         }
@@ -212,10 +217,10 @@ fun MainMenuScreen(vm: AppViewModel, connect: () -> Unit) {
         if (exporting && vm.hasAccess) {
             val chosen = vm.projects.filter { it.id in exportIds }
             ExportPanel(
-                exportSettings, busy = vm.busy, count = chosen.size, files = exported,
-                onChange = { exportSettings = it },
+                exportFormat, exportQuality, busy = vm.busy, count = chosen.size, files = exported,
+                onFormatChange = { exportFormat = it },
                 onCancel = { exporting = false },
-                onExport = { vm.export(appContext, chosen, exportSettings) { f -> exported = listOf(f) + exported } },
+                onExport = { vm.export(appContext, chosen, ExportSettings(exportFormat, exportQuality.value)) { f -> exported = listOf(f) + exported } },
                 modifier = Modifier.align(Alignment.CenterEnd)
                     .padding(top = BAR_H, end = with(density) { (w - cols * step).toDp() })
                     .width(with(density) { (minOf(EXPORT_COLS, cols) * step - gap).toDp() })
