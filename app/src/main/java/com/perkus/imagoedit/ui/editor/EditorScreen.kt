@@ -269,7 +269,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             EditorDialog.Exit -> ExitDialog(vm.saved, close, vm::closeEditor)
             EditorDialog.AddLayer -> AddLayerDialog(vm.canCopy(target) && vm.selection != null, close, { vm.layerFromSelection(target) }) { vm.addLayer(target, it) }
             EditorDialog.Merge -> MergeDialog(project.layers, target, close, vm::mergeLayers)
-            EditorDialog.Info -> ProjectInfoDialog(vm, levels, select, activeTool, close)
+            EditorDialog.Info -> ProjectInfoDialog(vm, levels, select, activeTool, targetLayer?.id, close)
             // Open under the indicator until the canvas is turned or resized
             EditorDialog.RotateCanvas -> RotateCanvasDialog(close) { angle, flip -> vm.turnCanvas(angle, flip, close) }
             EditorDialog.SizeCanvas -> CanvasSizeDialog(R.string.size_canvas, project.width, project.height, close, busy) { w, h -> vm.resizeCanvas(w, h, close) }

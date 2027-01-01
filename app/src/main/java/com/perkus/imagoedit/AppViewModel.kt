@@ -31,6 +31,7 @@ import com.perkus.imagoedit.data.EdgePx
 import com.perkus.imagoedit.data.ExportSettings
 import com.perkus.imagoedit.data.Feedback
 import com.perkus.imagoedit.data.History
+import com.perkus.imagoedit.data.LayerInfo
 import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.Layer
 import com.perkus.imagoedit.data.LayerMask
@@ -62,6 +63,8 @@ import com.perkus.imagoedit.data.PublishedExport
 import com.perkus.imagoedit.data.grown
 import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.imageSize
+import com.perkus.imagoedit.data.bytesBeyond
+import com.perkus.imagoedit.data.hasTransparency
 import com.perkus.imagoedit.data.importImage
 import com.perkus.imagoedit.data.importPsd
 import com.perkus.imagoedit.data.inverted
@@ -267,6 +270,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun patch(l: Layer): Tiles? = l.patch?.let { tiles[it] }
 
     private fun tilesOf(p: Project) = p.layers.asSequence().flatMap { listOfNotNull(mask(it), patch(it)) }.distinct().toList()
+
+    internal suspend fun selectedLayerInfo(): LayerInfo {
+        val p = checkNotNull(editing)
+        val placement = pending
+        val layer = placement?.layer ?: p.layers[p.active]
+        val bitmap = placement?.bitmap ?: layers.getOrNull(p.active)?.asAndroidBitmap()
+        val mask = mask(layer)
+        val patch = patch(layer)
+        val facts = withContext(io) { store.layerFacts(p, layer, bitmap) }
+        return withContext(Dispatchers.Default) {
+            val ram = (bitmap?.allocationByteCount?.toLong() ?: 0L) + listOfNotNull(mask, patch).bytesBeyond(emptyList())
+            LayerInfo(layer, facts, bitmap, ram, layer.hasTransparency(bitmap, mask, patch))
+        }
+    }
 
     internal suspend fun projectInfo(toolBytes: Long): ProjectInfo {
         val current = checkNotNull(editing)
@@ -594,6 +611,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshAccess()
     }
 
+    private fun List<ImageBitmap?>.androidBitmaps() = map { it?.asAndroidBitmap() }
+
     fun closeEditor(save: Boolean, asCopy: Boolean = false) = whenBaked {
         val old = editing ?: return@whenBaked
         if (!hasAccess || busy || importQueue != null || closing || recovered != null) return@whenBaked
@@ -606,8 +625,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ts = tilesOf(old)
         val original = projects.find { it.id == old.id }
         runBusy(io, "close", {
-            if (next != null) store.save(next, original, imgs.map { it?.asAndroidBitmap() }, ts, old.id)
+            if (next != null) store.save(next, original, imgs.androidBitmaps(), ts, old.id)
             store.saveRecovery(null)
+            store.endSession()
         }) {
             if (next != null) projects = listOf(next) + projects.filterNot { it.id == next.id }
             val session = history.retainedFiles.toHashSet()
@@ -695,7 +715,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             p.layers.mapIndexed { i, l ->
                 kept(l)?.let { Triple(it, imgs[i], emptyList()) } ?: run {
                     val [b, bmp, ts] = store.bakeLayer(q, l, imgs[i]?.asAndroidBitmap(), ms[i], ps[i], t(l))
-                    Triple(b.copy(visible = l.visible, opacity = l.opacity, blend = l.blend, id = l.id), bmp?.asImageBitmap(), ts)
+                    Triple(b.inherit(l), bmp?.asImageBitmap(), ts)
                 }
             } to p.selection?.let(sel)
         }) { [out, s] ->
@@ -759,7 +779,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearLayer(i: Int) {
         val p = editing ?: return
         val old = p.layers.getOrNull(i)?.takeIf { it.hasImage } ?: return
-        edit(p.copy(layers = p.layers.putAt(i, Layer(visible = old.visible, opacity = old.opacity, blend = old.blend, id = old.id))), layers.putAt(i, null))
+        edit(p.copy(layers = p.layers.putAt(i, Layer().inherit(old))), layers.putAt(i, null))
     }
 
     fun moveLayer(from: Int, to: Int) {
@@ -780,7 +800,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     [onDone] — once it's in */
     fun mergeLayers(idx: List<Int>, onDone: () -> Unit) {
         val p = editing ?: return
-        val bitmaps = layers.map { it?.asAndroidBitmap() }
+        val bitmaps = layers.androidBitmaps()
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
         runBusy(io, "merge", { store.mergeLayers(p, idx, bitmaps, ms, ps) }) { [layer, img] ->
@@ -953,7 +973,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Visible layers as on screen, opacity and masks baked in; with a selection — its part. Not in history */
     fun copyMerged(onDone: () -> Unit) {
         val p = editing ?: return
-        val bitmaps = layers.map { it?.asAndroidBitmap() }
+        val bitmaps = layers.androidBitmaps()
         val ms = p.layers.map { mask(it) }
         val ps = p.layers.map { patch(it) }
         runBusy(io, "copy merged", { store.mergeLayers(p, p.layers.indices.filter { p.layers[it].visible }, bitmaps, ms, ps, p.selection) }) { [layer, img] ->
@@ -1057,7 +1077,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         m?.let { tiles[it.id] = it }
         p?.let { tiles[it.id] = it }
         grown?.first?.file?.let { regrown[l.file] = l.paintable(e.width, e.height) to it }
-        val g = grown?.first?.copy(visible = l.visible, opacity = l.opacity, blend = l.blend, id = l.id) ?: l.paintable(e.width, e.height)
+        val g = grown?.first?.inherit(l) ?: l.paintable(e.width, e.height)
         val now = g.copy(mask = m?.id, patch = p?.id)
         // The run goes on from its base, or starts at this stroke's
         if (cut != null) edgeRun = EdgeRun(cut, (edgeRun?.takeIf { it.base === cut }?.made ?: setOf(was.pxKey)) + now.pxKey)
@@ -1096,6 +1116,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (next != old) edit(p.copy(layers = p.layers.putAt(i, next)), layers)
     }
 
+    private fun Layer.inherit(old: Layer, percent: Int = old.opacity) =
+        copy(visible = old.visible, opacity = percent, blend = old.blend, id = old.id)
+
     /** Uses current state. [insert] — [placed] becomes a new active layer at [i], else replaces it (keeping visibility, blend mode and id). [rest] — the layer below gets it
     (a cut). [sel] — the selection afterwards */
     private fun putLayer(i: Int, placed: Layer, img: ImageBitmap?, insert: Boolean, rest: Pair<Layer, List<Tiles>>? = null, sel: Selection? = selection) {
@@ -1103,11 +1126,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         var ls = e.layers
         var bs = layers
         if (rest != null) {
-            ls = ls.putAt(i - 1, rest.first.copy(visible = ls[i - 1].visible, opacity = ls[i - 1].opacity, blend = ls[i - 1].blend, id = ls[i - 1].id))
+            ls = ls.putAt(i - 1, rest.first.inherit(ls[i - 1]))
             if (rest.first.file == null) bs = bs.putAt(i - 1, null)
         }
         if (insert) edit(e.copy(layers = ls.inserted(i, placed), selection = sel, active = i), bs.inserted(i, img))
-        else edit(e.copy(layers = ls.putAt(i, placed.copy(visible = ls[i].visible, blend = ls[i].blend, id = ls[i].id)), selection = sel), bs.putAt(i, img))
+        else edit(e.copy(layers = ls.putAt(i, placed.inherit(ls[i], placed.opacity)), selection = sel), bs.putAt(i, img))
     }
 
     private inline fun forEachLayerBitmap(project: Project, action: (String, ImageBitmap) -> Unit) {
@@ -1190,8 +1213,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (flushRequested) return
         val gone = doomed.toList().also { doomed.clear() }
         val u = unsaved
+        val imgs = if (u == null) emptyList() else layers
+        val id = (u?.first ?: editing)?.id
+        val original = projects.find { it.id == id }
         write {
-            saveRecovery(u?.first, u?.second.orEmpty())
+            saveRecovery(u?.first, u?.second.orEmpty(), imgs.androidBitmaps(), original)
             discardStaged(gone)
             if (u != null && u.second.isNotEmpty()) viewModelScope.launch {
                 if (u !== unsaved && operation != "history" && !closing && hasAccess) trimHistory(maxHistoryRam)

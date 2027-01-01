@@ -44,9 +44,11 @@ private fun canvasLevel(scale: Float) = when {
 /** Display copies by [Bitmap]: [0] — whole, then 2×, 4× smaller. Non-sRGB reduced copies also serve the software brush compositor. */
 typealias Levels = Map<Bitmap, List<ImageBitmap>>
 
-internal fun Levels.displayCopyBytes(): Long = entries.sumOf { [source, copies] ->
+internal fun Levels.displayCopyBytes(): Long = keys.sumOf { displayCopyBytes(it) }
+
+internal fun Levels.displayCopyBytes(source: Bitmap): Long {
     var previous = source
-    copies.sumOf { copy ->
+    return this[source].orEmpty().sumOf { copy ->
         val bitmap = copy.asAndroidBitmap()
         val bytes = if (bitmap === previous) 0L else bitmap.allocationByteCount.toLong()
         previous = bitmap

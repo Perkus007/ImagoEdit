@@ -74,7 +74,9 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 
 ### Layers
 - Add an empty layer, duplicate a layer or make a layer from the selection.
-- Show/hide, reorder, opacity 0–100 %, delete.
+- Show, hide or delete layers and adjust opacity from 0 to 100%.
+- Press and hold a layer to reorder it. Drag near the top or bottom of the list to scroll automatically.
+- Open **Information → Selected layer** to check transparency, file and color details, EXIF metadata and memory usage. Switch layers without closing the dialog.
 - Blend modes: Normal, Darken, Multiply, Lighten, Screen, Overlay, Soft Light, Difference, Exclusion, Color.
   They work the same on the canvas, in merged layers and in exported images.
 - Merge with the previous layer, merge visible layers or merge all layers.

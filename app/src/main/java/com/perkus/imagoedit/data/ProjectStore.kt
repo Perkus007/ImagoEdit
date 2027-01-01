@@ -33,15 +33,57 @@ private const val META = "project.json"
 private const val THUMB = "thumb.webp"
 private const val RECOVERY = "recovery.json" // несохранённое состояние, в staging рядом со своими файлами
 
-private fun Layer.toJson() = JSONObject().put("file", file).put("visible", visible).put("x", x).put("y", y).put("w", w).put("h", h).put("opacity", opacity).put("blend", blend.name)
+private data class FileStamp(val id: String, val bytes: Long, val modified: Long)
+private fun ProjectTree.Entry.stamp() = FileStamp(id, totalBytes(), modified)
+private data class BitmapFlags(val alpha: Boolean?, val gainmap: Boolean)
+
+private fun FileStamp.sourceJson(flags: BitmapFlags, image: ImageFacts) = JSONObject()
+    .put("version", 1).put("id", id).put("bytes", bytes).put("modified", modified)
+    .put("bitmapAlpha", flags.alpha ?: JSONObject.NULL).put("gainmap", flags.gainmap)
+    .put("alpha", image.alpha ?: JSONObject.NULL).put("alphaType", image.alphaType ?: JSONObject.NULL)
+
+private fun JSONObject.matches(expected: JSONObject) = expected.keys().asSequence().all { key ->
+    val value = opt(key) ?: return@all false
+    when (val other = expected.get(key)) {
+        is Long -> (value is Int || value is Long) && (value as Number).toLong() == other
+        is Double -> value is Number && value.toDouble() == other
+        else -> value == other
+    }
+}
+
+private fun JSONObject.baseFacts(layer: Layer, bytes: Long, source: JSONObject): ImageFacts? {
+    val w = opt("width") as? Int ?: return null
+    val h = opt("height") as? Int ?: return null
+    if (w <= 0 || h <= 0 || w != layer.w || h != layer.h) return null
+    val format = opt("format") as? String ?: return null
+    val alpha = source.opt("alpha") as? Boolean
+    val alphaType = source.opt("alphaType") as? String
+    val orientation = opt("orientation") as? Int
+    val bits = opt("bitsPerChannel") as? Int
+    if (format.isBlank() || format != format.uppercase() ||
+        orientation != null && orientation !in 1..8 || bits != null && bits !in 1..255 ||
+        alpha == null && source.opt("bitmapAlpha") is Boolean ||
+        alphaType != null && (alpha != true || alphaType !in listOf("straight", "key", "indexed"))) return null
+    fun string(key: String) = opt(key) as? String
+    when (string("model")) {
+        null, "gray", "indexed", "RGB", "YCbCr", "CMYK" -> Unit
+        else -> return null
+    }
+    if (alphaType == "indexed" && string("model") != "indexed" ||
+        source.opt("gainmap") == true && string("range") != "HDR") return null
+    return ImageFacts(format, bytes, orientW(layer.orient, w, h), orientH(layer.orient, w, h),
+        orientation, string("density"), string("model"), string("space"), bits, string("channel"),
+        string("range"), string("transfer"), string("white"), alpha, alphaType, string("sampling"),
+        opt("icc") as? Boolean, opt("exif") as? Boolean, string("compression"))
+}
+
+private fun Layer.toJson(current: JSONObject, source: JSONObject?) = JSONObject().put("file", file).put("visible", visible).put("x", x).put("y", y).put("w", w).put("h", h).put("opacity", opacity).put("blend", blend.name)
     .put("orient", orient).put("mask", mask).put("patch", patch).put("id", id)
+    .put("current", current).put("source", source)
 
 private fun JSONObject.toLayer(index: Int) = Layer(optString("file").ifEmpty { null }, optBoolean("visible", true), optInt("x"), optInt("y"), optInt("w"), optInt("h"), optInt("opacity", MAX_OPACITY),
     optString("blend").let { n -> Blend.entries.firstOrNull { it.name == n } } ?: Blend.NORMAL, optInt("orient"), optString("mask").ifEmpty { null }, optString("patch").ifEmpty { null },
     optLong("id", -1L - index))
-
-private fun Project.toJson() = JSONObject().put("name", name).put("w", width).put("h", height).put("updated", updated)
-    .put("layers", JSONArray(layers.map { it.toJson() }))
 
 private fun JSONObject.toProject(id: Long): Project {
     val layers = optJSONArray("layers")?.let { a -> List(a.length()) { a.getJSONObject(it).toLayer(it) } }.orEmpty()
@@ -71,9 +113,50 @@ class ProjectStore(app: Application) {
         private set
     private val thumbnails = HashMap<Long, ProjectTree.Entry>()
     private val sizes = HashMap<Long, Long>()
+    private val analyses = HashMap<FileStamp, MutableMap<BitmapFlags, ImageFacts>>()
+    private var currents = HashMap<FactInputs, JSONObject>()
+    private var seeded = false
+
+    fun endSession() {
+        analyses.clear()
+        currents.clear()
+        seeded = false
+    }
 
     private fun dirOf(id: Long) = root[id.toString()]?.children()
     private fun layersDir(id: Long) = dirOf(id)?.get("layers")?.children()
+
+    private fun Layer.extraBytes(resolve: (String) -> ProjectTree.Entry?) =
+        (mask?.let(resolve)?.totalBytes() ?: 0L) + (patch?.let(resolve)?.totalBytes() ?: 0L)
+
+    internal fun layerFacts(p: Project, l: Layer, bitmap: Bitmap?): ImageFacts {
+        val image = l.file?.let { layerFile(p.id, it).fileFacts(bitmap) }
+        return l.factInputs(p, image, l.extraBytes { staging.file(it) ?: layersDir(p.id)?.file(it) }).currentFacts()
+    }
+
+    private fun Project.toJson(images: List<Bitmap?>, resolve: (String) -> ProjectTree.Entry): JSONObject {
+        val rows = JSONArray()
+        val next = HashMap<FactInputs, JSONObject>(layers.size)
+        layers.forEachIndexed { i, layer ->
+            var source: JSONObject? = null
+            val image = layer.file?.let { name ->
+                val file = resolve(name)
+                val stamp = file.stamp()
+                val bitmap = images[i]
+                val flags = BitmapFlags(bitmap?.hasAlpha(), bitmap.hasImageGainmap())
+                val variants = analyses.getOrPut(stamp) { HashMap() }
+                val facts = variants[flags] ?: file.fileFacts(bitmap) { variants[flags] = it }
+                if (flags in variants) source = stamp.sourceJson(flags, facts)
+                facts
+            }
+            val inputs = layer.factInputs(this, image, layer.extraBytes(resolve))
+            val current = if (image != null && source == null) inputs.currentFacts().json()
+                else next.getOrPut(inputs) { currents[inputs] ?: inputs.currentFacts().json() }
+            rows.put(layer.toJson(current, source))
+        }
+        currents = next
+        return JSONObject().put("name", name).put("w", width).put("h", height).put("updated", updated).put("layers", rows)
+    }
 
     fun projectBytes(id: Long) = sizes.getOrPut(id) { dirOf(id)?.totalBytes() ?: throw IOException(id.toString()) }
 
@@ -106,6 +189,7 @@ class ProjectStore(app: Application) {
     }
 
     fun initialize(): Pair<Project?, List<Project>> {
+        endSession()
         thumbnails.clear()
         sizes.clear()
         ProjectTree.initialize()
@@ -151,40 +235,93 @@ class ProjectStore(app: Application) {
         parseProject(meta.text(), id)
     }.sortedWith(compareByDescending<Project> { it.updated }.thenByDescending { it.id })
 
-    private fun checkOriginal(p: Project) {
+    private fun checkOriginal(p: Project): String {
         val text = dirOf(p.id)?.file(META)?.text() ?: throw IOException(META)
         if (parseProject(text, p.id) != p) throw IOException("Project changed")
+        return text
     }
 
     fun rename(original: Project, title: String): Project {
         val dir = dirOf(original.id) ?: throw IOException(META)
         val renamed = original.copy(name = title)
+        val text = checkOriginal(original)
         sizes.remove(original.id)
-        dir.replace(META, renamed.toJson().toString(2), expected = { parseProject(it, original.id) == original }) {
+        dir.replace(META, JSONObject(text).put("name", title).toString(2), expected = { it == text }) {
             parseProject(it, original.id) == renamed
         }
         return renamed
     }
 
+    private fun seed(origin: Long, original: Project?, projectText: String? = null, recoveryText: String? = null) {
+        if (seeded) return
+        val recovery = recorded?.takeIf { it.id == origin }
+        val snapshot = recovery ?: original
+        if (snapshot == null) {
+            seeded = true
+            return
+        }
+        val text = if (recovery != null) recoveryText ?: staging.file(RECOVERY)?.text()
+            else projectText ?: dirOf(origin)?.file(META)?.text()
+        if (text == null) return
+        val rows = try {
+            val json = JSONObject(text)
+            if (json.toProject(if (recovery == null) origin else json.getLong("id")) != snapshot) return
+            json.getJSONArray("layers")
+        } catch (_: JSONException) { return }
+        val saved = layersDir(origin)
+        for (i in 0 until rows.length()) {
+            val layer = snapshot.layers[i]
+            val name = layer.file ?: continue
+            val row = rows.getJSONObject(i)
+            val source = row.optJSONObject("source") ?: continue
+            val current = row.optJSONObject("current") ?: continue
+            val staged = if (recovery != null) staging.file(name) else null
+            val file = staged ?: saved?.file(name) ?: continue
+            val stamp = file.stamp()
+            val flags = BitmapFlags(source.opt("bitmapAlpha") as? Boolean, source.opt("gainmap") as? Boolean ?: continue)
+            val variants = analyses.getOrPut(stamp) { HashMap() }
+            if (flags in variants) continue
+            val image = current.baseFacts(layer, stamp.bytes, source) ?: continue
+            if (!source.matches(stamp.sourceJson(flags, image))) continue
+            val total = current.optLong("bytes", -1)
+            if (total < stamp.bytes || (total > stamp.bytes) != (layer.mask != null || layer.patch != null)) continue
+            val inputs = layer.factInputs(snapshot, image, total - stamp.bytes)
+            val canonical = inputs.currentFacts().json()
+            if (!current.matches(canonical)) continue
+            variants[flags] = image
+            currents[inputs] = canonical
+        }
+        seeded = true
+    }
+
+    private fun ProjectTree.Directory.copyImage(source: ProjectTree.Entry, name: String) {
+        copy(source, name)
+        analyses[checkNotNull(file(name)).stamp()] = analyses.getOrPut(source.stamp()) { HashMap() }
+    }
+
     fun save(p: Project, original: Project?, images: List<Bitmap?>, tiles: List<Tiles>, origin: Long) {
-        original?.let(::checkOriginal)
+        val text = original?.let(::checkOriginal)
+        seed(origin, original, projectText = text)
         val dir = root.folder(p.id.toString())
         sizes.remove(p.id)
         if (original?.id != p.id) check(dir.all.all { it.name == "layers" && it.directory })
         val dest = dir.folder("layers")
         dest.clearPartials()
         writeTiles(tiles, origin)
+        val bases = p.layers.mapNotNullTo(HashSet()) { it.file }
         for (name in p.layers.files()) {
             val existing = dest.file(name)
             if (existing == null) {
-                dest.copy(layerFile(origin, name), name)
+                val source = layerFile(origin, name)
+                if (name in bases) dest.copyImage(source, name) else dest.copy(source, name)
             } else {
                 val source = staging.file(name) ?: if (origin != p.id) layersDir(origin)?.file(name) else null
                 check((existing.size ?: 0L) > 0 && (source == null || source.size == existing.size))
             }
         }
         check(complete(p, false))
-        dir.replace(META, p.toJson().toString(2)) { parseProject(it, p.id) != null }
+        val json = p.toJson(images) { dest.file(it) ?: throw IOException(it) }
+        dir.replace(META, json.toString(2)) { parseProject(it, p.id) != null }
         thumbnails.remove(p.id)
         runCatching { writeThumb(p, images, tiles) }.onFailure { android.util.Log.w("ProjectStore", THUMB, it) }
         dir[THUMB]?.takeUnless { it.directory }?.let { thumbnails[p.id] = it }
@@ -250,7 +387,7 @@ class ProjectStore(app: Application) {
 
     fun copyLayer(p: Project, name: String, dst: String) {
         val source = layerFile(p.id, name)
-        staging.copy(source, dst)
+        staging.copyImage(source, dst)
         stagedSizes[dst] = checkNotNull(source.size)
     }
 
@@ -382,19 +519,28 @@ class ProjectStore(app: Application) {
     fun discardStaged(names: Collection<String>) {
         val keep = recorded?.layers?.files().orEmpty().toSet()
         names.filter { ProjectTree.managed(it) && it !in keep }.forEach { name ->
-            staging[name]?.takeUnless { it.directory }?.let(staging::delete)
+            staging[name]?.takeUnless { it.directory }?.let { file ->
+                staging.delete(file)
+                file.size?.let { analyses.remove(FileStamp(file.id, it, file.modified)) }
+            }
             stagedSizes.remove(name)
         }
     }
 
-    fun saveRecovery(p: Project?, tiles: List<Tiles> = emptyList()) {
+    fun saveRecovery(p: Project?, tiles: List<Tiles> = emptyList(), images: List<Bitmap?> = emptyList(), original: Project? = null) {
         val file = staging.file(RECOVERY)
-        if (file != null) check(recorded != null && parseProject(file.text()) == recorded)
+        val text = file?.text()
+        if (text != null) check(recorded != null && parseProject(text) == recorded)
         if (p == recorded && (file != null || p == null)) return
-        if (p == null) file?.let(staging::delete) else {
+        if (p == null) file?.let {
+            if (original != null) seed(original.id, original, recoveryText = text)
+            staging.delete(it)
+        } else {
+            seed(p.id, original, recoveryText = text)
             writeTiles(tiles, p.id)
             check(complete(p, true))
-            staging.replace(RECOVERY, p.toJson().put("id", p.id).toString()) { parseProject(it) != null }
+            val json = p.toJson(images) { layerFile(p.id, it) }.put("id", p.id)
+            staging.replace(RECOVERY, json.toString()) { parseProject(it) != null }
         }
         recorded = p
     }

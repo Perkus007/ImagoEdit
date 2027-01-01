@@ -61,11 +61,12 @@ internal fun ContentResolver.displayName(uri: Uri) = query(uri, arrayOf(Openable
 internal class ImageHeader(info: ImageDecoder.ImageInfo) : RuntimeException() {
     val size = info.size
     val mime = info.mimeType
-    val standard8Bit = (mime == "image/jpeg" || mime == "image/webp") && info.colorSpace?.isSrgb == true
+    val colorSpace = info.colorSpace
+    val standard8Bit = (mime == "image/jpeg" || mime == "image/webp") && colorSpace?.isSrgb == true
 }
 
 /** Only the header is read (decoding stops there): the size, EXIF orientation applied */
-private fun ImageDecoder.Source.header(): ImageHeader = try {
+internal fun ImageDecoder.Source.header(): ImageHeader = try {
     ImageDecoder.decodeBitmap(this) { _, info, _ -> throw ImageHeader(info) }
     throw IllegalStateException()
 } catch (h: ImageHeader) {
@@ -140,24 +141,25 @@ private fun ProjectStore.importResized(src: File, header: ImageHeader, target: S
 fun ProjectStore.importImage(resolver: ContentResolver, uri: Uri, size: Size?, original: Size? = null, available: Long = Long.MAX_VALUE): Pair<Layer, Bitmap> {
     val src = scratch(resolver, uri)
     try {
-        fun checkOriginal(s: Size) {
-            if (original != null && s != original) throw IOException("Image dimensions changed")
-        }
-        if (size != null && size != original) {
-            val header = ImageDecoder.createSource(src).header()
-            checkOriginal(header.size)
-            if (size != header.size) return importResized(src, header, size, available)
-        }
-        val img = ImageDecoder.createSource(src).decodeImage { _, s ->
-            checkOriginal(s)
-            if (size == null) fitted(s).also { if (it != s) throw TooLarge(s, it) }
+        lateinit var mime: String
+        val img = try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(src)) { decoder, info, _ ->
+                mime = info.mimeType
+                val s = info.size
+                if (original != null && s != original) throw IOException("Image dimensions changed")
+                if (size == null) fitted(s).also { if (it != s) throw TooLarge(s, it) }
+                else if (size != s) throw ImageHeader(info)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (h: ImageHeader) {
+            return importResized(src, h, checkNotNull(size), available)
         }
         val bmp = if (img.config != Bitmap.Config.RGBA_F16) img else try {
             img.copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()
         } finally { img.recycle() }
         try {
-            return if (bmp === img) Layer(stage(src, resolver.getType(uri)), w = bmp.width, h = bmp.height) to bmp
-            else writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height))
+            if (bmp !== img) return writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height))
+            return Layer(stage(src, mime), w = bmp.width, h = bmp.height) to bmp
         } catch (e: Throwable) {
             bmp.recycle()
             throw e

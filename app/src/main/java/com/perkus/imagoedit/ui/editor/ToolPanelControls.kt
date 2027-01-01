@@ -77,11 +77,14 @@ private val INFO_ICON = 20.dp
 internal fun tabInsets(info: Boolean) = if (info) TAB_GAP * 3 + INFO_ICON else TAB_PAD * 2
 
 @Composable
-internal fun PanelTab(title: Int, on: Boolean, modifier: Modifier, onInfo: (() -> Unit)? = null, onClick: () -> Unit) = Row(
+internal fun PanelTab(
+    title: Int, on: Boolean, modifier: Modifier, onInfo: (() -> Unit)? = null,
+    alignment: Alignment.Horizontal = if (onInfo == null) Alignment.CenterHorizontally else Alignment.End, onClick: () -> Unit
+) = Row(
     modifier.fillMaxHeight().clip(SmallShape)
         .then(if (on) Modifier.background(Color.White) else Modifier.border(1.dp, Grey, SmallShape))
         .plainClickable(onClick).padding(horizontal = if (onInfo != null) TAB_GAP else TAB_PAD, vertical = TAB_PAD),
-    Arrangement.spacedBy(TAB_GAP, if (onInfo != null) Alignment.End else Alignment.CenterHorizontally), Alignment.CenterVertically
+    Arrangement.spacedBy(TAB_GAP, alignment), Alignment.CenterVertically
 ) {
     val color = if (on) Color.Black else Color.White
     Text(stringResource(title), Modifier.weight(1f, fill = false), color, style = LocalTextStyle.current.merge(TAB_STYLE))

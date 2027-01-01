@@ -32,7 +32,7 @@ internal fun stateBytes(history: List<Project>, current: Project, pending: Proje
         if (seen.add(p.layers)) {
             bytes += 40L + 4L * p.layers.size
             for (l in p.layers) if (seen.add(l)) {
-                bytes += 136L + stringBytes(l.file) + stringBytes(l.mask) + stringBytes(l.patch) // layer, transform and box
+                bytes += 136L + stringBytes(l.file) + stringBytes(l.mask) + stringBytes(l.patch)
             }
         }
         val selection = p.selection ?: continue
