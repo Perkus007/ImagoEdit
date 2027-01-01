@@ -19,7 +19,7 @@ internal fun ProjectTree.Entry.fileFacts(bitmap: Bitmap?, onComplete: ((ImageFac
     val format = header.mime.substringAfter('/').uppercase()
     val bytes = totalBytes()
     var facts = ImageFacts(format, bytes, header.size.width, header.size.height,
-        alpha = bitmap?.hasAlpha()).withSpace(header.colorSpace)
+        alpha = bitmap?.hasAlpha()).withSpace(bitmap?.colorSpace ?: header.colorSpace)
     var complete = true
     try {
         DataInputStream(input().buffered()).use { input ->
@@ -98,7 +98,7 @@ private fun DataInputStream.isoImage(base: ImageFacts, size: Long): ImageFacts {
             val type = tag(4)
             val header = if (shortSize == 1L) 16 else 8
             val total = when (shortSize) { 0L -> left; 1L -> readLong(); else -> shortSize }
-            if (total < header || total > left) throw IOException("Invalid image box")
+            if (total !in header.toLong()..left) throw IOException("Invalid image box")
             left -= total
             val n = total - header
             val used = when {
@@ -229,35 +229,30 @@ private fun DataInputStream.png(base: ImageFacts): ImageFacts {
         val length = readInt()
         val type = tag(4)
         if (length < 0 || type == "IEND") return info
-        val used = when {
-            type == "IHDR" && length == 13 -> {
+        var used = 0
+        when (type) {
+            "IHDR" if length == 13 -> {
                 skipFully(8)
                 val bits = readUnsignedByte()
                 val mode = readUnsignedByte()
                 val model = when (mode) { 0, 4 -> "gray"; 3 -> "indexed"; else -> "RGB" }
                 val alpha = mode == 4 || mode == 6
                 info = info.copy(bits = bits, model = model, alpha = alpha, alphaType = if (alpha) "straight" else null)
-                10
+                used = 10
             }
-            type == "pHYs" && length == 9 -> {
+            "pHYs" if length == 9 -> {
                 val ppi = density(readInt() * 0.0254, readInt() * 0.0254)
                 if (readUnsignedByte() == 1) info = info.copy(density = ppi)
-                9
+                used = 9
             }
-            type == "gAMA" && length == 4 -> {
+            "gAMA" if length == 4 -> {
                 val gamma = readInt()
                 if (gamma > 0 && info.transfer == null) info = info.copy(transfer = "γ ${100000.0 / gamma}")
-                4
+                used = 4
             }
-            else -> {
-                info = when (type) {
-                    "tRNS" -> info.copy(alpha = true, alphaType = if (info.model == "indexed") "indexed" else "key")
-                    "iCCP" -> info.copy(icc = true)
-                    "eXIf" -> info.copy(exif = true)
-                    else -> info
-                }
-                0
-            }
+            "tRNS" -> info = info.copy(alpha = true, alphaType = if (info.model == "indexed") "indexed" else "key")
+            "iCCP" -> info = info.copy(icc = true)
+            "eXIf" -> info = info.copy(exif = true)
         }
         skipFully(length.toLong() - used + 4)
     }

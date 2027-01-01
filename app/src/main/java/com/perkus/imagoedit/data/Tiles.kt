@@ -2,6 +2,7 @@ package com.perkus.imagoedit.data
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -11,9 +12,9 @@ import android.graphics.RegionIterator
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.WeakHashMap
@@ -93,7 +94,7 @@ internal fun Bitmap.clampPad(vw: Int, vh: Int, raw: ByteArray) {
 }
 
 /** A [w]×[h] raster of premultiplied RGBA bytes in TILE tiles of [like]'s kind, each drawn by [render] on first use. */
-internal class Rendered(private val w: Int, private val h: Int, private val like: Bitmap?, private val render: (Bitmap, Int, Int) -> Unit) {
+internal class Rendered(private val w: Int, private val h: Int, private val like: Rgb, private val render: (Bitmap, Int, Int) -> Unit) {
     private val cols = (w + TILE - 1) / TILE
     private val tiles = arrayOfNulls<ByteArray>(cols * ((h + TILE - 1) / TILE))
     private var scratch: Bitmap? = null
@@ -119,7 +120,7 @@ internal class Rendered(private val w: Int, private val h: Int, private val like
     }
 
     private fun tile(k: Int) = tiles[k] ?: ByteArray(4 * TILE * TILE).also { t ->
-        val b = scratch ?: patchTile(like).also { scratch = it }
+        val b = scratch ?: like.patchTile().also { scratch = it }
         render(b, k % cols * TILE, k / cols * TILE)
         b.copyPixelsToBuffer(ByteBuffer.wrap(t))
         tiles[k] = t
@@ -363,16 +364,14 @@ fun Tiles.bounds(): Rect {
 }
 
 /** Its px over [px] where it has tiles: [len] file px from [x], [y] along X or Y */
-fun Tiles.over(px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int) {
+fun Tiles.over(px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int, target: Rgb?) {
     val cols = cols(0)
     var i = 0
     while (i < len) {
         val fx = if (alongX) x + i else x
         val fy = if (alongX) y else y + i
         val run = minOf(len - i, TILE - (if (alongX) fx else fy) % TILE)
-        levels[0][fy / TILE * cols + fx / TILE]?.let { t ->
-            if (alongX) t.getPixels(px, i, run, fx % TILE, fy % TILE, run, 1) else t.getPixels(px, i, 1, fx % TILE, fy % TILE, 1, run)
-        }
+        levels[0][fy / TILE * cols + fx / TILE]?.straightLine(px, i, fx % TILE, fy % TILE, alongX, run, target)
         i += run
     }
 }

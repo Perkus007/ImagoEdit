@@ -1,5 +1,9 @@
 package com.perkus.imagoedit.ui.editor
 
+import android.graphics.BitmapShader
+import android.graphics.ColorSpace.Rgb
+import android.graphics.Matrix
+import android.graphics.Shader
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
@@ -29,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,15 +46,17 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -60,9 +67,13 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.AppSettings
-import com.perkus.imagoedit.data.FloatOption
+import com.perkus.imagoedit.data.Ink
 import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.MAX_OPACITY
+import com.perkus.imagoedit.data.bitmap
+import com.perkus.imagoedit.data.json
+import com.perkus.imagoedit.data.readRgb
+import com.perkus.imagoedit.data.srgb
 import com.perkus.imagoedit.data.toOpacity
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSlider
@@ -77,6 +88,9 @@ import com.perkus.imagoedit.ui.theme.BarBg
 import com.perkus.imagoedit.ui.theme.ScreenBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import com.perkus.imagoedit.ui.theme.TranslucentGray
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
 private const val COLS = 12
@@ -95,59 +109,81 @@ private val CROSS = 16.dp
 private val CROSS_GAP = 4.dp // выбираемый пиксель не закрыт
 private val LINE = Modifier.height(CELL).wrapContentHeight()
 
-/** Hue spectrum: the color at any point = the hue at that slider value */
-private val HUE_TRACK = Brush.horizontalGradient(List(7) { Color.hsv(60f * it % 360f, 1f, 1f) })
-
 /** Palette rows 2–3: rainbow, grays, placeholders */
 private val PRESETS = listOf(
     0xFFFF0000, 0xFFFF7F00, 0xFFFFFF00, 0xFF00FF00, 0xFF00BFFF, 0xFF0000FF, 0xFF8B00FF, 0xFFFFFFFF, 0xFFC0C0C0, 0xFF6B6B6B, 0xFF2A2A2A, 0xFF000000,
     0xFF005F73, 0xFFFF6F61, 0xFF1B365D, 0xFF009B77, 0xFF800020, 0xFFA78BFA, 0xFFE2725B, 0xFF3EB489, 0xFFE5A93B, 0xFFB76E79, 0xFF00E1FF, 0xFFFFE4C4
-).map { Color(it) }.chunked(COLS)
+).map { Ink(it.toInt(), srgb) }.chunked(COLS)
 
 /** The picture under the pipette; points in the host Box's coordinates */
 interface PipetteSource {
     fun DrawScope.drawAround(focus: Offset, zoom: Float)
-    fun pickColor(p: Offset, picked: (Color, Offset) -> Unit)
+    fun pickColor(p: Offset, space: Rgb, picked: (Ink, Offset) -> Unit)
 
     /** Canvas px */
     fun canvasAt(p: Offset): Offset
 }
 
-/** HSV: hue and saturation survive gray and black, the sliders don't jump. [saved] — newest first; [default] — ARGB */
+private fun Ink.display(): Brush = if (space.isSrgb) SolidColor(Color(bytes)) else ShaderBrush(shader)
+
+internal data class Hsv(val hue: Float, val sat: Float, val bright: Float, val space: Rgb) {
+    val ink = Ink(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat / 100f, bright / 100f)), space)
+
+    fun withColor(color: Ink): Hsv {
+        val v = FloatArray(3)
+        android.graphics.Color.colorToHSV(color.bytes, v)
+        return Hsv(if (v[1] == 0f) hue else v[0], if (v[2] == 0f) sat else v[1] * 100f, v[2] * 100f, color.space)
+    }
+}
+
 @Stable
 class ColorOptions(private val settings: AppSettings, private val key: String, default: Int = android.graphics.Color.RED) {
-    private val start = FloatArray(3).also { android.graphics.Color.colorToHSV(default, it) }
-    val hue = FloatOption(settings, "$key.hue", 0f..360f, start[0])
-    val sat = FloatOption(settings, "$key.sat", 0f..100f, start[1] * 100f)
-    val bright = FloatOption(settings, "$key.bright", 0f..100f, start[2] * 100f)
+    var target by mutableStateOf(srgb)
+    internal var original by mutableStateOf(loadColor(default))
+        private set
+    private val converted by derivedStateOf { original.ink.inSpace(target) }
+    internal val hsv by derivedStateOf {
+        if (target == original.space) original else original.withColor(ink(target))
+    }
     var saved by mutableStateOf(loadSaved())
         private set
-
-    /** Canvas px the pipette last took a color at; session only */
     var picked by mutableStateOf<Offset?>(null)
 
-    var value: Color
-        get() = Color.hsv(hue.value, sat.value / 100f, bright.value / 100f)
-        set(c) {
-            val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }
-            if (hsv[2] > 0f) {
-                if (hsv[1] > 0f) hue.value = hsv[0]
-                sat.value = hsv[1] * 100f
-            }
-            bright.value = hsv[2] * 100f
-        }
+    fun ink(space: Rgb) = if (space == target) converted else original.ink.inSpace(space)
 
-    /** At [opacity]; none — opaque */
-    fun shown(opacity: ColorOpacity?) = value.copy(alpha = (opacity?.value?.invoke() ?: MAX_OPACITY) / MAX_OPACITY.toFloat())
-
-    fun save() {
-        saved = listOf(value) + saved.dropLast(1)
-        settings.setString("$key.saved", saved.joinToString(",") { it.toArgb().toString() })
+    internal fun edit(v: Hsv) {
+        original = v
+        settings.setString("$key.hsv", JSONArray().put(v.hue.toDouble()).put(v.sat.toDouble()).put(v.bright.toDouble()).put(v.space.json()).toString())
     }
 
-    private fun loadSaved(): List<Color> {
-        val stored = settings.string("$key.saved")?.split(',')?.mapNotNull { it.toIntOrNull() }.orEmpty()
-        return List(SAVED) { i -> stored.getOrNull(i)?.let { Color(it) } ?: Color.White }
+    private fun loadColor(default: Int): Hsv {
+        settings.string("$key.hsv")?.let { text ->
+            val a = JSONArray(text)
+            return Hsv(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getJSONObject(3).readRgb())
+        }
+        val v = Hsv(0f, 0f, 0f, srgb).withColor(Ink(default, srgb))
+        return Hsv(settings.float("$key.hue", v.hue).coerceIn(0f, 360f), settings.float("$key.sat", v.sat).coerceIn(0f, 100f),
+            settings.float("$key.bright", v.bright).coerceIn(0f, 100f), srgb)
+    }
+
+    fun choose(color: Ink) = edit(hsv.withColor(color))
+
+    internal val brush by derivedStateOf { converted.display() }
+    internal val contrastColor by derivedStateOf { Color(converted.inSpace(srgb).bytes) }
+
+    fun save() {
+        saved = listOf(original.ink) + saved.dropLast(1)
+        settings.setString("$key.saved", JSONArray(saved.map { JSONObject().put("bytes", it.bytes).put("rgb", it.space.json()) }).toString())
+    }
+
+    private fun loadSaved(): List<Ink> {
+        val text = settings.string("$key.saved").orEmpty()
+        if (text.startsWith("[")) {
+            val a = JSONArray(text)
+            return List(SAVED) { i -> a.getJSONObject(i).let { Ink(it.getInt("bytes"), it.getJSONObject("rgb").readRgb()) } }
+        }
+        val legacy = text.split(',')
+        return List(SAVED) { Ink(legacy.getOrNull(it)?.toIntOrNull() ?: android.graphics.Color.WHITE, srgb) }
     }
 }
 
@@ -185,7 +221,7 @@ private fun ColorSelectionPanel(o: ColorOptions, opacity: ColorOpacity?, source:
                         picking = true
                         try {
                             if (drag(down.id) { at.value = origin + it.position; it.consume() }) {
-                                source.pickColor(at.value) { color, point -> o.value = color; o.picked = point }
+                                source.pickColor(at.value, o.target) { color, point -> o.choose(color); o.picked = point }
                             }
                         } finally { picking = false }
                     }
@@ -202,55 +238,95 @@ private fun ColorSelectionPanel(o: ColorOptions, opacity: ColorOpacity?, source:
 private fun ModeBtn(icon: ImageVector, on: Boolean, onClick: () -> Unit) =
     ToggleBtn(icon, on, Modifier.size(CELL), null, onClick = onClick)
 
-/** [under] — a checker under a translucent [c] */
-private fun Modifier.colorFill(c: Color, under: Brush? = null) =
-    (if (under != null) background(under, SmallShape) else this).background(c, SmallShape).border(1.dp, TranslucentGray, SmallShape)
+internal val ColorOpacity?.alpha get() = (this?.value?.invoke() ?: MAX_OPACITY) / MAX_OPACITY.toFloat()
+
+private fun Modifier.colorFill(brush: Brush, alpha: Float = 1f) =
+    background(brush, SmallShape, alpha).border(1.dp, TranslucentGray, SmallShape)
+
+@Composable
+private fun Modifier.colorFill(o: ColorOptions, opacity: ColorOpacity?) =
+    background(rememberCheckerBrush(), SmallShape).colorFill(o.brush, opacity.alpha)
 
 @Composable
 private fun Palette(o: ColorOptions, opacity: ColorOpacity?) = Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
     Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
-        val c = o.shown(opacity)
+        val c = o.contrastColor.copy(alpha = opacity.alpha)
         val tint = if (c.compositeOver(Color.White).luminance() > 0.5f) Color.Black else Color.White
-        Row(Modifier.size(WIDE, CELL).colorFill(c, rememberCheckerBrush()).plainClickable(o::save).padding(horizontal = GAP), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Row(Modifier.size(WIDE, CELL).colorFill(o, opacity).plainClickable(o::save).padding(horizontal = GAP), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Icon(AppIcons.SavePlus, null, Modifier.size(24.dp), tint)
             Icon(AppIcons.Back, null, Modifier.size(24.dp).rotate(180f), tint)
         }
-        o.saved.forEach { s -> Swatch(s) { o.value = s } }
+        o.saved.forEach { Swatch(o, it) }
     }
-    PRESETS.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(GAP)) { row.forEach { s -> Swatch(s) { o.value = s } } } }
+    PRESETS.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(GAP)) { row.forEach { Swatch(o, it) } } }
 }
 
 @Composable
-private fun Swatch(c: Color, onClick: () -> Unit) = Box(Modifier.size(CELL).colorFill(c).plainClickable(onClick))
+private fun Swatch(o: ColorOptions, ink: Ink) {
+    val brush = remember(ink, o.target) { ink.inSpace(o.target).display() }
+    Box(Modifier.size(CELL).colorFill(brush).plainClickable { o.choose(ink) })
+}
 
 /** [set] while dragging or typed, then [finish] */
-private class ColorLine(val value: Int, val max: Int, val suffix: String, val gradient: Brush, val under: Brush? = null, val finish: () -> Unit = {}, val set: (Float) -> Unit) {
-    constructor(o: FloatOption, suffix: String, gradient: Brush) : this(o.value.roundToInt(), o.range.endInclusive.roundToInt(), suffix, gradient, set = { o.value = it })
-}
+private class ColorLine(val value: Int, val max: Int, val suffix: String, val gradient: Brush, val under: Brush? = null, val finish: () -> Unit = {}, val set: (Float) -> Unit)
 
 @Composable
 private fun Label(text: Int, color: Color = Color.White) = Text(stringResource(text), LINE, color, fontSize = 14.sp, maxLines = 1)
+
+private fun Rgb.gradient(vararg stops: Int): Brush {
+    if (isSrgb) return Brush.horizontalGradient(stops.map { Color(it) })
+    val width = 255 * stops.lastIndex + 1
+    val pixels = ByteBuffer.allocate(width * 4)
+    val shifts = intArrayOf(16, 8, 0, 24)
+    for (x in 0 until width) {
+        val i = (x / 255).coerceAtMost(stops.lastIndex - 1)
+        val t = x - i * 255
+        for (shift in shifts) {
+            val a = stops[i] ushr shift and 255
+            val b = stops[i + 1] ushr shift and 255
+            pixels.put(((a * (255 - t) + b * t + 127) / 255).toByte())
+        }
+    }
+    val strip = bitmap(width, 1)
+    pixels.rewind()
+    strip.copyPixelsFromBuffer(pixels)
+    return object : ShaderBrush() {
+        override fun createShader(size: Size) = BitmapShader(strip, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setScale(size.width / width, 1f) })
+        }
+    }
+}
 
 /** Columns: the sliders start at one x whatever the label lengths. [showOpacity] — the third row is the tool's opacity in place of brightness; no [opacity] — no switch */
 @Composable
 private fun Sliders(o: ColorOptions, opacity: ColorOpacity?, showOpacity: MutableState<Boolean>) = Row(horizontalArrangement = Arrangement.spacedBy(GAP)) {
     var a by showOpacity
-    val c = o.value
-    val checker = rememberCheckerBrush()
+    val hsv = o.hsv
+    val space = hsv.space
     Column(Modifier.fillMaxHeight(), Arrangement.SpaceBetween) {
-        Box(Modifier.size(WIDE, CELL).colorFill(o.shown(opacity), checker))
+        Box(Modifier.size(WIDE, CELL).colorFill(o, opacity))
         if (opacity != null) Row(Modifier.size(WIDE, CELL).background(Color.White, SmallShape).plainClickable { a = !a }.padding(horizontal = GAP), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Icon(if (a) AppIcons.Sun else AppIcons.Opacity, null, Modifier.size(24.dp), Color.Black)
             Icon(AppIcons.ArrowRightLeft, null, Modifier.size(24.dp), Color.Black)
         }
     }
-    val pure = Color.hsv(o.hue.value, 1f, 1f)
+    val pure = hsv.copy(sat = 100f, bright = 100f).ink.bytes
+    val hues = remember(space) { space.gradient(*IntArray(7) { Hsv(60f * it % 360f, 100f, 100f, space).ink.bytes }) }
+    val saturation = remember(space, pure) { space.gradient(android.graphics.Color.WHITE, pure) }
     val op = opacity?.takeIf { a }
     val lines = listOf(
-        ColorLine(o.hue, "°", HUE_TRACK),
-        ColorLine(o.sat, "%", Brush.horizontalGradient(listOf(Color.White, pure))),
-        if (op != null) ColorLine(op.value(), MAX_OPACITY, "%", Brush.horizontalGradient(listOf(c.copy(alpha = 0f), c)), checker, op.finish) { op.slide(it.toOpacity()) }
-        else ColorLine(o.bright, "%", Brush.horizontalGradient(listOf(Color.Black, pure)))
+        ColorLine(hsv.hue.roundToInt(), 360, "°", hues) { o.edit(o.hsv.copy(hue = it.coerceIn(0f, 360f))) },
+        ColorLine(hsv.sat.roundToInt(), 100, "%", saturation) { o.edit(o.hsv.copy(sat = it.coerceIn(0f, 100f))) },
+        if (op != null) {
+            val fade = remember(hsv.ink) {
+                val c = hsv.ink.bytes
+                space.gradient(if (space.isSrgb) c and 0xFFFFFF else 0, c)
+            }
+            ColorLine(op.value(), MAX_OPACITY, "%", fade, rememberCheckerBrush(), op.finish) { op.slide(it.toOpacity()) }
+        } else {
+            val brightness = remember(space, pure) { space.gradient(android.graphics.Color.BLACK, pure) }
+            ColorLine(hsv.bright.roundToInt(), 100, "%", brightness) { o.edit(o.hsv.copy(bright = it.coerceIn(0f, 100f))) }
+        }
     )
     Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
         Label(R.string.color_hue)

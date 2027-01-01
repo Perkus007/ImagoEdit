@@ -1,8 +1,8 @@
 package com.perkus.imagoedit.ui.editor
 
 import android.graphics.Bitmap
-import android.graphics.BlendMode
 import android.graphics.Canvas
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -18,7 +18,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
 import com.perkus.imagoedit.data.AppSettings
@@ -32,12 +31,12 @@ import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.StrokeSide
 import com.perkus.imagoedit.data.asPath
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val MAX_WIDTH = 512 // px холста
 private const val DEFAULT_WIDTH = 10 // px холста
@@ -71,7 +70,7 @@ class FillStrokeOptions(settings: AppSettings) {
 /** Fill/Stroke on layer [l]: Fill — what [sel] selects (null — the canvas), Stroke — its outline (null — the layer's [pixels]' outline, none — the canvas's).
 Previewed live (drawPreview), ✓ paints partial fills and strokes on a new layer above the target. */
 @Stable
-class FillStrokeState(l: Layer, val options: FillStrokeOptions, private val cw: Int, private val ch: Int, private val sel: Selection?, pixels: Selection? = null) :
+class FillStrokeState(l: Layer, val space: Rgb, val options: FillStrokeOptions, private val cw: Int, private val ch: Int, private val sel: Selection?, pixels: Selection? = null) :
     StrokeTool, BackgroundPreview {
     val layer = l.id
     private val file = l.file
@@ -189,12 +188,11 @@ class FillStrokeState(l: Layer, val options: FillStrokeOptions, private val cw: 
 
     /** null — nothing. A fill covers the canvas, the selection limits it */
     override fun stroke(): Stroke? = (if (isFill) Figure(canvas) else stroked)?.let {
-        Stroke(layer, file, options.color.value.toArgb(), opacity = options.opacity.value / MAX_OPACITY.toFloat(), area = sel.takeIf { isFill },
+        Stroke(layer, file, space, options.color.ink(space), opacity = options.opacity.value / MAX_OPACITY.toFloat(), area = sel.takeIf { isFill },
             figure = it, onNewLayer = onNewLayer)
     }
 
-    /** Within the canvas, using Normal for a separate layer and the target's blend for a whole-canvas fill. */
-    fun DrawScope.drawPreview(alpha: Float, blend: BlendMode, offset: Offset, scale: Float, zooming: Boolean) {
+    fun DrawScope.drawPreview(offset: Offset, scale: Float, zooming: Boolean) {
         val filling = isFill
         val s = (if (filling) filled else stroked) ?: run { requests.value = null; return }
         val cached = if (filling || canRoundCorners) {
@@ -214,10 +212,8 @@ class FillStrokeState(l: Layer, val options: FillStrokeOptions, private val cw: 
             if (!seen.intersect(frame.reach)) return
             frame.detail?.takeIf { scale != frame.whole.scale && it.bounds.contains(seen) } ?: frame.whole
         }
-        paint.color = options.color.value.toArgb()
-        val separate = onNewLayer
-        paint.alpha = ((if (separate) 1f else alpha) * options.opacity.value / MAX_OPACITY * 255).roundToInt()
-        paint.blendMode = if (separate) BlendMode.SRC_OVER else blend
+        options.color.ink(space).applyTo(paint)
+        paint.alpha = (options.opacity.value * 255f / MAX_OPACITY).roundToInt()
         paint.isAntiAlias = !filling
         drawContext.canvas.nativeCanvas.withScale(scale, scale) {
             clipRect(0, 0, cw, ch)

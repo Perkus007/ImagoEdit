@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.ui.editor
 
+import android.graphics.ColorSpace.Rgb
 import androidx.compose.runtime.Stable
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.EnumOption
@@ -20,4 +21,9 @@ class EditorToolOptions(settings: AppSettings) {
     val shade = ColorOptions(settings, "shade.color", 0xFFFF9900.toInt())
     val replaceColor = ReplaceColorOptions(settings)
     val effect = EffectOptions(settings)
+    private val colors = replaceColor.samples + listOf(color, fillStroke.color, text.color, shade, replaceColor.to, effect.shadowColor, effect.glowColor)
+
+    fun target(space: Rgb) {
+        colors.forEach { it.target = space }
+    }
 }

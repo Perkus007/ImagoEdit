@@ -11,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withMatrix
 import androidx.core.graphics.withTranslation
@@ -64,9 +63,6 @@ import com.perkus.imagoedit.data.sampleTile
 import com.perkus.imagoedit.data.streak
 import com.perkus.imagoedit.data.streakLength
 import com.perkus.imagoedit.data.tilePaint
-import kotlin.math.ceil
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -74,6 +70,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 internal sealed class Effect(val title: Int, val image: Int) {
     sealed class Filter(title: Int, image: Int) : Effect(title, image)
@@ -167,7 +166,7 @@ internal class FilterEffectState(
     private val cell = RectF()
     private val clip = RectF(region)
 
-    private fun color() = (if (kind == Effect.Shadow) options.shadowColor else options.glowColor).value.toArgb()
+    private fun color() = (if (kind == Effect.Shadow) options.shadowColor else options.glowColor).ink(space).bytes
 
     private fun opacity() = (if (kind == Effect.Shadow) options.shadowOpacity else options.glowOpacity).value / MAX_OPACITY.toFloat()
 
@@ -210,7 +209,7 @@ internal class FilterEffectState(
                 reach = shape.apply { offset(d[0].roundToInt(), d[1].roundToInt()); blurReach(spread).let { inset(-it, -it) } }
             }
         }
-        return Stroke(layer, source.file, null, area = sel.takeUnless { casts }, figure = Figure(reach.asPath()), filter = f)
+        return Stroke(layer, source.file, space, null, area = sel.takeUnless { casts }, figure = Figure(reach.asPath()), filter = f)
     }
 
     override suspend fun renderPreview() {
@@ -271,7 +270,7 @@ internal class FilterEffectState(
                 val d = reader(wk)
                 val x = k % cols * TILE
                 val y = k / cols * TILE
-                val b = patchTile(src)
+                val b = space.patchTile()
                 out[k] = b
                 val insideTile = d.px.takeIf { interior != null }
                 val covered = shape.into(b, insideTile, x, y, glowGain) { px, left, top -> d.draw(base, px, left, top) }
@@ -346,7 +345,7 @@ internal class FilterEffectState(
                 val d = reader(wk)
                 val render = renders[wk]
                 while (d.levels.size <= n) d.levels.add(ByteArray(d.levels.first().size))
-                val tile = patchTile(src)
+                val tile = space.patchTile()
                 tiles[k] = tile
                 tile.sampleTile(w, h, n, tx + k % cols, ty + k / cols, d.levels) { dst, x, y ->
                     ctx.ensureActive()

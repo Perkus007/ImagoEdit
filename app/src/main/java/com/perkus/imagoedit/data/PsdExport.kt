@@ -1,15 +1,15 @@
 package com.perkus.imagoedit.data
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Rect
 import android.graphics.RectF
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.io.OutputStream
+import java.io.RandomAccessFile
 
 private val SIG_8BPS = "8BPS".toByteArray(Charsets.US_ASCII)
 private val SIG_8BIM = "8BIM".toByteArray(Charsets.US_ASCII)
@@ -133,10 +133,10 @@ private inline fun setupOrientedScanline(
 /** Reads an oriented scanline slice [ox0]..<[ox0]+[len] at row [oy] into [px] */
 private fun readOrientedPixels(
     bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, orient: Int, fw: Int, fh: Int,
-    ox0: Int, oy: Int, len: Int, px: IntArray, tmp: IntArray
+    ox0: Int, oy: Int, len: Int, px: IntArray, tmp: IntArray, space: Rgb
 ) {
     setupOrientedScanline(orient, fw, fh, ox0, oy, len) { x0, y0, alongX, reverse ->
-        readLine(bmp, mask, patch, px, x0, y0, alongX, len, tmp)
+        readLine(bmp, mask, patch, px, x0, y0, alongX, len, tmp, space)
         if (reverse) {
             var a = 0
             var b = len - 1
@@ -293,12 +293,14 @@ private fun buildLayerRecords(metas: List<PsdLayerMeta>): ByteArray {
 internal fun ProjectStore.writePsd(p: Project, dst: OutputStream, cacheDir: File) {
     val layers = p.layers.ifEmpty { listOf(Layer()) }
     if (layers.size > Short.MAX_VALUE) throw IOException("Too many layers for PSD")
-    val paints = MaskPaints()
+    val space = exportSpace(p, p.layers.indices.filter { p.layers[it].hasImage })
     val tileTmp = IntArray(TILE)
     val ioBuf = ByteArray(IO_BUFFER)
     val scratch = File.createTempFile("psd_ch_", ".tmp", cacheDir)
     var merged: Bitmap? = null
     try {
+        val comp = p.canvasBitmap(space).also { merged = it }
+        val stack = LayerStack(p.width, p.height, comp)
         val metas = ArrayList<PsdLayerMeta>(layers.size)
         var channelsLen: Long
         RandomAccessFile(scratch, "rw").use { raf ->
@@ -310,10 +312,7 @@ internal fun ProjectStore.writePsd(p: Project, dst: OutputStream, cacheDir: File
                 try {
                     mask = readMask(p, l)
                     patch = readPatch(p, l, bmp)
-                    if (l.visible && l.hasImage) {
-                        val target = merged ?: p.canvasBitmap(bmp).also { merged = it }
-                        Canvas(target).drawLayer(l, bmp, mask, patch, paints)
-                    }
+                    if (l.visible && l.hasImage) stack.add(l, bmp, mask, patch)
 
                     val fw = l.fileW
                     val fh = l.fileH
@@ -357,7 +356,7 @@ internal fun ProjectStore.writePsd(p: Project, dst: OutputStream, cacheDir: File
                             val chId = channelSpecs[k]
                             val shift = channelSpecs[k + 1]
                             val chLen = writeRleChannel(raf, lw, lh, rowBuf, rleBuf, ioBuf) { y ->
-                                readOrientedPixels(bmp, bakeMask, patch, l.orient, fw, fh, orientedArea.left, orientedArea.top + y, lw, px, tileTmp)
+                                readOrientedPixels(bmp, bakeMask, patch, l.orient, fw, fh, orientedArea.left, orientedArea.top + y, lw, px, tileTmp, space)
                                 for (x in 0 until lw) rowBuf[x] = (px[x] ushr shift).toByte()
                             }
                             layerChannels += chId to chLen
@@ -397,7 +396,7 @@ internal fun ProjectStore.writePsd(p: Project, dst: OutputStream, cacheDir: File
             channelsLen = raf.filePointer
         }
 
-        val comp = merged ?: p.canvasBitmap(null).also { merged = it }
+        stack.finish()
         val activeIndex = p.active.coerceIn(0, metas.lastIndex)
         val resources = buildImageResources(activeIndex, comp.icc())
         val layerRecords = buildLayerRecords(metas)
@@ -446,7 +445,7 @@ internal fun ProjectStore.writePsd(p: Project, dst: OutputStream, cacheDir: File
                 for (channel in 0..3) {
                     val shift = when (channel) { 0 -> 16; 1 -> 8; 2 -> 0; else -> 24 }
                     for (y in 0 until ch) {
-                        comp.getPixels(compPx, 0, cw, 0, y, cw, 1)
+                        comp.straightLine(compPx, 0, 0, y, true, cw)
                         if (channel < 3) {
                             for (x in 0 until cw) {
                                 val c = compPx[x]

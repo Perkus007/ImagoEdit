@@ -2,6 +2,7 @@ package com.perkus.imagoedit.ui.editor
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Rect
 import android.graphics.fonts.FontStyle
 import android.text.Layout
@@ -18,9 +19,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
-import androidx.core.graphics.createBitmap
 import com.perkus.imagoedit.data.AppFont
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.BoolOption
@@ -29,15 +28,17 @@ import com.perkus.imagoedit.data.DEFAULT_FONT
 import com.perkus.imagoedit.data.EnumOption
 import com.perkus.imagoedit.data.FloatOption
 import com.perkus.imagoedit.data.Fonts
+import com.perkus.imagoedit.data.Ink
 import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.MAX_OPACITY
 import com.perkus.imagoedit.data.MAX_SIDE
 import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.data.TEXT_REF
 import com.perkus.imagoedit.data.TextLayout
+import com.perkus.imagoedit.data.bitmap
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
-import kotlinx.coroutines.flow.collectLatest
 
 private const val DEFAULT_SIZE = 100f // px холста
 private const val FAVORITES_SEP = '/' // в именах файлов его не бывает
@@ -93,7 +94,7 @@ private fun initialTextFrame(cw: Int, ch: Int, l: TextLayout, o: TextOptions): C
 
 /** Live text placed by the frame. Local undo includes the frame, opacity and content. */
 @Stable
-class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val options: TextOptions, val fonts: Fonts, private val placeholder: String, private val blocked: () -> Boolean) :
+class TextState(val targetId: Long, layerId: Long, val space: Rgb, cw: Int, ch: Int, val options: TextOptions, val fonts: Fonts, private val placeholder: String, private val blocked: () -> Boolean) :
     LayerPlacementState<TextContent>(layerId, cw, ch, initialTextFrame(cw, ch, options.last(fonts).layout(placeholder), options),
         options.opacity.value, options.last(fonts)) {
     var settingsOpen by mutableStateOf(false)
@@ -110,14 +111,14 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
     /** Canvas px */
     val size get() = TEXT_REF * transform.h / layout.h / heightFactor
 
-    val color get() = options.color.value
+    private val color get() = options.color.ink(space)
 
     init { snapOff = options.snapOff.value }
 
-    private data class Source(val content: TextContent, val color: Int, val width: Int, val height: Int) {
+    private data class Source(val content: TextContent, val color: Ink, val width: Int, val height: Int) {
         fun render(): Bitmap {
             val l = content.layout()
-            val bitmap = createBitmap(width, height)
+            val bitmap = color.space.bitmap(width, height)
             Canvas(bitmap).run {
                 scale(width.toFloat() / l.w, height.toFloat() / l.h)
                 l.draw(this, color)
@@ -132,7 +133,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
             val w = frame.w / widthFactor
             val h = frame.h / heightFactor
             val k = minOf(1f, MAX_SIDE / maxOf(w, h), sqrt(SAFE_PIXELS / (w * h)))
-            Source(content, color.toArgb(), (w * k).roundToInt().coerceAtLeast(1), (h * k).roundToInt().coerceAtLeast(1))
+            Source(content, color, (w * k).roundToInt().coerceAtLeast(1), (h * k).roundToInt().coerceAtLeast(1))
         }
     }
 
@@ -150,8 +151,8 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
         bake()?.let { return it }
         val text = content
         val frame = transform
-        val argb = color.toArgb()
-        return { text.layout().render(frame, argb, cw, ch) }
+        val ink = color
+        return { text.layout().render(frame, ink, cw, ch) }
     }
 
     override fun hit(p: Offset, scale: Float, d: Density) = if (blocked()) DRAG_NONE else super.hit(p, scale, d)
@@ -203,7 +204,7 @@ class TextState(val insertIndex: Int, layerId: Long, cw: Int, ch: Int, val optio
                 val c = drawContext.canvas.nativeCanvas
                 val a = (alpha * 255).roundToInt()
                 if (a < 255) c.saveLayerAlpha(0f, 0f, l.w.toFloat(), l.h.toFloat(), a)
-                l.draw(c, color.toArgb())
+                l.draw(c, color)
                 if (a < 255) c.restore()
             }
         }

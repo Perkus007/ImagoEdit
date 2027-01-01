@@ -1,6 +1,7 @@
 package com.perkus.imagoedit.ui.editor
 
-import android.graphics.Matrix
+import android.graphics.BlendMode
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Path
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -44,10 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -64,15 +67,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.unit.toSize
-import androidx.core.graphics.get
 import com.perkus.imagoedit.data.Blend
+import com.perkus.imagoedit.data.Ink
 import com.perkus.imagoedit.data.LayerOverlay
+import com.perkus.imagoedit.data.LayerStack
 import com.perkus.imagoedit.data.Selection
-import com.perkus.imagoedit.data.TILE
-import com.perkus.imagoedit.data.alphaAt
+import com.perkus.imagoedit.data.bitmap
 import com.perkus.imagoedit.data.fileH
-import com.perkus.imagoedit.data.fileToCanvas
 import com.perkus.imagoedit.data.fileW
+import com.perkus.imagoedit.data.hasImage
+import com.perkus.imagoedit.data.saveClipLayer
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.common.SIDEBAR_W
@@ -82,6 +86,7 @@ import com.perkus.imagoedit.ui.theme.BarBg
 import com.perkus.imagoedit.ui.theme.SmallShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import java.nio.ByteBuffer
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -134,14 +139,24 @@ enum class Part { Below, Hot, Above }
 class CanvasPicture(private val size: State<IntSize>, private val layers: State<List<Drawn>>, private val levels: Levels, private val preview: LayerPreview,
     private val checker: State<Brush>, private val strokes: BrushTool, val vp: Viewport) : PipetteSource {
     private val isolated = Paint()
+    private val fillPaint = android.graphics.Paint()
+    private val software = CanvasDrawScope()
+    private var screen: LayerStack? = null
+    private var loupe: LayerStack? = null
+
+    private fun profiled(tool: EditorTool?): Boolean {
+        val shown = layers.value
+        return shown.needsRgbStack || (tool is RasterPreview || tool is FillStrokeState || tool is LayerPlacementState<*>) && shown.singleOrNull()?.space?.isSrgb == false
+    }
     val canvasW get() = size.value.width
     val canvasH get() = size.value.height
 
     fun DrawScope.drawBoard(offset: Offset, scale: Float) = translate(offset.x, offset.y) { drawChecker(checker.value, canvasW * scale, canvasH * scale) }
 
     /** Not shown → all are below it */
-    fun range(part: Part, hot: Long?): IntRange {
+    fun range(part: Part, hot: Long?, tool: EditorTool?): IntRange {
         val shown = layers.value
+        if (profiled(tool)) return if (part == Part.Hot) shown.indices else IntRange.EMPTY
         val h = hot?.let { id -> shown.indexOfFirst { it.layer.id == id }.takeIf { it >= 0 } } ?: shown.size
         return when (part) {
             Part.Below -> 0 until h
@@ -155,21 +170,62 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
         val shown = layers.value
         val placement = tool as? LayerPlacementState<*>
         val overlay = tool as? LayerOverlay
-        val fill = tool as? FillStrokeState
-        translate(offset.x, offset.y) {
-            for (i in range) {
-                val d = shown[i]
-                val l = d.layer
-                val placed = placement?.takeIf { l.id == it.layerId }
-                val alpha = placed?.alpha ?: preview.alpha(l.id, l.opacity)
-                val blend = preview.blend(l.id, l.blend).mode
-                if (placed?.run { drawContent(scale, blend, vp.zoomPct > 0) } == true) continue
-                val copies = d.img?.let { levels[it.asAndroidBitmap()] }
-                drawPlaced(d.img, l.fileW, l.fileH, placed?.transform ?: l.inPlace, scale, canvasW, canvasH, copies, alpha, l.orient, d.mask, d.patch,
-                    strokes.takeIf { it.has(l.id) } ?: overlay?.takeIf { l.id == it.layer }, l, canvasPreview, blend)
-                if (fill != null && l.id == fill.layer) with(fill) { drawPreview(alpha, blend, offset, scale, vp.zoomPct > 0) }
-            }
+        if (range.isEmpty()) return
+        val display = drawContext.canvas
+        val clip = if (profiled(tool)) display.nativeCanvas.clipBounds else null
+        val stack = if (clip == null) {
+            if (canvasPreview) screen = null else loupe = null
+            null
+        } else {
+            if (clip.isEmpty) return
+            val cached = if (canvasPreview) screen else loupe
+            val stack = cached?.takeIf { it.width == clip.width() && it.height == clip.height() } ?: LayerStack(clip.width(), clip.height())
+            if (canvasPreview) screen = stack else loupe = stack
+            stack.reset(shown.mapTo(mutableSetOf()) { it.space })
+            stack
         }
+        val origin = if (clip == null) offset else offset - Offset(clip.left.toFloat(), clip.top.toFloat())
+        for (i in range) {
+            val d = shown[i]
+            val l = d.layer
+            val placed = placement?.takeIf { l.id == it.layerId }
+            val fill = (tool as? FillStrokeState)?.takeIf { l.id == it.layer }
+            val opacity = placed?.alpha ?: preview.alpha(l.id, l.opacity)
+            val blend = preview.blend(l.id, l.blend).mode
+            val live = strokes.takeIf { it.has(l.id) } ?: overlay?.takeIf { l.id == it.layer }
+            if (!l.hasImage && placed == null && fill == null && live == null) continue
+
+            fun DrawScope.paint(mode: BlendMode, separate: Boolean) = translate(origin.x, origin.y) {
+                if (separate) {
+                    with(checkNotNull(fill)) { drawPreview(offset, scale, vp.zoomPct > 0) }
+                    return@translate
+                }
+                if (placed?.run { drawContent(scale, mode, vp.zoomPct > 0) } == true) return@translate
+                val whole = fill?.takeUnless { it.onNewLayer }
+                val c = drawContext.canvas.nativeCanvas
+                if (whole != null) c.saveClipLayer(fillPaint.apply {
+                    alpha = (opacity * 255).roundToInt()
+                    blendMode = mode
+                })
+                val copies = d.img?.let { levels[it.asAndroidBitmap()] }
+                drawPlaced(d.img, l.fileW, l.fileH, placed?.transform ?: l.inPlace, scale, canvasW, canvasH, copies,
+                    if (whole == null) opacity else 1f, l.orient, d.mask, d.patch, live, l, canvasPreview,
+                    if (whole == null) mode else BlendMode.SRC_OVER)
+                if (whole != null) {
+                    with(whole) { drawPreview(offset, scale, vp.zoomPct > 0) }
+                    c.restore()
+                }
+            }
+            fun draw(mode: BlendMode, separate: Boolean) {
+                if (stack == null) return paint(mode, separate)
+                stack.draw(d.space, mode) { canvas, actual ->
+                    software.draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(canvas), size) { paint(actual, separate) }
+                }
+            }
+            draw(blend, false)
+            if (fill?.onNewLayer == true) draw(BlendMode.SRC_OVER, true)
+        }
+        if (clip != null) stack?.show(display.nativeCanvas, clip.left.toFloat(), clip.top.toFloat())
     }
 
     /** A blend mode among [range]: such a layer must see the layers below it, not the checker */
@@ -185,42 +241,31 @@ class CanvasPicture(private val size: State<IntSize>, private val layers: State<
 
     override fun canvasAt(p: Offset) = (p - vp.offset) / vp.scale
 
-    override fun pickColor(p: Offset, picked: (Color, Offset) -> Unit) {
+    override fun pickColor(p: Offset, space: Rgb, picked: (Ink, Offset) -> Unit) {
         val c = canvasAt(p)
         if (c.x < 0f || c.y < 0f || c.x >= canvasW || c.y >= canvasH) return
-        sample(c)?.let { picked(it, c) }
+        sample(c, space)?.let { picked(it, c) }
     }
 
-    private fun sample(c: Offset): Color? {
-        val m = Matrix()
-        val pt = FloatArray(2)
-        val samples = ArrayList<Triple<Color, Float, Blend>>()
-        for (d in layers.value.asReversed()) {
-            val l = d.layer
-            if (!l.fileToCanvas().invert(m)) continue
-            pt[0] = floor(c.x) + 0.5f
-            pt[1] = floor(c.y) + 0.5f
-            m.mapPoints(pt)
-            val x = floor(pt[0]).toInt()
-            val y = floor(pt[1]).toInt()
-            if (x !in 0 until l.fileW || y !in 0 until l.fileH) continue
-            val tile = d.patch?.let { it.levels[0][y / TILE * it.cols(0) + x / TILE] }
-            val px = Color(tile?.let { it[x % TILE, y % TILE] } ?: d.img?.asAndroidBitmap()?.get(x, y) ?: continue)
-            val k = px.alpha * (if (tile == null) d.mask?.alphaAt(x, y) ?: 1f else 1f) * preview.alpha(l.id, l.opacity)
-            val blend = preview.blend(l.id, l.blend)
-            samples += Triple(px, k, blend)
-            if (k == 1f && blend == Blend.NORMAL) break
-        }
-        val src = FloatArray(3)
-        val rgb = FloatArray(3)
-        var a = 0f
-        for (i in samples.indices.reversed()) {
-            val [px, k, blend] = samples[i]
-            src[0] = px.red; src[1] = px.green; src[2] = px.blue
-            a = blend.over(src, k, rgb, a)
-        }
-        // Float error may push a channel out of 0..1: Color() would throw
-        return if (a > 0f) Color((rgb[0] / a).coerceIn(0f, 1f), (rgb[1] / a).coerceIn(0f, 1f), (rgb[2] / a).coerceIn(0f, 1f)) else null
+    private fun sample(c: Offset, space: Rgb): Ink? {
+        val x = floor(c.x).toInt()
+        val y = floor(c.y).toInt()
+        val pixel = space.bitmap(1, 1)
+        try {
+            val stack = LayerStack(1, 1, pixel)
+            for (d in layers.value) {
+                val l = d.layer
+                if (!l.hasImage || x !in l.x until l.x + l.w || y !in l.y until l.y + l.h) continue
+                val shown = l.copy(opacity = preview.opacity(l.id, l.opacity), blend = preview.blend(l.id, l.blend))
+                stack.add(shown, d.img?.asAndroidBitmap(), d.mask, d.patch, x, y)
+            }
+            stack.finish()
+            val rgba = ByteArray(4)
+            pixel.copyPixelsToBuffer(ByteBuffer.wrap(rgba))
+            val a = rgba[3].toInt() and 255
+            if (a == 0) return null
+            return Ink.from(FloatArray(3) { (rgba[it].toInt() and 255) / a.toFloat() }, space)
+        } finally { pixel.recycle() }
     }
 }
 
@@ -389,10 +434,10 @@ fun CanvasView(
             // nor the layers above with a blend mode: their own texture would hide the layers below)
             for (part in Part.entries) Spacer(Modifier.fillMaxSize()
                 .graphicsLayer {
-                    if (part != Part.Hot) compositingStrategy = if (vp.zoomPct == 0 && picture.range(part, hot).let { !it.isEmpty() && (part == Part.Below || !picture.blends(it)) })
+                    if (part != Part.Hot) compositingStrategy = if (vp.zoomPct == 0 && picture.range(part, hot, activeTool).let { !it.isEmpty() && (part == Part.Below || !picture.blends(it)) })
                         CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
-                .drawBehind { with(picture) { drawLayers(vp.offset, vp.scale, range(part, hot), activeTool, canvasPreview = true) } })
+                .drawBehind { with(picture) { drawLayers(vp.offset, vp.scale, range(part, hot, activeTool), activeTool, canvasPreview = true) } })
         }
         // Offscreen: the cut-out stays in it
         if (preview != null) Spacer(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawBehind {

@@ -2,8 +2,10 @@ package com.perkus.imagoedit.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -25,9 +27,6 @@ import kotlin.math.sqrt
 
 const val PATCH = "patch"
 
-/** Of [base]'s kind and color space; no base — sRGB */
-fun patchTile(base: Bitmap?) = base?.blankLike(TILE, TILE) ?: createBitmap(TILE, TILE)
-
 /** Mask tile under every patch tile: the patch replaces those px. One shared immutable instance */
 private val cutOut: Bitmap by lazy { blankMaskTile().apply { eraseColor(Color.BLACK) }.copy(Bitmap.Config.ALPHA_8, false) ?: throw OutOfMemoryError() }
 
@@ -39,7 +38,7 @@ class Clone(val dx: Int, val dy: Int, val heal: Boolean)
 [onNewLayer] — paints above [layer] on a separate layer. [blur] — Gaussian σ in file px; [filter] — an effect or [DetailFilter]
 applied to the layer's px; [recolor], [relight], then [tone] — Correction: the layer's px (filtered) through them. [edges] — each dab cut to its center's
 area of [layer]'s px (EdgePx) by this tolerance (Edges); null — not */
-class Stroke(val layer: Long, val file: String?, val color: Int?, val xy: FloatArray = FloatArray(0), val r: Float = 0f, val hardness: Float = 1f, val flow: Float = 1f,
+class Stroke(val layer: Long, val file: String?, val space: Rgb, val color: Ink?, val xy: FloatArray = FloatArray(0), val r: Float = 0f, val hardness: Float = 1f, val flow: Float = 1f,
     val opacity: Float = 1f, val area: Selection?, val clone: Clone? = null, val select: Region.Op? = null, val figure: Figure? = null,
     val blur: Float = 0f, val tone: Tone? = null, val recolor: Recolor? = null, val relight: Relight? = null,
     val filter: FilterOn? = null, val edges: IntRange? = null, val onNewLayer: Boolean = false) {
@@ -83,7 +82,7 @@ class Figure(val path: Path, val side: StrokeSide? = null, val width: Float = 0f
     /** Bake reuses the widened path across tiles; preview strokes at the current raster scale. */
     fun draw(c: Canvas, p: Paint, preview: Boolean = false) {
         p.style = Paint.Style.FILL
-        p.shader = shader?.invoke()
+        if (shader != null) p.shader = shader.invoke()
         if (side == null) return c.drawPath(path, p)
         c.withSave {
             if (side == StrokeSide.Inside) clipPath(path) else if (side == StrokeSide.Outside) clipOutPath(path)
@@ -111,7 +110,7 @@ fun Stroke.rebased(from: Layer, to: Layer): Stroke {
     val m = from.fileToCanvas().apply { postConcat(to.canvasToFile()) }
     val p = xy.copyOf().also { m.mapPoints(it) }
     val c = clone?.let { cl -> floatArrayOf(cl.dx.toFloat(), cl.dy.toFloat()).let { v -> m.mapVectors(v); Clone(v[0].roundToInt(), v[1].roundToInt(), cl.heal) } }
-    return Stroke(layer, to.file, color, p, r, hardness, flow, opacity, area, c, select, figure, blur, tone = tone, recolor = recolor, relight = relight, filter = filter,
+    return Stroke(layer, to.file, space, color, p, r, hardness, flow, opacity, area, c, select, figure, blur, tone = tone, recolor = recolor, relight = relight, filter = filter,
         edges = edges, onNewLayer = onNewLayer)
 }
 
@@ -238,7 +237,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
     val spacing = if (ink != null && dabCount > 0) dabSpacing(r, drawing = true) else 0f
     val falloff = (1f - dabCore(hardness, flow, spacing)) * r
     val ms = if (aware != null) 1f else run { var s = 1f; while (falloff * s / 2 >= MASK_EDGE) s /= 2; s }
-    val edged = if (aware != null && edges != null) edgeCover(w, h, aware.bmp, aware.renderer(toFile, 1f), xy, r, Dab(hardness, flow, spacing), edges) else null
+    val edged = if (aware != null && edges != null) edgeCover(w, h, aware.space, aware.renderer(toFile, 1f), xy, r, Dab(hardness, flow, spacing), edges) else null
     val stretch = tilePaint().apply { isFilterBitmap = true }
     val tileDabs = if (edged == null && from?.heal != true && dabCount > 0) arrayOfNulls<DabRanges>(touched.size) else null
     if (tileDabs != null) {
@@ -282,7 +281,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
         val joinedHere by lazy(LazyThreadSafetyMode.NONE) { ByteArray(TILE * TILE) } // Recolor's Joined.at
 
         /** The source the draft lets through */
-        fun under() = scratch ?: patchTile(base).also { scratch = it }
+        fun under() = scratch ?: space.patchTile().also { scratch = it }
 
         /** The layer before the stroke from file px ([x], [y]) */
         fun render(into: Bitmap, x: Int, y: Int) = src.composite(into, x, y, base, w, h, mask, patch, mp)
@@ -362,29 +361,42 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
         }
         // A tile kept as it was stays out of the patch: no RAM, file or history weight. Contiguous: only px joined to the seeds, over the selection's bounds;
         // Highlights, Shadows: by the surroundings within them
-        val rendered = { wk: Int, x: Int, y: Int -> worker(wk).run { under().also { render(it, x, y) } } }
+        val rendered = { wk: Int, x: Int, y: Int -> worker(wk).run {
+            under().also { if (filtered == null) render(it, x, y) else filtered.into(it, x, y, ::render) }
+        } }
         val joined = recolor?.joined(area.fileRect(l), toFile, rendered)
         val around = relight?.takeIf { it.local }?.let { surroundings(area.fileRect(l), rendered) }
+        fun adjusted(wk: Int, x: Int, y: Int, probe: Boolean): Bitmap? {
+            val only = joined?.let {
+                val bytes = worker(wk).joinedHere
+                if (!it.at(x, y, bytes)) return null
+                bytes
+            }
+            val under = rendered(wk, x, y)
+            val dst = under.takeUnless { probe }
+            val swapped = recolor?.swap(under, dst, only) == true
+            val lit = relight?.adjust(under, dst, x, y, 1, around) == true
+            return under.takeIf { !probe || swapped || lit }
+        }
         if (tone == null && filtered == null && (recolor != null || relight != null)) {
             val at = touched.indices.filter { touched[it] }
             parallel(at.size) { wk, i ->
                 val k = at[i]
                 val x = k % cols * TILE
                 val y = k / cols * TILE
-                touched[k] = joined?.at(x, y, worker(wk).joinedHere) ?: rendered(wk, x, y).let { u ->
-                    (recolor?.swap(u, null) ?: relight?.adjust(u, null, x, y, 1, around)) == true
-                }
+                touched[k] = adjusted(wk, x, y, probe = true) != null
             }
         }
-        val heal = if (from?.heal == true) (healed(w, h, rects, ms, touched, first::cover, first::render, base) ?: return null) else null
+        val heal = if (from?.heal == true) (healed(w, h, rects, ms, touched, first::cover, first::render) ?: return null) else null
         val toPatch = BooleanArray(touched.size) { touched[it] && (paints || patched?.get(it) != null) }
         val toMask = BooleanArray(touched.size) { touched[it] && base != null && patched?.get(it) == null }
         if (toPatch.none { it } && toMask.none { it }) return null
         val a = (opacity * 255).roundToInt()
         // onMask: e + (1 − e)·opacity·stroke
-        val onPatch = Paint().apply { if (ink != null) color = ink; alpha = a; if (!paints) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+        val onPatch = Paint().apply { ink?.applyTo(this); alpha = a; if (!paints) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
         val onMask = Paint().apply { alpha = a }
-        // Blur, tone lerp: DST_OUT the draft, then ADD the source × draft
+        val fromFile = if (tone != null || recolor != null || relight != null || filtered is DetailFilter) l.fileToCanvas() else null
+        val replace = tilePaint().apply { blendMode = BlendMode.SRC }
         val takeOut = Paint().apply { alpha = a; xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
         val addIn = tilePaint().apply { alpha = a; xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
         val copy = tilePaint()
@@ -392,7 +404,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
         val p = if (toPatch.none { it }) patch else patch.edited(patchId, w, h, toPatch) { wk, old, x0, y0 ->
             val v = worker(wk)
             tileDrawn(old, {
-                patchTile(base).also { t ->
+                space.patchTile().also { t ->
                     if (base != null) Canvas(t).run {
                         drawBitmap(base, -x0.toFloat(), -y0.toFloat(), copy)
                         erased?.get(y0 / TILE * cols + x0 / TILE)?.let { drawBitmap(it, 0f, 0f, cut) }
@@ -401,22 +413,21 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
             }, x0, y0, w, h) {
                 when {
                     heal != null -> Unit
-                    from != null || filtered != null || tone != null || recolor != null || relight != null -> {
-                        val under = v.under()
-                        if (from != null) v.render(under, x0 + from.dx, y0 + from.dy)
-                        else {
-                            if (filtered != null) filtered.into(under, x0, y0, v::render) else v.render(under, x0, y0)
-                            recolor?.swap(under, under, joined?.let { j -> v.joinedHere.also { joinedPixels -> j.at(x0, y0, joinedPixels) } })
-                            relight?.adjust(under, under, x0, y0, 1, around)
-                        }
+                    fromFile != null -> {
+                        val under = adjusted(wk, x0, y0, probe = false) ?: return@tileDrawn
+                        if (area == null && tone == null) it.drawBitmap(under, x0.toFloat(), y0.toFloat(), replace)
+                        else it.replaceSelected(area, toFile, fromFile, tone) { c -> c.drawBitmap(under, x0.toFloat(), y0.toFloat(), copy) }
+                    }
+                    from != null || filtered != null -> {
+                        val under = if (from == null) rendered(wk, x0, y0)
+                            else v.under().also { u -> v.render(u, x0 + from.dx, y0 + from.dy) }
                         // Skia's software canvas draws an ALPHA_8 bitmap as coverage (DST_IN keeps everything): the draft goes in as a shader over a rect
                         v.cover(v.draft, x0, y0)
                         v.keepDraft.shader = BitmapShader(v.draft, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                         v.src.setBitmap(under)
                         v.src.drawRect(0f, 0f, TILE.toFloat(), TILE.toFloat(), v.keepDraft)
                         if (from == null) it.drawBitmap(v.draft, x0.toFloat(), y0.toFloat(), takeOut)
-                        if (tone != null) tone.add(it, { c -> c.drawBitmap(under, x0.toFloat(), y0.toFloat(), null) })
-                        else it.drawBitmap(under, x0.toFloat(), y0.toFloat(), if (from == null) addIn else onPatch)
+                        it.drawBitmap(under, x0.toFloat(), y0.toFloat(), if (from == null) addIn else onPatch)
                     }
                     else -> v.dabs(it, x0, y0, onPatch)
                 }
@@ -442,7 +453,7 @@ fun Stroke.selected(cw: Int, ch: Int, base: Selection?, cut: EdgePx?): Selection
     Canvas(cover).run {
         translate(-at.left.toFloat(), -at.top.toFloat())
         if (edges != null && cut?.layer?.hasImage == true) {
-            val t = edgeCover(cw, ch, cut.bmp, cut.renderer(Matrix(), 1f), xy, r, Dab(hardness, flow), edges)
+            val t = edgeCover(cw, ch, cut.space, cut.renderer(Matrix(), 1f), xy, r, Dab(hardness, flow), edges)
             drawTiles(t.levels[0], t.cols(0), 1f, tilePaint(), RectF())
             t.recycle()
         } else {

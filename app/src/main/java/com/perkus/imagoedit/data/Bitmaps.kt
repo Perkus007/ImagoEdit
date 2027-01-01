@@ -1,16 +1,18 @@
 package com.perkus.imagoedit.data
 
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
+import android.graphics.Canvas
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
-import java.io.OutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.abs
@@ -25,15 +27,19 @@ internal const val FILLED: Byte = 2 // палочка, смежная замен
 
 private val contentBoxes = Collections.synchronizedMap(WeakHashMap<Bitmap, ContentBox>()) // layer pixels never change in place
 
+internal fun Bitmap.straightLine(px: IntArray, offset: Int, x: Int, y: Int, alongX: Boolean, len: Int, target: Rgb? = null) {
+    val space = rgb
+    val dst = target ?: space
+    if (space.isSrgb && dst.isSrgb) {
+        if (alongX) getPixels(px, offset, len, x, y, len, 1) else getPixels(px, offset, 1, x, y, 1, len)
+    } else Kernels.readLine(this, x, y, alongX, px, offset, len, space.colorTables, dst.colorTables)
+}
+
 /** [len] file px of a layer from [x], [y] along X or Y into [px] (non-premultiplied), mask and patch applied. [tmp] — TILE ints */
-fun readLine(bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int, tmp: IntArray) {
-    when {
-        bmp == null -> px.fill(0, 0, len)
-        alongX -> bmp.getPixels(px, 0, len, x, y, len, 1)
-        else -> bmp.getPixels(px, 0, 1, x, y, 1, len)
-    }
+fun readLine(bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int, tmp: IntArray, target: Rgb? = null) {
+    if (bmp == null) px.fill(0, 0, len) else bmp.straightLine(px, 0, x, y, alongX, len, target)
     mask?.erase(px, x, y, alongX, len, tmp)
-    patch?.over(px, x, y, alongX, len)
+    patch?.over(px, x, y, alongX, len, target)
 }
 
 /** Off the main thread. The visible part of a layer, mask and patch applied; no alpha channel → whole; nothing visible → [ContentBox.empty] */
@@ -236,7 +242,12 @@ internal fun ByteArray.flood(cols: Int, start: Int) {
 }
 
 /** Bilinear at exactly half = a moiré-free 2×2 average */
-fun Bitmap.halved(x: Boolean = true, y: Boolean = true): Bitmap = scale(if (x) (width / 2).coerceAtLeast(1) else width, if (y) (height / 2).coerceAtLeast(1) else height)
+fun Bitmap.halved(x: Boolean = true, y: Boolean = true): Bitmap {
+    val w = if (x) (width / 2).coerceAtLeast(1) else width
+    val h = if (y) (height / 2).coerceAtLeast(1) else height
+    if (rgb.isSrgb) return scale(w, h)
+    return blankLike(w, h).also { Canvas(it).drawBitmap(this, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG)) }
+}
 
 /** Halved per axis while [x] / [y] holds; intermediates recycled, [this] not */
 inline fun Bitmap.halveWhile(x: (Bitmap) -> Boolean, y: (Bitmap) -> Boolean): Bitmap {
@@ -253,11 +264,21 @@ inline fun Bitmap.halveWhile(x: (Bitmap) -> Boolean, y: (Bitmap) -> Boolean): Bi
 
 /** Of its kind: ALPHA_8 (a mask) has no color space */
 fun Bitmap.blankLike(w: Int, h: Int): Bitmap =
-    if (config == Bitmap.Config.ALPHA_8) createBitmap(w, h, Bitmap.Config.ALPHA_8) else createBitmap(w, h, Bitmap.Config.ARGB_8888, true, colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB))
+    if (config == Bitmap.Config.ALPHA_8) createBitmap(w, h, Bitmap.Config.ALPHA_8) else rgb.bitmap(w, h)
+
+internal fun Bitmap.argbPixels(recycleSource: Boolean): Bitmap {
+    if (config == Bitmap.Config.ARGB_8888) return this
+    return try {
+        rgb.bitmap(width, height).also {
+            Canvas(it).drawBitmap(this, 0f, 0f, null)
+            it.setHasAlpha(hasAlpha())
+        }
+    } finally { if (recycleSource) recycle() }
+}
 
 internal inline fun <T> Bitmap.withLanczosPixels(block: (Bitmap) -> T): T {
     if (config == Bitmap.Config.ARGB_8888 || config == Bitmap.Config.ALPHA_8) return block(this)
-    val pixels = copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()
+    val pixels = argbPixels(recycleSource = false)
     return try { block(pixels) } finally { pixels.recycle() }
 }
 

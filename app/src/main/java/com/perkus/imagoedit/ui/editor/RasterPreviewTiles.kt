@@ -49,6 +49,7 @@ internal class PreviewTiles(val at: PreviewRegion, val px: Tiles, private val x0
 
 internal abstract class RasterPreview(target: Drawn) : LayerOverlay, BackgroundPreview {
     protected val source = target.layer
+    protected val space = target.space
     protected val src = target.img?.asAndroidBitmap()
     protected val srcMask = target.mask
     protected val srcPatch = target.patch
@@ -61,7 +62,7 @@ internal abstract class RasterPreview(target: Drawn) : LayerOverlay, BackgroundP
     protected inner class Reader(private val worker: Int) {
         val canvas = Canvas()
         private val paints = MaskPaints()
-        val px = patchTile(src)
+        val px = space.patchTile()
         val bounds = RectF()
         private val raw = ByteArray(4 * TILE * TILE)
         private val out = ByteArray(raw.size)
@@ -104,7 +105,7 @@ internal abstract class RasterPreview(target: Drawn) : LayerOverlay, BackgroundP
                 out.clampPad(minOf(TILE, width - tx), minOf(TILE, height - ty), 4)
             }
             outputBuffer.rewind()
-            return patchTile(src).apply { copyPixelsFromBuffer(outputBuffer) }
+            return space.patchTile().apply { copyPixelsFromBuffer(outputBuffer) }
         }
     }
 

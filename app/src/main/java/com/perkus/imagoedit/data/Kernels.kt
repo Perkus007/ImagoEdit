@@ -35,6 +35,10 @@ internal object Kernels {
     /** Average 2×2 pixels of [src] into quadrant ([dx], [dy]) of [dst]. Separate square buffers, [bpp] is 1 or 4. */
     external fun halveInto(src: ByteArray, dst: ByteArray, side: Int, bpp: Int, dx: Int, dy: Int)
 
+    external fun readLine(src: Bitmap, x: Int, y: Int, horizontal: Boolean, out: IntArray, offset: Int, count: Int, source: ByteBuffer?, target: ByteBuffer?)
+
+    external fun moveBackdrop(src: Bitmap, dst: Bitmap, cover: Bitmap, top: Int, normal: Boolean, source: ByteBuffer?, target: ByteBuffer?)
+
     external fun gaussianBlur(bitmap: Bitmap, sigmaX: Float, sigmaY: Float)
 
     external fun glowAlphaMoments(bitmap: Bitmap)
@@ -48,10 +52,10 @@ internal object Kernels {
 
     /** Recolor.swap: [src]'s px (ARGB_8888) into [dst] (as large; null — only tells; may be src), only where [only] (null — all; a byte per px) isn't 0;
     [from] — 1..SAMPLES samples. true — some px change */
-    external fun replace(src: Bitmap, dst: Bitmap?, from: IntArray, to: Int, opacity: Float, threshold: Float, amount: Float, only: ByteArray?): Boolean
+    external fun replace(src: Bitmap, dst: Bitmap?, from: IntArray, to: Int, opacity: Float, threshold: Float, amount: Float, only: ByteArray?, profile: ByteBuffer?): Boolean
 
     /** Recolor.joined: [out] (a byte per [src]'s px) gets MATCH where Recolor replaces the px at all, else 0; true — some */
-    external fun near(src: Bitmap, from: IntArray, threshold: Float, out: ByteArray): Boolean
+    external fun near(src: Bitmap, from: IntArray, threshold: Float, out: ByteArray, profile: ByteBuffer?): Boolean
 
     /** Relight's: the luminance ratio Highlights and Shadows (−1..1) give a px by its surroundings' lightness */
     external fun gains(highlights: Float, shadows: Float): FloatArray
@@ -61,15 +65,15 @@ internal object Kernels {
 
     /** Relight.adjust: [src]'s px (ARGB_8888; its px (0, 0) at file px ([x], [y]), each [s] file px a side) into [dst] (as large; null — only tells; may be src):
     by [gains] at the surroundings' lightness, then [points], then [levels] (three 256-byte channel tables). true — some px change */
-    external fun relight(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, gains: FloatArray?, base: FloatArray?, cells: IntArray?, points: FloatArray?, levels: ByteArray?): Boolean
+    external fun relight(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, gains: FloatArray?, base: FloatArray?, cells: IntArray?, points: FloatArray?, levels: ByteArray?, profile: ByteBuffer?): Boolean
 
     /** Relight's Guide: [out] gets Σα, ΣαL, ΣαL² (L — lightness) of each of [src]'s cells 2ⁿ px a side (a row of them ⌈width / 2ⁿ⌉) over src's px
     [x0]..[x1) × [y0]..[y1), the rest 0 */
-    external fun lightness(src: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int, n: Int, out: FloatArray)
+    external fun lightness(src: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int, n: Int, out: FloatArray, profile: ByteBuffer?)
 
     /** [out]'s px (i, j) — [src]'s (i + [m], j + m) through the unsharp mask of the luma, σ [sigma] px, [amount]×; src — out's px with m px
     (the kernel's radius, ≤ 16) about them */
-    external fun sharpen(src: Bitmap, out: Bitmap, m: Int, sigma: Float, amount: Float)
+    external fun sharpen(src: Bitmap, out: Bitmap, m: Int, sigma: Float, amount: Float, profile: ByteBuffer?)
 
     external fun grain(out: Bitmap, x0: Int, y0: Int, amount: Int)
 

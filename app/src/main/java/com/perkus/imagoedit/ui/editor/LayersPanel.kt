@@ -156,7 +156,7 @@ fun LayersPanel(
     fun Item(i: Int, modifier: Modifier) {
         val layer = project.layers[i]
         LayerItem(layer, bitmaps.getOrNull(i), masks(layer), patches(layer), levels, aspect, project.width, project.height,
-            i == selected, checker, modifier, { onToggleVisible(i) })
+            i == selected, checker, modifier) { onToggleVisible(i) }
     }
 
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().pointerInput(listState, project.layers.size) {

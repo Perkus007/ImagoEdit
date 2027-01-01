@@ -16,7 +16,7 @@ data class Recolor(val from: List<Int>, val to: Int, val opacity: Float, val thr
     val idle get() = amount <= 0f || from.isEmpty() || opacity >= 1f && from.all { it == to }
 
     /** [src]'s px into [dst] (as large; null — only tells; may be [src]), only where [only] (null — all; a byte per px) isn't 0; true — some change. Any thread */
-    fun swap(src: Bitmap, dst: Bitmap? = src, only: ByteArray? = null) = Kernels.replace(src, dst, from.toIntArray(), to, opacity, threshold, amount, only)
+    fun swap(src: Bitmap, dst: Bitmap? = src, only: ByteArray? = null) = Kernels.replace(src, dst, from.toIntArray(), to, opacity, threshold, amount, only, src.colorTables)
 
     /** Contiguous (null — not): the px of [r] joined to [seeds]' px (their centers placed in r's px by [m]) through px it replaces at all, 4-connected. [render]
     gives the px from (x, y) in a TILE² bitmap of worker's (null — none there) */
@@ -34,7 +34,7 @@ data class Recolor(val from: List<Int>, val to: Int, val opacity: Float, val thr
             val y = k / cols * TILE
             val b = render(wk, r.left + x, r.top + y) ?: return@parallel
             val f = near[wk] ?: ByteArray(TILE * TILE).also { near[wk] = it }
-            if (!Kernels.near(b, samples, threshold, f)) return@parallel
+            if (!Kernels.near(b, samples, threshold, f, b.colorTables)) return@parallel
             for (j in 0 until minOf(TILE, h - y)) System.arraycopy(f, j * TILE, grid, (y + j) * w + x, minOf(TILE, w - x))
         }
         for (i in at.indices step 2) {

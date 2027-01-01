@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -50,6 +51,8 @@ import com.perkus.imagoedit.data.fileH
 import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.paintable
+import com.perkus.imagoedit.data.rgb
+import com.perkus.imagoedit.data.srgb
 import com.perkus.imagoedit.ui.common.AppDialog
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.Bar
@@ -116,11 +119,14 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
             pending.rest?.first?.let { rest -> stack[pending.index - 1] = stack[pending.index - 1].let { [b, l] -> b.takeIf { rest.file != null } to rest.copy(visible = l.visible) } }
             stack.add(pending.index, added to pending.layer)
         }
-        text?.let { stack.add(it.insertIndex, null to Layer(id = it.layerId)) }
+        text?.let { tool ->
+            val at = stack.indexOfFirst { it.second.id == tool.targetId }
+            if (at >= 0) stack.add(at + 1, null to Layer(id = tool.layerId, profile = tool.space))
+        }
         stack.mapNotNull { [b, l] ->
             when {
                 l.visible || l.id == reveal -> Drawn(l.paintable(project.width, project.height), b, vm.mask(l), vm.patch(l))
-                l.id == fillLayer -> Drawn(Layer(id = l.id), null, null, null)
+                l.id == fillLayer -> Drawn(Layer(id = l.id, profile = fill.space), null, null, null)
                 else -> null
             }
         }
@@ -129,7 +135,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     val targetLayer = project.layers.getOrNull(target)
     val targetBitmap = layers.getOrNull(target)
     val viewport = remember { Viewport() }
-    val levels = rememberLevels(layers, target, added) { vm.reportFailure("preview", it) }
+    val levels = rememberLevels(layers, target, added, drawn.needsRgbStack) { vm.reportFailure("preview", it) }
     DisposableEffect(vm, levels) {
         vm.preparedLayers = levels.keys
         onDispose { vm.preparedLayers = emptySet() }
@@ -140,6 +146,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
     val hidden = activeTool != null
     val selecting = current == Tool.Selection && !hidden
     SideEffect {
+        if (activeTool == null) options.target(targetLayer?.rgb(targetBitmap?.asAndroidBitmap()) ?: srgb)
         brush.aim(targetLayer?.paintable(project.width, project.height), selection, current, targetBitmap?.asAndroidBitmap(), targetMask, targetPatch,
             vm.edgePx(target), project.width, project.height)
     }
@@ -149,6 +156,9 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         value = null
         val l = targetLayer?.takeIf { it.hasImage } ?: return@produceState
         value = withContext(Dispatchers.Default) { contentBox(targetBitmap?.asAndroidBitmap(), l.fileW, l.fileH, targetMask, targetPatch) }
+    }
+    val hasSelectedPixels = project.selection != null && targetLayer?.hasImage == true && key(targetLayer, project.selection) {
+        produceState(false) { value = vm.hasSelectedPixels(target) }.value
     }
 
     fun requestExit() { if (vm.dirty || vm.baking > 0) dialog = EditorDialog.Exit else vm.closeEditor(false) } // a baking stroke is a change too
@@ -224,7 +234,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
                     IconBtn(AppIcons.SquareSparkles, onClick = session::openEffects)
                     MoreToolsMenu(session, popup?.kind, pointing, { vm.canCopy(target) },
                         onPopup = { popup = it }, onDialog = { dialog = it }, onToggleCursor = { pointing = !pointing })
-                    IconBtn(AppIcons.Move) { session.openMove { box } }
+                    IconBtn(AppIcons.Move, project.selection == null || hasSelectedPixels) { session.openMove { box } }
                 }
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     SideBar(Modifier.panel(slide, hidden, dx = -1)) {
@@ -267,7 +277,7 @@ fun EditorScreen(vm: AppViewModel, project: Project) {
         val close = { dialog = null }
         when (d) {
             EditorDialog.Exit -> ExitDialog(vm.saved, close, vm::closeEditor)
-            EditorDialog.AddLayer -> AddLayerDialog(vm.canCopy(target) && vm.selection != null, close, { vm.layerFromSelection(target) }) { vm.addLayer(target, it) }
+            EditorDialog.AddLayer -> AddLayerDialog(hasSelectedPixels, close, { vm.layerFromSelection(target) }) { vm.addLayer(target, it) }
             EditorDialog.Merge -> MergeDialog(project.layers, target, close, vm::mergeLayers)
             EditorDialog.Info -> ProjectInfoDialog(vm, levels, select, activeTool, targetLayer?.id, close)
             // Open under the indicator until the canvas is turned or resized

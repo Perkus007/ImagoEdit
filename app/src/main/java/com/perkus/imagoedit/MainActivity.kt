@@ -9,8 +9,8 @@ import android.util.Size
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -20,10 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
 import com.perkus.imagoedit.data.Feedback
 import com.perkus.imagoedit.data.ProjectTree
-import com.perkus.imagoedit.ui.common.CenteredDialog
-import com.perkus.imagoedit.ui.menu.StorageCard
 import com.perkus.imagoedit.data.TooLarge
 import com.perkus.imagoedit.data.withAppLanguage
+import com.perkus.imagoedit.ui.common.CenteredDialog
 import com.perkus.imagoedit.ui.common.ErrorDialog
 import com.perkus.imagoedit.ui.common.RecoveryDialog
 import com.perkus.imagoedit.ui.common.ScreenFrame
@@ -31,9 +30,10 @@ import com.perkus.imagoedit.ui.common.TooLargeDialog
 import com.perkus.imagoedit.ui.common.hideSystemBars
 import com.perkus.imagoedit.ui.editor.EditorScreen
 import com.perkus.imagoedit.ui.menu.CanvasSizeDialog
-import com.perkus.imagoedit.ui.menu.ProjectBusyOverlay
 import com.perkus.imagoedit.ui.menu.ImportDialogs
 import com.perkus.imagoedit.ui.menu.MainMenuScreen
+import com.perkus.imagoedit.ui.menu.ProjectBusyOverlay
+import com.perkus.imagoedit.ui.menu.StorageCard
 import com.perkus.imagoedit.ui.theme.ImagoEditTheme
 
 class MainActivity : ComponentActivity() {

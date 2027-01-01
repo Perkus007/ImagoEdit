@@ -81,17 +81,17 @@ class TextLayout(text: String, typeface: Typeface, align: Layout.Alignment, spac
     val w = ceil(box.width()).toInt()
     val h = ceil(box.height()).toInt()
 
-    fun draw(c: Canvas, color: Int) {
-        paint.color = color
+    fun draw(c: Canvas, color: Ink) {
+        color.applyTo(paint)
         c.withTranslation((w - box.width()) / 2 - box.left, (h - box.height()) / 2 - box.top) {
             layout.draw(this)
         }
     }
 
     /** Into a new bitmap over ContentTransform.layerRect; null — off the canvas */
-    fun render(t: ContentTransform, color: Int, cw: Int, ch: Int): Pair<Bitmap, Rect>? {
+    fun render(t: ContentTransform, color: Ink, cw: Int, ch: Int): Pair<Bitmap, Rect>? {
         val r = t.layerRect(cw, ch, w, h) ?: return null
-        val bmp = createBitmap(r.width(), r.height())
+        val bmp = color.space.bitmap(r.width(), r.height())
         Canvas(bmp).run {
             translate(-r.left.toFloat(), -r.top.toFloat())
             concat(t.matrix(w, h, 0))

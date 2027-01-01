@@ -11,13 +11,13 @@ import com.perkus.imagoedit.data.ContentTransform
 import com.perkus.imagoedit.data.Correction
 import com.perkus.imagoedit.data.CorrectionTemplate
 import com.perkus.imagoedit.data.Project
+import com.perkus.imagoedit.data.ProjectTree
 import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.hasImage
 import com.perkus.imagoedit.data.loadFonts
 import com.perkus.imagoedit.data.newLayerId
 import com.perkus.imagoedit.data.oriented
-import com.perkus.imagoedit.data.ProjectTree
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -91,6 +91,7 @@ internal class EditorToolSession(
 
     suspend fun openText(context: Context, placeholder: String) {
         if (!vm.hasAccess) return
+        val projectId = vm.editing?.id ?: return
         val fonts = try {
             withContext(ProjectTree.io) { loadFonts(context) }
         } catch (e: CancellationException) {
@@ -99,33 +100,38 @@ internal class EditorToolSession(
             vm.reportFailure("fonts", e)
             return
         }
-        if (!vm.hasAccess) return
-        val project = vm.editing ?: return
-        if (activeTool != null || vm.pending != null || vm.busy) return
-        activeTool = TextState(project.active + 1, newLayerId(), project.width, project.height, options.text, fonts, placeholder, popupOpen)
+        if (!vm.hasAccess || activeTool != null || vm.pending != null || vm.busy) return
+        val project = vm.editing?.takeIf { it.id == projectId } ?: return
+        val target = project.target() ?: return
+        options.text.color.target = target.space
+        activeTool = TextState(target.layer.id, newLayerId(), target.space, project.width, project.height, options.text, fonts, placeholder, popupOpen)
     }
 
     fun openFillStroke() {
         val project = vm.editing ?: return
         val index = project.active
-        val layer = project.layers.getOrNull(index) ?: return
+        val target = project.target() ?: return
+        val layer = target.layer
         fun open(pixels: Selection?) {
             if (activeTool != null || vm.pending != null) return
-            activeTool = FillStrokeState(layer, options.fillStroke, project.width, project.height, project.selection, pixels)
+            options.fillStroke.color.target = target.space
+            activeTool = FillStrokeState(layer, target.space, options.fillStroke, project.width, project.height, project.selection, pixels)
         }
         if (project.selection == null && layer.hasImage) vm.layerPixels(index, ::open) else open(null)
     }
 
     fun openTransition() {
         val project = vm.editing ?: return
-        val layer = project.layers.getOrNull(project.active) ?: return
+        val target = project.target() ?: return
         project.showLayer()
-        activeTool = TransitionState(layer, options.transition, project.width, project.height, project.selection, popupOpen)
+        activeTool = TransitionState(target.layer, target.space, options.transition, project.width, project.height, project.selection, popupOpen)
     }
 
     fun openCorrections() {
         val project = vm.editing ?: return
-        activeTool = CorrectionState(project.target() ?: return, project.selection, options.shade)
+        val target = project.target() ?: return
+        options.shade.target = target.space
+        activeTool = CorrectionState(target, project.selection, options.shade)
     }
 
     private inline fun editCorrection(edit: CorrectionState.() -> Unit) {
@@ -153,6 +159,7 @@ internal class EditorToolSession(
         val project = vm.editing ?: return
         val target = project.target() ?: return
         project.showLayer()
+        options.target(target.space)
         activeTool = when (effect) {
             Effect.ReplaceColor -> ReplaceColorState(target, project.selection, options.replaceColor)
             is Effect.Filter -> FilterEffectState(effect, target, options.effect, project.selection, project.width, project.height)
@@ -210,7 +217,7 @@ internal class EditorToolSession(
             }
             is CropState -> if (tool.changed) vm.cropCanvas(tool.rect, done) else done()
             is TextState -> if (tool.empty) done() else {
-                vm.addText(tool.insertIndex, tool.render(), tool.opacity, done)
+                vm.addText(tool.targetId, tool.render(), tool.opacity, done)
             }
             is SelectionTransformState -> {
                 tool.saveEdge()

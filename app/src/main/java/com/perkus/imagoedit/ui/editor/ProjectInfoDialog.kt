@@ -28,8 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.AppViewModel
@@ -47,9 +47,9 @@ import com.perkus.imagoedit.ui.common.scrollbar
 import com.perkus.imagoedit.ui.common.sizeFormat
 import com.perkus.imagoedit.ui.common.tapToDismiss
 import com.perkus.imagoedit.ui.theme.BtnRed
+import kotlinx.coroutines.ensureActive
 import java.text.NumberFormat
 import java.util.Locale
-import kotlinx.coroutines.ensureActive
 
 @Composable
 internal fun ProjectInfoDialog(

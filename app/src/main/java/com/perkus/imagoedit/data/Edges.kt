@@ -1,6 +1,7 @@
 package com.perkus.imagoedit.data
 
 import android.graphics.Bitmap
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Matrix
 import java.nio.ByteBuffer
 import kotlin.math.floor
@@ -11,6 +12,8 @@ private const val EDGE_HOLE = 24f // наибольшая «дыра» внут�
 /** Layer [layer]'s px (as Layer.paintable) edge-aware dabs are cut by: [bmp], [mask], [patch] — as before the run of edge-aware strokes that made it so, if one
 did (AppViewModel.edgePx): own paint isn't an edge */
 class EdgePx(val layer: Layer, val bmp: Bitmap?, val mask: LayerMask?, val patch: Tiles?) {
+    val space = layer.rgb(bmp)
+
     /** Drawn into a raster [k] px per px of the space [onto] maps canvas px into (Layer.renderer) */
     fun renderer(onto: Matrix, k: Float, ox: Int = 0, oy: Int = 0) = layer.renderer(bmp, mask, patch, k, onto, ox, oy)
 }
@@ -18,7 +21,7 @@ class EdgePx(val layer: Layer, val bmp: Bitmap?, val mask: LayerMask?, val patch
 /** «С учётом краёв»: a dab reaches only the px of its circle joined to its center through px like the one under it (kernels.c edges): fully up to the first of
 [tolerance] (channel difference, 0..255), not at all from its last (past it, if they're equal). Those px — of the [w]×[h] raster ([s] px per file px) from raster px ([ox], [oy]) [render]
 draws (from raster px less those), a tile at a time on first use, of [like]'s kind; past it its edge px repeat. One thread at a time */
-class Edges(private val ox: Int, private val oy: Int, w: Int, h: Int, s: Float, val tolerance: IntRange, like: Bitmap?, render: (Bitmap, Int, Int) -> Unit) {
+class Edges(private val ox: Int, private val oy: Int, w: Int, h: Int, s: Float, val tolerance: IntRange, like: Rgb, render: (Bitmap, Int, Int) -> Unit) {
     private val px = Rendered(w, h, like, render)
     private val hole = (EDGE_HOLE * s * s).roundToInt()
     private var block = ByteArray(0)
@@ -52,7 +55,7 @@ class Edges(private val ox: Int, private val oy: Int, w: Int, h: Int, s: Float, 
 
 /** Dabs [xy] of radius [r] by [dab]'s profile, each cut to its center's area (Edges, by [tolerance]) of the [w]×[h] image [render] draws at full size, of [like]'s
 kind: their coverage as Dab.visits gives it, ALPHA_8 tiles (level 0 only). Each dab's area is found once, for all the tiles it reaches */
-internal fun edgeCover(w: Int, h: Int, like: Bitmap?, render: (Bitmap, Int, Int) -> Unit, xy: FloatArray, r: Float, dab: Dab, tolerance: IntRange): Tiles {
+internal fun edgeCover(w: Int, h: Int, like: Rgb, render: (Bitmap, Int, Int) -> Unit, xy: FloatArray, r: Float, dab: Dab, tolerance: IntRange): Tiles {
     val e = Edges(0, 0, w, h, 1f, tolerance, like, render)
     val cols = tilesAlong(w, 0)
     val rows = tilesAlong(h, 0)

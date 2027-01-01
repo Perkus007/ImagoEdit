@@ -62,7 +62,7 @@ internal abstract class ColorTransformPreview(target: Drawn, private val sel: Se
     protected fun colorStroke(recolor: Recolor? = null, relight: Relight? = null, filter: FilterOn? = null): Stroke? {
         val colorTone = tone
         if (!source.hasImage || (recolor == null && relight == null && filter == null && colorTone == null)) return null
-        return Stroke(layer, source.file, null, area = sel, figure = Figure(own.asPath()), tone = colorTone, recolor = recolor, relight = relight, filter = filter)
+        return Stroke(layer, source.file, space, null, area = sel, figure = Figure(own.asPath()), tone = colorTone, recolor = recolor, relight = relight, filter = filter)
     }
 
     protected abstract suspend fun renderColors()

@@ -1,11 +1,12 @@
 package com.perkus.imagoedit.data
 
-import android.app.Application
 import android.app.ActivityManager
+import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Matrix
 import android.graphics.PorterDuff
 import android.graphics.Rect
@@ -78,12 +79,12 @@ private fun JSONObject.baseFacts(layer: Layer, bytes: Long, source: JSONObject):
 }
 
 private fun Layer.toJson(current: JSONObject, source: JSONObject?) = JSONObject().put("file", file).put("visible", visible).put("x", x).put("y", y).put("w", w).put("h", h).put("opacity", opacity).put("blend", blend.name)
-    .put("orient", orient).put("mask", mask).put("patch", patch).put("id", id)
+    .put("orient", orient).put("mask", mask).put("patch", patch).put("id", id).put("rgb", profile?.json())
     .put("current", current).put("source", source)
 
 private fun JSONObject.toLayer(index: Int) = Layer(optString("file").ifEmpty { null }, optBoolean("visible", true), optInt("x"), optInt("y"), optInt("w"), optInt("h"), optInt("opacity", MAX_OPACITY),
     optString("blend").let { n -> Blend.entries.firstOrNull { it.name == n } } ?: Blend.NORMAL, optInt("orient"), optString("mask").ifEmpty { null }, optString("patch").ifEmpty { null },
-    optLong("id", -1L - index))
+    optLong("id", -1L - index), optJSONObject("rgb")?.readRgb())
 
 private fun JSONObject.toProject(id: Long): Project {
     val layers = optJSONArray("layers")?.let { a -> List(a.length()) { a.getJSONObject(it).toLayer(it) } }.orEmpty()
@@ -97,7 +98,7 @@ private fun parseProject(text: String, id: Long? = null): Project? = try {
         json.has("name") && json.optJSONArray("layers") != null && it.width > 0 && it.height > 0 &&
             it.layers.files().all(::childName)
     }
-} catch (_: JSONException) { null }
+} catch (_: JSONException) { null } catch (_: IllegalArgumentException) { null }
 
 private var initialSweepCompleted = false
 
@@ -366,15 +367,33 @@ class ProjectStore(app: Application) {
 
     private fun layerFile(id: Long, name: String) = staging.file(name) ?: layersDir(id)?.file(name) ?: throw IOException(name)
 
+    private inline fun layerSpaces(p: Project, parts: List<Int>, profile: (Int) -> Rgb): Set<Rgb> {
+        val spaces = linkedSetOf<Rgb>()
+        if (p.active in parts) spaces.add(profile(p.active))
+        for (i in parts) if (i != p.active) spaces.add(profile(i))
+        return spaces
+    }
+
+    private fun Set<Rgb>.widestSpace() = maxByOrNull { it.gamutArea } ?: srgb
+
+    internal fun exportSpace(p: Project, parts: List<Int>): Rgb = layerSpaces(p, parts) { i ->
+        val layer = p.layers[i]
+        layer.profile ?: layer.file?.let { layerFile(p.id, it).source().header().colorSpace as? Rgb } ?: srgb
+    }.widestSpace()
+
     internal fun decodeLayer(p: Project, l: Layer): Bitmap =
-        layerFile(p.id, l.file!!).source().decodeImage { _, size ->
+        layerFile(p.id, l.file!!).source().decodeImage { decoder, size ->
+            l.profile?.let { decoder.setTargetColorSpace(it) }
             if (size.width != l.fileW || size.height != l.fileH) throw IOException("Layer dimensions changed")
-        }
+        }.argbPixels(recycleSource = true)
 
     fun readMask(p: Project, l: Layer): LayerMask? = l.mask?.let { layerFile(p.id, it).input().use { input -> input.readTiles(it, l.fileW, l.fileH, ::blankMaskTile) } }
 
-    /** Tiles of [base]'s kind */
-    fun readPatch(p: Project, l: Layer, base: Bitmap?): Tiles? = l.patch?.let { layerFile(p.id, it).input().use { input -> input.readTiles(it, l.fileW, l.fileH) { patchTile(base) } } }
+    /** Raw patch bytes must have their profile before downsampling. */
+    fun readPatch(p: Project, l: Layer, base: Bitmap?): Tiles? = l.patch?.let {
+        val space = l.rgb(base)
+        layerFile(p.id, it).input().use { input -> input.readTiles(it, l.fileW, l.fileH, space::patchTile) }
+    }
 
     /** Each once; [images] — their pixels */
     fun loadTiles(p: Project, images: List<Bitmap?>): List<Tiles> = p.layers.filter { it.mask != null }.distinctBy { it.mask }.mapNotNull { readMask(p, it) } +
@@ -393,26 +412,34 @@ class ProjectStore(app: Application) {
 
     /** [src] rendered by [t] into its canvas rect, its [mask] the same way. With a [patch] all is flattened into one file; a patch alone → a new one over the canvas.
     Returns the layer, its pixels and new rasters */
-    fun bakeLayer(p: Project, src: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?, t: ContentTransform): Triple<Layer, Bitmap?, List<Tiles>> {
-        if (mem == null) return patch?.let { bakePatch(p, src, it, t) } ?: Triple(Layer(), null, emptyList())
-        val rect = t.layerRect(p.width, p.height, src.w, src.h) ?: return Triple(Layer(), null, emptyList())
-        if (patch == null) {
-            val written = writeLayer(t.render(mem, rect, src.orient), rect)
-            val m = mask?.transformed(stagedName(MASK), t, rect, src.orient)
-            return Triple(written.first.copy(mask = m?.id), written.second, listOfNotNull(m))
+    fun bakeLayer(p: Project, src: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?, t: ContentTransform,
+        skipEmpty: Boolean = false, render: (() -> Pair<Bitmap, Rect>?)? = null): Triple<Layer, Bitmap?, List<Tiles>> {
+        fun empty() = Triple(Layer(), null, emptyList<Tiles>())
+        fun save(out: Bitmap, rect: Rect, m: LayerMask? = null): Triple<Layer, Bitmap?, List<Tiles>> {
+            if (skipEmpty && contentBox(out, out.width, out.height, m).empty) {
+                if (render == null) out.recycle()
+                m?.recycle()
+                return empty()
+            }
+            val [layer, bmp] = writeLayer(out, rect)
+            return Triple(if (m == null) layer else layer.copy(mask = m.id), bmp, listOfNotNull(m))
         }
+        if (render != null) return render()?.let { [bmp, rect] -> save(bmp, rect) } ?: empty()
+        if (mem == null) return patch?.let { bakePatch(p, src, it, t) } ?: empty()
+        val rect = t.layerRect(p.width, p.height, src.w, src.h) ?: return empty()
+        if (patch == null) return save(t.render(mem, rect, src.orient), rect, mask?.transformed(stagedName(MASK), t, rect, src.orient))
         val flat = mem.blankLike(mem.width, mem.height)
-        val written = try {
+        val out = try {
             Canvas(flat).drawMasked(mem, mem.width, mem.height, mask, patch, 1f, 255, false, MaskPaints())
-            writeLayer(t.render(flat, rect, src.orient), rect)
+            t.render(flat, rect, src.orient)
         } finally { flat.recycle() }
-        return Triple(written.first, written.second, emptyList())
+        return save(out, rect)
     }
 
     /** [src] without pixels: its patch part rendered by [t] back into tiles over the canvas; [t]'s visible part is fractions of that part */
     private fun bakePatch(p: Project, src: Layer, patch: Tiles, t: ContentTransform): Triple<Layer, Bitmap?, List<Tiles>> {
         val cr = patch.bounds()
-        val part = createBitmap(cr.width(), cr.height())
+        val part = src.rgb(null).bitmap(cr.width(), cr.height())
         try {
             Canvas(part).run {
                 translate(-cr.left.toFloat(), -cr.top.toFloat())
@@ -424,7 +451,7 @@ class ProjectStore(app: Application) {
             val rect = tp.layerRect(p.width, p.height, oc.width().roundToInt(), oc.height().roundToInt()) ?: return Triple(Layer(), null, emptyList())
             val out = tp.render(part, rect, src.orient)
             val tiles = try { out.tiledAt(stagedName(PATCH), p.width, p.height, rect.left, rect.top) } finally { out.recycle() }
-            return Triple(if (tiles == null) Layer() else Layer(w = p.width, h = p.height, patch = tiles.id), null, listOfNotNull(tiles))
+            return Triple(if (tiles == null) Layer() else Layer(w = p.width, h = p.height, patch = tiles.id, profile = src.profile), null, listOfNotNull(tiles))
         } finally { part.recycle() }
     }
 
@@ -441,7 +468,7 @@ class ProjectStore(app: Application) {
         val rect = r.bounds
         val s = Rect().also { l.toFile(rect).round(it) }
         val m = Matrix().apply { setTranslate(s.left.toFloat(), s.top.toFloat()); postConcat(l.fileToCanvas()) } // part px → canvas px
-        val bmp = mem?.blankLike(s.width(), s.height()) ?: createBitmap(s.width(), s.height())
+        val bmp = l.rgb(mem).bitmap(s.width(), s.height())
         Canvas(bmp).apply {
             withSave {
                 translate(-s.left.toFloat(), -s.top.toFloat())
@@ -461,11 +488,14 @@ class ProjectStore(app: Application) {
         return writeLayer(bmp, rect, m.toOrient())
     }
 
+    private fun fullyOpaque(mem: Bitmap?, mask: LayerMask?, patch: Tiles?) = mem?.hasAlpha() == false && mask == null && patch == null
+
     /** No px with any opacity in [area], mask and patch applied; stops at the first */
     fun isClear(l: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?, area: Region): Boolean {
         val r = l.region().apply { op(area, Region.Op.INTERSECT) }
         if (mem == null) patch?.let { r.op(l.patchArea(it), Region.Op.INTERSECT) }
         if (r.isEmpty) return true
+        if (fullyOpaque(mem, mask, patch)) return false
         val toFile = l.canvasToFile()
         val row = IntArray(l.fileW)
         val tmp = IntArray(TILE)
@@ -486,9 +516,9 @@ class ProjectStore(app: Application) {
 
     /** Px with any opacity as a canvas region; no alpha channel → the whole layer */
     fun visibleRegion(l: Layer, mem: Bitmap?, mask: LayerMask?, patch: Tiles?): Region =
-        if (mem != null && !mem.hasAlpha() && mask == null && patch == null) l.region() else visibleRegion(mem, l.fileW, l.fileH, l.fileToCanvas(), mask, patch)
+        if (fullyOpaque(mem, mask, patch)) l.region() else visibleRegion(mem, l.fileW, l.fileH, l.fileToCanvas(), mask, patch)
 
-    /** [idx] bottom to top; opacity, masks and patches baked in (100%, none of them); hidden layers merge too. Color space of the lowest with pixels.
+    /** [idx] bottom to top; opacity, masks and patches baked in (100%, none of them); hidden layers merge too.
     [area] — only what it selects, cropped */
     fun mergeLayers(p: Project, idx: List<Int>, mem: List<Bitmap?>, masks: List<LayerMask?>, patches: List<Tiles?>, area: Selection? = null): Pair<Layer, Bitmap?> {
         val parts = idx.filter { p.layers[it].hasImage }
@@ -496,16 +526,23 @@ class ProjectStore(app: Application) {
         for (i in parts) r.op(p.layers[i].region(), Region.Op.UNION)
         r.op(0, 0, p.width, p.height, Region.Op.INTERSECT) // a patch may reach past a cropped canvas
         if (area != null) r.op(area.reach, Region.Op.INTERSECT)
-        if (r.isEmpty) return Layer() to null
+        val spaces = layerSpaces(p, parts) { i -> p.layers[i].rgb(mem[i]) }
+        val space = spaces.widestSpace()
+        if (r.isEmpty) return Layer(profile = space.stored) to null
         val rect = r.bounds
-        val out = parts.firstNotNullOfOrNull { mem[it] }?.blankLike(rect.width(), rect.height()) ?: createBitmap(rect.width(), rect.height())
-        val canvas = Canvas(out).apply {
-            translate(-rect.left.toFloat(), -rect.top.toFloat())
-            if (area != null) clipPath(r.boundaryPath) // whole-px edges: no AA
-        }
-        val paints = MaskPaints() // 1:1 on integer coordinates
-        for (i in parts) canvas.drawLayer(p.layers[i], mem[i], masks[i], patches[i], paints)
-        area?.feather?.draw(canvas, keepPaint())
+        val out = space.bitmap(rect.width(), rect.height())
+        val direct = spaces.size == 1 && out.rgb in spaces
+        val band = if (direct) out.height else minOf(out.height, TILE)
+        val stack = LayerStack(out.width, band, out.takeIf { direct })
+        val canvas = Canvas(out)
+        try {
+            for (y in 0 until out.height step band) {
+                if (!direct) stack.reset(spaces)
+                for (i in parts) stack.add(p.layers[i], mem[i], masks[i], patches[i], rect.left, rect.top + y)
+                if (!direct) stack.show(canvas, 0f, y.toFloat())
+            }
+        } finally { stack.finish() }
+        if (area != null) canvas.keepSelected(area, Matrix().apply { setTranslate(-rect.left.toFloat(), -rect.top.toFloat()) }, true)
         return writeLayer(out, rect)
     }
 
@@ -513,7 +550,7 @@ class ProjectStore(app: Application) {
     internal fun writeLayer(out: Bitmap, rect: Rect, orient: Int = 0): Pair<Layer, Bitmap> {
         val name = stagedName("png")
         publish(name) { out.writeCompressed(it) }
-        return Layer(name, x = rect.left, y = rect.top, w = rect.width(), h = rect.height(), orient = orient) to out
+        return Layer(name, x = rect.left, y = rect.top, w = rect.width(), h = rect.height(), orient = orient, profile = out.rgb.stored) to out
     }
 
     fun discardStaged(names: Collection<String>) {
@@ -554,8 +591,7 @@ class ProjectStore(app: Application) {
         val ky = th / p.height.toFloat()
         val thumb = createBitmap(tw, th)
         try {
-            val canvas = Canvas(thumb)
-            val paints = MaskPaints()
+            val stack = LayerStack(tw, th, thumb)
             p.layers.forEachIndexed { i, l ->
                 if (l.visible && l.hasImage) {
                     val src = images[i]
@@ -564,10 +600,11 @@ class ProjectStore(app: Application) {
                     val dh = if (turned) l.w * kx else l.h * ky
                     // Halve to < 2× the target: one bilinear pass causes moiré. src is the editor's: untouched
                     val bmp = src?.halveWhile({ it.width > dw * 2 }, { it.height > dh * 2 })
-                    canvas.drawLayer(l, bmp, tiles.firstOrNull { it.id == l.mask }, tiles.firstOrNull { it.id == l.patch }, paints, filter = true, kx = kx, ky = ky)
+                    stack.add(l, bmp, tiles.firstOrNull { it.id == l.mask }, tiles.firstOrNull { it.id == l.patch }, kx = kx, ky = ky)
                     if (bmp !== src) bmp?.recycle()
                 }
             }
+            stack.finish()
             val dir = checkNotNull(dirOf(p.id))
             dir.file(THUMB)?.let(dir::delete)
             dir.publish(THUMB) { thumb.writeCompressed(it, Bitmap.CompressFormat.WEBP_LOSSLESS) }

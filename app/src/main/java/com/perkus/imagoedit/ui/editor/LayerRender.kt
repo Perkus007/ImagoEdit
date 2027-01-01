@@ -22,11 +22,13 @@ import com.perkus.imagoedit.data.MaskOverlay
 import com.perkus.imagoedit.data.MaskPaints
 import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.data.Tiles
+import com.perkus.imagoedit.data.colorTables
 import com.perkus.imagoedit.data.drawMasked
 import com.perkus.imagoedit.data.halved
 import com.perkus.imagoedit.data.levelFor
 import com.perkus.imagoedit.data.orientH
 import com.perkus.imagoedit.data.orientW
+import com.perkus.imagoedit.data.rgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -41,7 +43,7 @@ private fun canvasLevel(scale: Float) = when {
     else -> MAX_PREVIEW_LEVEL
 }
 
-/** Display copies by [Bitmap]: [0] — whole, then 2×, 4× smaller. Non-sRGB reduced copies also serve the software brush compositor. */
+/** Display copies by [Bitmap]: [0] — whole, then 2×, 4× smaller. Profiled stacks and brush previews keep reduced copies in software. */
 typealias Levels = Map<Bitmap, List<ImageBitmap>>
 
 internal fun Levels.displayCopyBytes(): Long = keys.sumOf { displayCopyBytes(it) }
@@ -58,19 +60,21 @@ internal fun Levels.displayCopyBytes(source: Bitmap): Long {
 
 /** Read in the draw phase. Display only */
 @Composable
-fun rememberLevels(layers: List<ImageBitmap?>, active: Int, added: ImageBitmap?, onMemoryError: (OutOfMemoryError) -> Unit): Levels {
+fun rememberLevels(layers: List<ImageBitmap?>, active: Int, added: ImageBitmap?, software: Boolean, onMemoryError: (OutOfMemoryError) -> Unit): Levels {
     val levels = remember { mutableStateMapOf<Bitmap, List<ImageBitmap>>() }
-    LaunchedEffect(layers, added) {
+    LaunchedEffect(layers, added, software) {
         val alive = linkedSetOf<Bitmap>()
         layers.getOrNull(active)?.let { alive += it.asAndroidBitmap() }
         added?.let { alive += it.asAndroidBitmap() }
         layers.mapNotNullTo(alive) { it?.asAndroidBitmap() }
         levels.keys.retainAll(alive)
         for (bmp in alive) {
-            if (bmp in levels) continue
+            val prior = levels[bmp]
+            if (prior != null && (!software || prior.getOrNull(1)?.asAndroidBitmap()?.config != Bitmap.Config.HARDWARE)) continue
             val out = arrayListOf(bmp.asImageBitmap())
             val failure = try {
                 withContext(Dispatchers.Default) {
+                    val profiled = bmp.colorTables != null
                     var cur = bmp
                     while (out.lastIndex < MAX_PREVIEW_LEVEL && maxOf(cur.width, cur.height) > LEVEL_MIN) {
                         ensureActive()
@@ -78,9 +82,10 @@ fun rememberLevels(layers: List<ImageBitmap?>, active: Int, added: ImageBitmap?,
                         out += cur.asImageBitmap()
                         if (out.size == 2 && bmp.allocationByteCount > 4 * SAFE_PIXELS) out[0] = out[1]
                     }
-                    for (i in out.indices) {
+                    if (prior != null) out[0] = prior.first()
+                    else for (i in out.indices) {
                         ensureActive()
-                        if (i > 0 && bmp.colorSpace?.isSrgb == false) break
+                        if (i > 0 && (profiled || software)) break
                         val src = if (i == 0) bmp else out[i].asAndroidBitmap()
                         val texture = src.copy(Bitmap.Config.HARDWARE, false) ?: break
                         out[i] = texture.asImageBitmap()
@@ -110,7 +115,11 @@ private fun filtered(scale: Float) = scale < 2f
 private val paints = MaskPaints() // main thread only
 
 /** As the canvas draws a layer: an empty one as Layer.paintable (it may take a stroke) */
-class Drawn(val layer: Layer, val img: ImageBitmap?, val mask: LayerMask?, val patch: Tiles?)
+class Drawn(val layer: Layer, val img: ImageBitmap?, val mask: LayerMask?, val patch: Tiles?) {
+    val space = layer.rgb(img?.asAndroidBitmap())
+}
+
+internal val List<Drawn>.needsRgbStack get() = size > 1 && any { !it.space.isSrgb }
 
 /** [t] is for the layer AFTER [orient]; clipped to the canvas as baking crops. Through drawMasked: an offscreen only with a mask, a patch over pixels or an [overlay]
 (live strokes, Transition's preview) for layer [drawn]. No AA (the edge follows the pixel grid, as baked) except turned plain pixels: a stair-stepped slanted edge would
@@ -128,9 +137,10 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
     val level = if (canvasPreview) canvasLevel(k) else levelFor(k)
     val bmp = img?.let {
         val imageLevel = if (canvasPreview && levels != null && it.width < fw) canvasLevel(k * fw / it.width) else level
-        pickLevel(it, levels, imageLevel).asAndroidBitmap()
+        val copy = pickLevel(it, levels, imageLevel).asAndroidBitmap()
+        if (copy.config == Bitmap.Config.HARDWARE && !drawContext.canvas.nativeCanvas.isHardwareAccelerated) it.asAndroidBitmap() else copy
     }
-    if (bmp != null && bmp.config != Bitmap.Config.HARDWARE && bmp.allocationByteCount > 4 * SAFE_PIXELS) return
+    if (bmp != null && bmp.config != Bitmap.Config.HARDWARE && bmp.allocationByteCount > 4 * SAFE_PIXELS && drawContext.canvas.nativeCanvas.isHardwareAccelerated) return
     clipRect(0f, 0f, canvasW * s, canvasH * s) {
         // ContentTransform.matrix's order
         withTransform({
@@ -143,8 +153,7 @@ fun DrawScope.drawPlaced(img: ImageBitmap?, fw: Int, fh: Int, t: ContentTransfor
             translate(-fw / 2f, -fh / 2f)
         }) {
             paints.image.isAntiAlias = mask == null && patch == null && !t.axisAligned
-            val original = if (overlay is BrushTool) img?.asAndroidBitmap() else null
-            val source = original?.takeIf { it.colorSpace?.isSrgb == false }?.let { originalBitmap -> bmp?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: originalBitmap }
+            val source = if (overlay is BrushTool) bmp?.takeUnless { it.config == Bitmap.Config.HARDWARE } ?: img?.asAndroidBitmap() else null
             // A smaller copy is stretched over the file's px
             val canvas = drawContext.canvas.nativeCanvas
             if (overlay is ColorTransformPreview) overlay.aim(canvas, level)

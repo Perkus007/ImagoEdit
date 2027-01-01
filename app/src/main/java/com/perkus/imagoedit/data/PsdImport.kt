@@ -2,9 +2,10 @@ package com.perkus.imagoedit.data
 
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.ColorSpace.Rgb
 import android.graphics.Rect
 import android.net.Uri
-import androidx.core.graphics.createBitmap
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.DataInputStream
@@ -15,7 +16,6 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.zip.Inflater
 import kotlin.math.abs
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 class BadPsdSize(val width: Int, val height: Int) : RuntimeException()
@@ -35,11 +35,12 @@ private const val MODE_CMYK = 4
 private const val MODE_DUOTONE = 8
 private const val MODE_LAB = 9
 
-private val SRGB_LUT = IntArray(4096) { i ->
-    val u = i / 4095f
-    val s = if (u <= 0.0031308f) u * 12.92f else 1.055f * u.pow(1f / 2.4f) - 0.055f
-    (s * 255f).roundToInt().coerceIn(0, 255)
+private fun Rgb.encodingTable(): IntArray {
+    val encode = oetf
+    return IntArray(4096) { (encode.applyAsDouble(it / 4095.0) * 255).roundToInt().coerceIn(0, 255) }
 }
+
+private val SRGB_LUT = srgb.encodingTable()
 
 private fun String.toBlend(): Blend = when (this) {
     "dark" -> Blend.DARKEN
@@ -75,7 +76,7 @@ private fun bytesPerRow(width: Int, depth: Int): Int = when (depth) {
     else -> throw IOException("Unsupported PSD depth: $depth")
 }
 
-private fun sample8(buf: ByteArray, x: Int, depth: Int, linearColor: Boolean): Int = when (depth) {
+private fun sample8(buf: ByteArray, x: Int, depth: Int, encode: IntArray? = null): Int = when (depth) {
     1 -> if (((buf[x ushr 3].toInt() ushr (7 - (x and 7))) and 1) == 0) 255 else 0
     8 -> buf[x].toInt() and 0xFF
     16 -> {
@@ -91,7 +92,7 @@ private fun sample8(buf: ByteArray, x: Int, depth: Int, linearColor: Boolean): I
                 (buf[o + 3].toInt() and 0xFF)
         val f = Float.fromBits(bits)
         val v = if (f.isNaN()) 0f else f.coerceIn(0f, 1f)
-        if (linearColor) SRGB_LUT[(v * 4095f).roundToInt()] else (v * 255f).roundToInt()
+        encode?.get((v * 4095f).roundToInt()) ?: (v * 255f).roundToInt()
     }
     else -> 0
 }
@@ -527,10 +528,7 @@ private class ClipBase(val layer: Layer, val bitmap: Bitmap?, val mask: LayerMas
 private fun decodeBitmap(
     width: Int,
     height: Int,
-    depth: Int,
-    colorMode: Int,
-    palette: ByteArray?,
-    transparentIndex: Int?,
+    doc: PsdDocument,
     colorReaders: Array<ChannelRowReader?>,
     alphaReader: ChannelRowReader?,
     whiteMatted: Boolean,
@@ -538,6 +536,8 @@ private fun decodeBitmap(
     layerTop: Int = 0,
     layerLeft: Int = 0
 ): Pair<Bitmap, Boolean>? {
+    val depth = doc.depth
+    val palette = doc.palette
     val rowBytes = bytesPerRow(width, depth)
     val chBufs = Array(colorReaders.size) { i -> if (colorReaders[i] != null) ByteArray(rowBytes) else null }
     val alphaBuf = if (alphaReader != null) ByteArray(rowBytes) else null
@@ -551,7 +551,7 @@ private fun decodeBitmap(
     val clipX0 = if (baseLayer != null) maxOf(0, baseLayer.x - layerLeft) else 0
     val clipX1 = if (baseLayer != null) minOf(width, baseLayer.x + baseLayer.w - layerLeft) else 0
 
-    val bmp = createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bmp = srgb.bitmap(width, height)
     var anyVisible = false
     var anyTransparent = false
     try {
@@ -575,13 +575,13 @@ private fun decodeBitmap(
             }
 
             for (x in 0 until width) {
-                var a = if (alphaBuf != null) sample8(alphaBuf, x, depth, false) else 255
+                var a = if (alphaBuf != null) sample8(alphaBuf, x, depth) else 255
                 var r = 0
                 var g = 0
                 var b = 0
-                when (colorMode) {
+                when (doc.colorMode) {
                     MODE_BITMAP, MODE_GRAYSCALE, MODE_DUOTONE -> {
-                        val v = chBufs[0]?.let { sample8(it, x, depth, true) } ?: 0
+                        val v = chBufs[0]?.let { sample8(it, x, depth, doc.encode) } ?: 0
                         r = v; g = v; b = v
                     }
                     MODE_INDEXED -> {
@@ -591,26 +591,26 @@ private fun decodeBitmap(
                             g = palette[256 + idx].toInt() and 0xFF
                             b = palette[512 + idx].toInt() and 0xFF
                         }
-                        if (alphaBuf == null && transparentIndex == idx) a = 0
+                        if (alphaBuf == null && doc.transparentIndex == idx) a = 0
                     }
                     MODE_RGB -> {
-                        r = chBufs[0]?.let { sample8(it, x, depth, true) } ?: 0
-                        g = chBufs[1]?.let { sample8(it, x, depth, true) } ?: 0
-                        b = chBufs[2]?.let { sample8(it, x, depth, true) } ?: 0
+                        r = chBufs[0]?.let { sample8(it, x, depth, doc.encode) } ?: 0
+                        g = chBufs[1]?.let { sample8(it, x, depth, doc.encode) } ?: 0
+                        b = chBufs[2]?.let { sample8(it, x, depth, doc.encode) } ?: 0
                     }
                     MODE_CMYK -> {
-                        val c = chBufs[0]?.let { sample8(it, x, depth, false) } ?: 255
-                        val m = chBufs[1]?.let { sample8(it, x, depth, false) } ?: 255
-                        val yv = chBufs[2]?.let { sample8(it, x, depth, false) } ?: 255
-                        val k = chBufs[3]?.let { sample8(it, x, depth, false) } ?: 255
+                        val c = chBufs[0]?.let { sample8(it, x, depth) } ?: 255
+                        val m = chBufs[1]?.let { sample8(it, x, depth) } ?: 255
+                        val yv = chBufs[2]?.let { sample8(it, x, depth) } ?: 255
+                        val k = chBufs[3]?.let { sample8(it, x, depth) } ?: 255
                         r = (c * k + 127) / 255
                         g = (m * k + 127) / 255
                         b = (yv * k + 127) / 255
                     }
                     MODE_LAB -> {
-                        val l = chBufs[0]?.let { sample8(it, x, depth, false) } ?: 0
-                        val la = chBufs[1]?.let { sample8(it, x, depth, false) } ?: 128
-                        val lb = chBufs[2]?.let { sample8(it, x, depth, false) } ?: 128
+                        val l = chBufs[0]?.let { sample8(it, x, depth) } ?: 0
+                        val la = chBufs[1]?.let { sample8(it, x, depth) } ?: 128
+                        val lb = chBufs[2]?.let { sample8(it, x, depth) } ?: 128
                         val rgb = labToRgb(l, la, lb)
                         r = (rgb ushr 16) and 0xFF
                         g = (rgb ushr 8) and 0xFF
@@ -632,6 +632,11 @@ private fun decodeBitmap(
                         (a * baseA + 127) / 255
                     } else 0
                 }
+                doc.remap?.let {
+                    r = it[0][r]
+                    g = it[1][g]
+                    b = it[2][b]
+                }
                 if (a != 0) anyVisible = true
                 if (a != 255) anyTransparent = true
                 argbRow[x] = (a shl 24) or (r shl 16) or (g shl 8) or b
@@ -642,6 +647,9 @@ private fun decodeBitmap(
             bmp.recycle()
             return null
         }
+        // setPixels treats ints as sRGB. Attach the actual profile only after writing the encoded channels.
+        @Suppress("UsePropertyAccessSyntax")
+        if (!doc.space.isSrgb) bmp.setColorSpace(doc.space)
         return bmp to anyTransparent
     } catch (e: Throwable) {
         bmp.recycle()
@@ -691,7 +699,7 @@ private fun ProjectStore.buildLayerMask(
                     val rowOff = (fy - y0) * TILE
                     for (fx in overlapX0 until overlapX1) {
                         val mx = lLeft + fx - mask.left
-                        var vis = sample8(maskRowBuf, mx, depth, false)
+                        var vis = sample8(maskRowBuf, mx, depth)
                         if (invert) vis = 255 - vis
                         bufs[fx / TILE][rowOff + (fx % TILE)] = (255 - vis).toByte()
                     }
@@ -730,6 +738,98 @@ private class PsdCompositeHeader(
     val dataOffset: Long
 )
 
+private fun readIccRgb(bytes: ByteArray, depth: Int): Pair<Rgb, Array<IntArray>?>? {
+    val data = ByteBuffer.wrap(bytes)
+    val size = data.getInt(0)
+    fun signature(at: Int) = String(bytes, at, 4, Charsets.US_ASCII)
+    if (size !in 132..bytes.size || signature(36) != "acsp" || signature(16) != "RGB " || signature(20) != "XYZ ") return null
+    val count = data.getInt(128)
+    if (count !in 6..minOf(4096, (size - 132) / 12)) return null
+    fun tag(name: String): ByteBuffer? {
+        for (i in 0 until count) {
+            val entry = 132 + i * 12
+            if (signature(entry) != name) continue
+            val start = data.getInt(entry + 4)
+            val length = data.getInt(entry + 8)
+            if (start !in (132 + count * 12)..size || length !in 12..(size - start)) return null
+            return ByteBuffer.wrap(bytes, start, length).slice()
+        }
+        return null
+    }
+    fun ByteBuffer.fixed(at: Int) = getInt(at) / 65536.0
+    fun ByteBuffer.u16(at: Int) = getShort(at).toInt() and 65535
+    val matrix = FloatArray(9)
+    val curves = ArrayList<ByteBuffer>(3)
+    for ([i, channel] in "rgb".withIndex()) {
+        val xyz = tag("${channel}XYZ") ?: return null
+        if (xyz.limit() < 20 || signature(xyz.arrayOffset()) != "XYZ ") return null
+        for (j in 0..2) matrix[i * 3 + j] = xyz.fixed(8 + j * 4).toFloat()
+        curves += tag("${channel}TRC") ?: return null
+    }
+    fun gamma(g: Double) = Rgb.TransferParameters(1.0, 0.0, 0.0, 0.0, g)
+    fun parameters(trc: ByteBuffer): Rgb.TransferParameters? = when (signature(trc.arrayOffset())) {
+        "curv" -> {
+            val n = trc.getInt(8)
+            require(n in 0..((trc.limit() - 12) / 2))
+            when (n) {
+                0 -> gamma(1.0)
+                1 -> gamma(trc.u16(12) / 256.0)
+                else -> null
+            }
+        }
+        "para" -> {
+            val kind = trc.u16(8)
+            val values = requireNotNull(intArrayOf(1, 3, 4, 5, 7).getOrNull(kind))
+            require(trc.limit() >= 12 + 4 * values)
+            val p = DoubleArray(7) { if (it < values) trc.fixed(12 + 4 * it) else 0.0 }
+            require(p[0] > 0 && (kind == 0 || p[1] > 0))
+            when (kind) {
+                0 -> gamma(p[0])
+                1, 2 -> Rgb.TransferParameters(p[1], p[2], 0.0, maxOf(0.0, -p[2] / p[1]), p[3], p[3], p[0])
+                else -> Rgb.TransferParameters(p[1], p[2], p[3], p[4], p[5], p[6], p[0])
+            }
+        }
+        else -> throw IllegalArgumentException("Unsupported ICC curve")
+    }
+    return try {
+        val params = curves.map(::parameters)
+        var curve = params.first().takeIf { first -> params.all { it == first } }
+        var remap: Array<IntArray>? = null
+        if (curve == null) {
+            // Android RGB has one parametric TRC. Keep the primaries and re-encode other curves once.
+            val linear = Array(3) { c ->
+                val param = params[c]
+                if (param != null) {
+                    val fn = Rgb("ICC channel", matrix, param).eotf
+                    DoubleArray(256) { fn.applyAsDouble(it / 255.0) }
+                } else {
+                    val t = curves[c]
+                    val last = t.getInt(8) - 1
+                    DoubleArray(256) { i ->
+                        val x = i * last / 255.0
+                        val k = minOf(x.toInt(), last - 1)
+                        val a = t.u16(12 + 2 * k)
+                        (a + (t.u16(14 + 2 * k) - a) * (x - k)) / 65535.0
+                    }
+                }
+            }
+            val standard = ColorSpace.Named.entries.firstNotNullOfOrNull { named ->
+                val rgb = ColorSpace.get(named) as? Rgb ?: return@firstNotNullOfOrNull null
+                val fn = rgb.eotf
+                rgb.transferParameters?.takeIf {
+                    linear.all { row -> row.indices.all { abs(row[it] - fn.applyAsDouble(it / 255.0)) < 0.0001 } }
+                }
+            }
+            curve = standard ?: srgb.transferParameters!!
+            if (standard == null && depth != 32) {
+                remap = Array(3) { c -> IntArray(256) { SRGB_LUT[(linear[c][it] * 4095).roundToInt().coerceIn(0, 4095)] } }
+            }
+        }
+        val rgb = ColorSpace.match(matrix, curve) as? Rgb ?: Rgb("PSD RGB", matrix, curve)
+        if (rgb.inverseTransform.all(Float::isFinite) && rgb.primaries.all(Float::isFinite) && rgb.whitePoint.all(Float::isFinite)) rgb to remap else null
+    } catch (_: IllegalArgumentException) { null }
+}
+
 private class PsdDocument(
     val width: Int,
     val height: Int,
@@ -737,6 +837,7 @@ private class PsdDocument(
     val baseChannels: Int,
     val depth: Int,
     val colorMode: Int,
+    profile: Pair<Rgb, Array<IntArray>?>?,
     val palette: ByteArray?,
     val transparentIndex: Int?,
     val rawActiveIndex: Int?,
@@ -744,7 +845,11 @@ private class PsdDocument(
     val hasCompositeAlpha: Boolean,
     val records: List<PsdLayerRecord>,
     val composite: PsdCompositeHeader?
-)
+) {
+    val space = profile?.first ?: srgb
+    val remap = profile?.second
+    val encode = if (depth == 32 && !space.isSrgb) space.encodingTable() else SRGB_LUT
+}
 
 private class EffectiveRecord(
     val rec: PsdLayerRecord,
@@ -792,6 +897,7 @@ private fun parsePsd(file: File): PsdDocument {
             null
         }
 
+        var profile: Pair<Rgb, Array<IntArray>?>? = null
         var transparentIndex: Int? = null
         var rawActiveIndex: Int? = null
         var selectedLayerId: Int? = null
@@ -806,6 +912,9 @@ private fun parsePsd(file: File): PsdDocument {
             val dataEnd = minOf(stream.pos + dataSize, resourcesEnd)
             when (id) {
                 1024 -> if (stream.pos + 2L <= dataEnd) rawActiveIndex = stream.readUShort()
+                1039 -> if ((colorMode == MODE_RGB || colorMode == MODE_INDEXED) && dataSize == dataEnd - stream.pos && dataSize in 132L..4_194_304L) {
+                    profile = readIccRgb(stream.readBytes(dataSize.toInt()), depth)
+                }
                 1047 -> if (stream.pos + 2L <= dataEnd) transparentIndex = stream.readUShort()
                 1069 -> if (stream.pos + 6L <= dataEnd) {
                     val count = stream.readUShort()
@@ -879,7 +988,7 @@ private fun parsePsd(file: File): PsdDocument {
         } else null
 
         return PsdDocument(
-            width, height, headerChannels, baseChannels, depth, colorMode,
+            width, height, headerChannels, baseChannels, depth, colorMode, profile,
             palette, transparentIndex, rawActiveIndex, selectedLayerId,
             hasCompositeAlpha, records, composite
         )
@@ -927,7 +1036,7 @@ private fun ProjectStore.decodeLayers(
         val lh = rec.lh.toInt()
         val hasColorOrAlpha = rec.channels.any { it.id in 0 until doc.baseChannels || it.id == -1 }
 
-        var outLayer = Layer(visible = effVisible, opacity = eff.opacityPct, blend = eff.blend)
+        var outLayer = Layer(visible = effVisible, opacity = eff.opacityPct, blend = eff.blend, profile = doc.space.stored)
         var outBmp: Bitmap? = null
         var outMask: LayerMask? = null
 
@@ -940,7 +1049,7 @@ private fun ProjectStore.decodeLayers(
                 val colorReaders = Array(doc.baseChannels) { openCh(it) }
                 val alphaReader = openCh(-1)
                 val decoded = decodeBitmap(
-                    lw, lh, doc.depth, doc.colorMode, doc.palette, doc.transparentIndex,
+                    lw, lh, doc,
                     colorReaders, alphaReader, whiteMatted = false,
                     clipBase = if (isClipped) clipBase else null,
                     layerTop = rec.top, layerLeft = rec.left
@@ -1006,7 +1115,7 @@ private fun ProjectStore.decodeComposite(src: File, doc: PsdDocument): Pair<Laye
         val colorReaders = Array<ChannelRowReader?>(doc.baseChannels) { openCh(it) }
         val alphaReader = if (hasAlpha) openCh(doc.baseChannels) else null
         val decoded = decodeBitmap(
-            doc.width, doc.height, doc.depth, doc.colorMode, doc.palette, doc.transparentIndex,
+            doc.width, doc.height, doc,
             colorReaders, alphaReader, whiteMatted = hasAlpha
         ) ?: return null
         val bmp = decoded.first
@@ -1044,7 +1153,7 @@ internal fun ProjectStore.importPsd(resolver: ContentResolver, uri: Uri): Import
         }
 
         if (outLayers.isEmpty()) {
-            outLayers += Layer()
+            outLayers += Layer(profile = doc.space.stored)
             outBitmaps += null
         }
         val id = System.currentTimeMillis()

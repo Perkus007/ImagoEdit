@@ -47,14 +47,16 @@ private fun contrast(v: Float): ColorMatrix {
     return scaled(k, MID * (1 - k))
 }
 
+private fun lum(c: FloatArray, weights: FloatArray) = weights[0] * c[0] + weights[1] * c[1] + weights[2] * c[2]
+
 /** Color balance [b] (red, green, blue, −1..1): channel gains up to ×BALANCE_GAIN, scaled to keep gray's luminance — equal ones change nothing — and gray
 added or taken back to keep each px' own. Nothing to change → null */
-private fun balanced(b: List<Float>): ColorMatrix? {
+private fun balanced(b: List<Float>, weights: FloatArray): ColorMatrix? {
     if (b.all { it == b[0] }) return null
     val g = FloatArray(3) { BALANCE_GAIN.pow(b[it]) }
-    val gray = lum(g)
+    val gray = lum(g, weights)
     val m = FloatArray(20)
-    for (c in 0..2) for (k in 0..2) m[5 * c + k] = LUMA[k] * (1 - g[k] / gray) + (if (c == k) g[c] / gray else 0f)
+    for (c in 0..2) for (k in 0..2) m[5 * c + k] = weights[k] * (1 - g[k] / gray) + (if (c == k) g[c] / gray else 0f)
     m[18] = 1f
     return ColorMatrix(m)
 }
@@ -63,9 +65,9 @@ private fun balanced(b: List<Float>): ColorMatrix? {
 [glow] — the color's light added by L: black stays, light px glow. A gradient channel — max or min of s1·L and 1 − s2·(1 − L): bent up (≤ the color's L) — the
 sum S of passes (1 − i)·x + i·s1·L and i·max(0, 1 − s2 + (s2 − s1)·L); bent down — 1 − S of passes (1 − i)(1 − x) + i·s2·(1 − L) and the same. Each pass
 within 0..1: only max(0, …) clamps */
-private fun shaded(glow: Float, intensity: Float, color: Int): List<List<ColorMatrix>> {
+private fun shaded(glow: Float, intensity: Float, color: Int, weights: FloatArray): List<List<ColorMatrix>> {
     val c = floatArrayOf(Color.red(color) / 255f, Color.green(color) / 255f, Color.blue(color) / 255f)
-    val lc = lum(c)
+    val lc = lum(c, weights)
     val stages = ArrayList<List<ColorMatrix>>()
     if (intensity > 0f) {
         val lin = FloatArray(20).apply { this[19] = 255f }
@@ -77,8 +79,8 @@ private fun shaded(glow: Float, intensity: Float, color: Int): List<List<ColorMa
             val s2 = if (lc < 1f) (1 - c[k]) / (1 - lc) else 1f
             val down = c[k] > lc
             for (j in 0..2) {
-                lin[r + j] = intensity * LUMA[j] * (if (down) -s2 else s1)
-                hinge[r + j] = intensity * LUMA[j] * (s2 - s1)
+                lin[r + j] = intensity * weights[j] * (if (down) -s2 else s1)
+                hinge[r + j] = intensity * weights[j] * (s2 - s1)
             }
             lin[r + k] += if (down) intensity - 1 else 1 - intensity
             lin[r + 4] = if (down) 255 * (1 - intensity + intensity * s2) else 0f
@@ -92,23 +94,33 @@ private fun shaded(glow: Float, intensity: Float, color: Int): List<List<ColorMa
     if (glow > 0f) stages.add(listOf(ColorMatrix(FloatArray(20) { n ->
         val k = n / 5
         val j = n % 5
-        (if (j == k) 1f else 0f) + (if (k < 3 && j < 3) glow * c[k] * LUMA[j] else 0f)
+        (if (j == k) 1f else 0f) + (if (k < 3 && j < 3) glow * c[k] * weights[j] else 0f)
     })))
     return stages
+}
+
+private val legacyWeights = floatArrayOf(0.3f, 0.59f, 0.11f)
+private val Ink.weights get() = if (space.isSrgb) legacyWeights else space.tables.weights
+
+private fun saturation(k: Float, ink: Ink) = matrix {
+    if (ink.space.isSrgb) setSaturation(k) else {
+        val weights = ink.weights
+        for (i in 0..2) for (j in 0..2) array[5 * i + j] = (1 - k) * weights[j] + if (i == j) k else 0f
+    }
 }
 
 /** The carousel's: [sliders] — their labels, each over [range] (0 — none). [tone] — the correction by their values / 100 and Shade's color (ARGB) as Tone
 stages; null — a pixel filter. Invert — |x − 255·v|: max(0, x − g) + max(0, g − x), no gray halfway;
 then Black & white */
 enum class Correction(val title: Int, val image: Int, val sliders: List<Int> = listOf(title), val range: IntRange = SIGNED,
-    val tone: ((List<Float>, Int) -> List<List<ColorMatrix>>)? = null) {
+    val tone: ((List<Float>, Ink) -> List<List<ColorMatrix>>)? = null) {
     InvertBlackWhite(R.string.correction_invert_black_white, R.drawable.correction_invert_and_black_white, listOf(R.string.correction_invert, R.string.correction_black_white),
-        PERCENT, { v, _ ->
+        PERCENT, { v, ink ->
             val i = v[0]
             val w = v[1]
-            listOfNotNull(if (i > 0) listOf(scaled(1f, -255 * i, true), scaled(-1f, 255 * i, true)) else null, if (w > 0) matrix { setSaturation(1 - w) } else null)
+            listOfNotNull(if (i > 0) listOf(scaled(1f, -255 * i, true), scaled(-1f, 255 * i, true)) else null, if (w > 0) saturation(1 - w, ink) else null)
         }),
-    Saturation(R.string.color_saturation, R.drawable.correction_saturation, tone = { v, _ -> listOf(matrix { setSaturation(1 + v[0]) }) }),
+    Saturation(R.string.color_saturation, R.drawable.correction_saturation, tone = { v, ink -> listOf(saturation(1 + v[0], ink)) }),
     BrightnessContrast(R.string.correction_brightness_contrast, R.drawable.correction_brightness_contrast, listOf(R.string.color_brightness, R.string.correction_contrast),
         tone = { v, _ -> listOf(listOf(scaled(1 + v[0], 0f).apply { postConcat(contrast(v[1])) })) }),
     Sharpness(R.string.correction_sharpness, R.drawable.correction_sharpness, range = -50..MAX_PCT),
@@ -118,8 +130,8 @@ enum class Correction(val title: Int, val image: Int, val sliders: List<Int> = l
         listOf(R.string.correction_highlights, R.string.correction_shadows, R.string.correction_whites, R.string.correction_blacks)),
     Levels(R.string.correction_levels, R.drawable.correction_levels, emptyList()),
     ColorBalance(R.string.correction_color_balance, R.drawable.correction_color_balance, listOf(R.string.color_red, R.string.color_green, R.string.color_blue),
-        tone = { v, _ -> listOfNotNull(balanced(v)?.let { m -> listOf(m) }) }),
-    Shade(R.string.correction_shade, R.drawable.correction_shade, listOf(R.string.effect_glow, R.string.intensity), PERCENT, { v, color -> shaded(v[0], v[1], color) })
+        tone = { v, ink -> listOfNotNull(balanced(v, ink.weights)?.let { m -> listOf(m) }) }),
+    Shade(R.string.correction_shade, R.drawable.correction_shade, listOf(R.string.effect_glow, R.string.intensity), PERCENT, { v, color -> shaded(v[0], v[1], color.bytes, color.weights) })
 }
 
 /** Sharpness followed by monochrome grain, both in percent and sampled at file resolution. */
@@ -134,7 +146,7 @@ data class DetailFilter(val sharpness: Int, val grain: Int) : Filter {
                 render(src, x0 - m, y0 - m)
                 val fraction = sharpness / MAX_PCT.toFloat()
                 val amount = if (sharpness > 0) SHARPEN_GAIN * fraction else fraction
-                Kernels.sharpen(src, out, m, SHARPEN_SIGMA, amount)
+                Kernels.sharpen(src, out, m, SHARPEN_SIGMA, amount, src.colorTables)
             } finally { src.recycle() }
         } else render(out, x0, y0)
         if (grain > 0) Kernels.grain(out, x0, y0, grain)
@@ -142,7 +154,7 @@ data class DetailFilter(val sharpness: Int, val grain: Int) : Filter {
 }
 
 /** The corrections' slider [values] (by Correction.ordinal) and Shade's [shade] color (ARGB) in Correction's order, lone matrices joined; none → null */
-fun toneOf(values: List<List<Int>>, shade: Int): Tone? {
+fun toneOf(values: List<List<Int>>, shade: Ink): Tone? {
     val stages = ArrayList<List<ColorMatrix>>()
     fun add(s: List<ColorMatrix>) {
         val last = stages.lastOrNull()?.singleOrNull()
@@ -166,7 +178,7 @@ class Tone(stages: List<List<ColorMatrix>>) {
     private val alpha = Paint().apply { blendMode = BlendMode.DST_IN }
 
     /** [px] draws the px; [inside] — onto the result before it's added (a soft edge) */
-    fun add(c: Canvas, px: (Canvas) -> Unit, inside: (Canvas) -> Unit = {}) {
+    internal fun add(c: Canvas, px: (Canvas) -> Unit, inside: (Canvas) -> Unit) {
         c.saveClipLayer(sum)
         through(c, passes.lastIndex - (if (last != null) 1 else 0), px)
         inside(c)
@@ -260,7 +272,7 @@ data class Relight(val highlights: Float, val shadows: Float, val whites: Float,
     /** [src]'s px into [dst] (as large; null — only tells; may be [src]); src's px (0, 0) at file px ([x], [y]), each [s] file px a side. [base] — the
     surroundings (null — Highlights and Shadows skipped). true — some change. Any thread */
     fun adjust(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, base: Base?) =
-        Kernels.relight(src, dst, x, y, s, base?.let { gains }, base?.ab, base?.cells, points, lut)
+        Kernels.relight(src, dst, x, y, s, base?.let { gains }, base?.ab, base?.cells, points, lut, src.colorTables)
 }
 
 /** The lightness of each px' surroundings: A·L + B of its own lightness L, a self-guided filter's weighed by alpha — edge-aware: a step past EDGE stays a step,
@@ -286,7 +298,7 @@ internal class Guide(private val area: Rect) {
         if (x0 >= x1 || y0 >= y1) return
         val q = TILE shr n
         val t = tile[worker] ?: FloatArray(3 * q * q).also { tile[worker] = it }
-        Kernels.lightness(px, x0, y0, x1, y1, n, t)
+        Kernels.lightness(px, x0, y0, x1, y1, n, t, px.colorTables)
         val c0 = x0 shr n
         val len = 3 * (((x1 - 1) shr n) - c0 + 1)
         for (j in (y0 shr n)..((y1 - 1) shr n)) System.arraycopy(t, 3 * (j * q + c0), sums, 3 * (((y shr n) + j - gy) * gw + (x shr n) + c0 - gx), len)

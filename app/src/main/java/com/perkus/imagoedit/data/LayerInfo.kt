@@ -97,18 +97,18 @@ internal fun ImageFacts.withSpace(color: ColorSpace?): ImageFacts {
             else "x=${xy[0]}, y=${xy[1]}")
 }
 
-internal data class FactInputs(val image: ImageFacts?, val width: Int, val height: Int, val extraBytes: Long, val transparent: Boolean, val tiles: Boolean)
+internal data class FactInputs(val image: ImageFacts?, val width: Int, val height: Int, val extraBytes: Long, val transparent: Boolean, val tiles: Boolean, val profile: ColorSpace.Rgb? = null)
 
 internal fun Layer.factInputs(project: Project, image: ImageFacts?, extraBytes: Long) =
     if (image == null) FactInputs(null, w.takeIf { it > 0 } ?: project.width, h.takeIf { it > 0 } ?: project.height,
-        extraBytes, true, patch != null)
+        extraBytes, true, patch != null, rgb(null))
     else FactInputs(image, orientW(orient, image.width, image.height), orientH(orient, image.width, image.height),
         extraBytes, mask != null || patch != null || opacity < MAX_OPACITY, false)
 
 internal fun FactInputs.currentFacts(): ImageFacts {
     if (image == null) return ImageFacts(if (tiles) "Tiles" else "No file", extraBytes, width, height,
         model = "RGB", bits = 8, channel = "uint", alpha = true, alphaType = "premultiplied",
-        sampling = "N/A", compression = "N/A", exif = false).withSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+        sampling = "N/A", compression = "N/A", exif = false).withSpace(profile)
     return image.copy(width = width, height = height,
         sampling = image.sampling ?: when (image.model) {
             "RGB", "gray", "indexed", "CMYK" -> "N/A"

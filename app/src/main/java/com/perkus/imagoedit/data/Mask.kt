@@ -12,7 +12,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.get
 import androidx.core.graphics.withSave
 import kotlin.math.floor
 
@@ -23,9 +22,6 @@ private const val MASK_BAND = 256 // px: программная сборка и�
 typealias LayerMask = Tiles
 
 fun blankMaskTile() = createBitmap(TILE, TILE, Bitmap.Config.ALPHA_8)
-
-/** The kept part, 0..1 */
-fun LayerMask.alphaAt(x: Int, y: Int) = levels[0][y / TILE * cols(0) + x / TILE]?.let { 1f - (it[x % TILE, y % TILE] ushr 24) / 255f } ?: 1f
 
 /** Alphas of [px] (non-premultiplied) × the kept part, rounded up: zero only where fully erased. [tmp] — TILE ints */
 fun LayerMask.erase(px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int, tmp: IntArray) {
@@ -123,10 +119,10 @@ fun Canvas.drawMasked(bmp: Bitmap?, w: Int, h: Int, mask: LayerMask?, patch: Til
     p.layer.alpha = alpha
     p.layer.blendMode = blend
     val n = mask?.let { minOf(level, it.levels.lastIndex) } ?: 0
-    val band = if (isHardwareAccelerated) h.toFloat() else maxOf(1f, MASK_BAND / k)
+    val band = if (isHardwareAccelerated || overlay != null) h.toFloat() else maxOf(1f, MASK_BAND / k)
     var top = 0f
     var end = h.toFloat()
-    if (!isHardwareAccelerated) {
+    if (!isHardwareAccelerated && overlay == null) {
         if (!getClipBounds(p.clip)) return
         top = maxOf(0, p.clip.top).toFloat()
         end = minOf(h, p.clip.bottom).toFloat()
@@ -135,7 +131,7 @@ fun Canvas.drawMasked(bmp: Bitmap?, w: Int, h: Int, mask: LayerMask?, patch: Til
         val bottom = minOf(end, top + band)
         // A live stroke may reach past the layer (Stroke.room grows it): the offscreen spans the clip
         if (overlay != null) saveClipLayer(p.layer) else saveLayer(0f, top, w.toFloat(), bottom, p.layer)
-        if (!isHardwareAccelerated) clipRect(0f, top, w.toFloat(), bottom) // bands meeting mid-px: the layers' rounded-out rows overlap, each px is blended once
+        if (!isHardwareAccelerated && overlay == null) clipRect(0f, top, w.toFloat(), bottom) // bands meeting mid-px: the layers' rounded-out rows overlap, each px is blended once
         if (bmp != null) drawBitmap(bmp, null, p.rect.apply { set(0f, 0f, w.toFloat(), h.toFloat()) }, p.image)
         if (mask != null) drawTiles(mask.levels[n], mask.cols(n), (1 shl n).toFloat(), p.mask, p.rect)
         if (patch != null) drawPatch(patch, pn, top, w.toFloat(), bottom, p)
@@ -146,7 +142,7 @@ fun Canvas.drawMasked(bmp: Bitmap?, w: Int, h: Int, mask: LayerMask?, patch: Til
 }
 
 internal fun Layer.pixels(mem: Bitmap?, mask: LayerMask?, patch: Tiles?, r: Rect): Bitmap {
-    val out = mem?.blankLike(r.width(), r.height()) ?: createBitmap(r.width(), r.height())
+    val out = rgb(mem).bitmap(r.width(), r.height())
     Canvas(out).run {
         translate(-r.left.toFloat(), -r.top.toFloat())
         concat(fileToCanvas())
@@ -227,7 +223,7 @@ fun cleared(l: Layer, mask: LayerMask?, patch: Tiles?, sel: Selection, maskId: S
         else for (k in rects.indices step 4) drawRect(rects[k].toFloat(), rects[k + 1].toFloat(), rects[k + 2].toFloat(), rects[k + 3].toFloat(), paint)
     }
     val m = if (toMask.none { it }) mask else mask.edited(maskId, w, h, toMask) { _, old, x, y -> tileDrawn(old, ::blankMaskTile, x, y, w, h) { it.fill(erase) } }
-    val p = if (toPatch.none { it }) patch else patch.edited(patchId, w, h, toPatch) { _, old, x, y -> tileDrawn(old, { patchTile(null) }, x, y, w, h) { it.fill(cut) } }
+    val p = if (toPatch.none { it }) patch else patch.edited(patchId, w, h, toPatch) { _, old, x, y -> tileDrawn(old, { l.rgb(null).patchTile() }, x, y, w, h) { it.fill(cut) } }
     return l.copy(mask = m?.id, patch = p?.id) to listOfNotNull(m?.takeIf { it !== mask }, p?.takeIf { it !== patch })
 }
 

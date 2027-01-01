@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
+import android.graphics.ColorSpace.Rgb
 import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.net.Uri
@@ -107,7 +108,10 @@ private fun ProjectStore.importResized(src: File, header: ImageHeader, target: S
         val scratch = available - 4L * width * height - 32L * (original.width.toLong() + original.height)
         if (original.width.toLong() * sourceRows > scratch / (if (decoder == null && !header.standard8Bit) 12 else 4)) throw OutOfMemoryError()
         val band = if (decoder == null) height else ((sourceRows - 2 * radius) / dy).toInt().coerceIn(1, height)
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredColorSpace = header.colorSpace as? Rgb
+        }
         for (y in 0 until height step band) {
             val end = minOf(y + band, height)
             val top = floor((y + 0.5) * dy - 0.5 - radius).toInt().coerceAtLeast(0) / rowAlignment * rowAlignment
@@ -154,12 +158,10 @@ fun ProjectStore.importImage(resolver: ContentResolver, uri: Uri, size: Size?, o
         } catch (h: ImageHeader) {
             return importResized(src, h, checkNotNull(size), available)
         }
-        val bmp = if (img.config != Bitmap.Config.RGBA_F16) img else try {
-            img.copy(Bitmap.Config.ARGB_8888, false) ?: throw OutOfMemoryError()
-        } finally { img.recycle() }
+        val bmp = img.argbPixels(recycleSource = true)
         try {
             if (bmp !== img) return writeLayer(bmp, Rect(0, 0, bmp.width, bmp.height))
-            return Layer(stage(src, mime), w = bmp.width, h = bmp.height) to bmp
+            return Layer(stage(src, mime), w = bmp.width, h = bmp.height, profile = bmp.rgb.stored) to bmp
         } catch (e: Throwable) {
             bmp.recycle()
             throw e

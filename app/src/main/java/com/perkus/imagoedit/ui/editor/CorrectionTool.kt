@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateList
-import androidx.compose.ui.graphics.toArgb
 import com.perkus.imagoedit.data.Base
 import com.perkus.imagoedit.data.ChannelLevels
 import com.perkus.imagoedit.data.Correction
@@ -37,7 +36,7 @@ internal class CorrectionState(target: Drawn, selection: Selection?, val shade: 
     val levels = List(ChannelLevels.CHANNELS) { ChannelLevels.neutral }.toMutableStateList()
     private val values = Correction.entries.map { List(it.sliders.size) { 0 }.toMutableStateList() }
     private val tones = values[Correction.ShadowsHighlights.ordinal]
-    override val tone by derivedStateOf { toneOf(values, shade.value.toArgb()) }
+    override val tone by derivedStateOf { toneOf(values, shade.ink(space)) }
 
     fun value(correction: Correction, index: Int) = values[correction.ordinal][index]
 
@@ -51,14 +50,12 @@ internal class CorrectionState(target: Drawn, selection: Selection?, val shade: 
     }
 
     fun template(name: String, id: String = UUID.randomUUID().toString()) =
-        CorrectionTemplate(name, values.map { it.toList() }, levels.toList(), shade.hue.value, shade.sat.value, shade.bright.value, id)
+        with(shade.original) { CorrectionTemplate(name, values.map { it.toList() }, levels.toList(), hue, sat, bright, id, space) }
 
     fun restore(template: CorrectionTemplate) {
         Correction.entries.forEach { k -> template.values[k.ordinal].forEachIndexed { i, v -> setValue(k, i, v) } }
         template.levels.forEachIndexed { i, v -> levels[i] = v }
-        shade.hue.value = template.hue
-        shade.sat.value = template.saturation
-        shade.bright.value = template.brightness
+        shade.edit(Hsv(template.hue, template.saturation, template.brightness, template.space))
     }
 
     private fun relight() = tones.map { it / MAX_PCT.toFloat() }.let { [h, s, l, d] -> Relight(h, s, l, d, levels.toList()) }
@@ -75,10 +72,10 @@ internal class CorrectionState(target: Drawn, selection: Selection?, val shade: 
         var tiles: PreviewTiles? = null
         private var applied: DetailFilter? = null
 
-        fun read(region: PreviewRegion, filter: DetailFilter?): PreviewTiles? {
+        fun read(region: PreviewRegion, filter: DetailFilter?, guide: Guide? = null): PreviewTiles? {
             if (tiles?.at != region || applied != filter) {
                 tiles?.recycle()
-                tiles = grid(region, sampled(region, whole, filter), false)
+                tiles = grid(region, sampled(region, whole, filter, guide?.let { it::add }), false)
                 applied = filter
             }
             return tiles
@@ -86,14 +83,17 @@ internal class CorrectionState(target: Drawn, selection: Selection?, val shade: 
     }
 
     override suspend fun renderColors() {
-        snapshotFlow { open == Correction.ShadowsHighlights || tones.any { it != 0 } }.collectLatest { lit ->
+        snapshotFlow {
+            val lit = open == Correction.ShadowsHighlights || tones.any { it != 0 }
+            lit to if (lit) detailFilter() else null
+        }.collectLatest { [lit, details] ->
             val whole = RelightInput(true)
             val detail = RelightInput(false)
             try {
                 // Build the surroundings before the first slider move, from full-size pixels.
                 val base = if (!lit) null else withContext(Dispatchers.Default) {
                     val guide = Guide(area)
-                    whole.tiles = grid(overview, sampled(overview, true) { worker, px, x, y -> guide.add(worker, px, x, y) }, false)
+                    whole.read(overview, details, guide)
                     guide.base()
                 }
                 previewTiles({ detailFilter() to relight() }, { [filter, light] -> filter == null && light.idle }) { [filter, light], region, copies ->
@@ -116,7 +116,7 @@ internal class CorrectionState(target: Drawn, selection: Selection?, val shade: 
         val out = arrayOfNulls<Bitmap>(t.size)
         parallel(ks.size) { _, i ->
             val k = ks[i]
-            out[k] = patchTile(src).also { r.adjust(t[k]!!, it, k % cols * TILE * s, k / cols * TILE * s, s, base) }
+            out[k] = space.patchTile().also { r.adjust(t[k]!!, it, k % cols * TILE * s, k / cols * TILE * s, s, base) }
         }
         return grid(g.at, out, copies)
     }

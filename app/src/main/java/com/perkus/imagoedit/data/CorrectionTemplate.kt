@@ -1,5 +1,6 @@
 package com.perkus.imagoedit.data
 
+import android.graphics.ColorSpace.Rgb
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -12,7 +13,8 @@ internal data class CorrectionTemplate(
     val hue: Float,
     val saturation: Float,
     val brightness: Float,
-    val id: String
+    val id: String,
+    val space: Rgb
 ) {
     private val filename get() = "$id.json".also { require(childName(id)) }
 
@@ -20,7 +22,7 @@ internal data class CorrectionTemplate(
         val dir = ProjectTree.templates
         val existing = dir.file(filename)
         if (previous == null) check(existing == null) else check(existing != null && parse(id, existing.text()) == previous)
-        val json = JSONObject().put("name", name).put("hue", hue.toDouble())
+        val json = JSONObject().put("name", name).put("rgb", space.json()).put("hue", hue.toDouble())
             .put("saturation", saturation.toDouble()).put("brightness", brightness.toDouble())
         Correction.entries.forEach { if (it.sliders.isNotEmpty()) json.put(it.name, JSONArray(values[it.ordinal])) }
         json.put(Correction.Levels.name, JSONArray(levels.map { listOf(it.black, it.mid, it.white, it.low, it.high) }))
@@ -65,7 +67,7 @@ internal data class CorrectionTemplate(
                     low, a.optInt(4, max).coerceIn(low, max))
             }
             fun channel(key: String) = json.getDouble(key).toFloat().also { if (!it.isFinite()) throw JSONException(key) }
-            CorrectionTemplate(json.getString("name"), values, levels, channel("hue"), channel("saturation"), channel("brightness"), id)
-        } catch (_: JSONException) { null }
+            CorrectionTemplate(json.getString("name"), values, levels, channel("hue"), channel("saturation"), channel("brightness"), id, json.optJSONObject("rgb")?.readRgb() ?: srgb)
+        } catch (_: JSONException) { null } catch (_: IllegalArgumentException) { null }
     }
 }

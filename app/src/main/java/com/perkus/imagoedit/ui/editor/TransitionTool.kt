@@ -2,6 +2,7 @@ package com.perkus.imagoedit.ui.editor
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorSpace.Rgb
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -89,7 +90,7 @@ private fun TransitionStep.shader(): Shader {
 Previewed in the layer (LayerOverlay), while points are dragged — as before the drag; ✓ erases it as a brush stroke. [blocked] — a touch then only closes a popover.
 A step: mode, opacities, points */
 @Stable
-class TransitionState(l: Layer, val options: TransitionOptions, cw: Int, ch: Int, private val sel: Selection?, private val blocked: () -> Boolean) :
+class TransitionState(l: Layer, private val space: Rgb, val options: TransitionOptions, cw: Int, ch: Int, private val sel: Selection?, private val blocked: () -> Boolean) :
     CanvasTool<TransitionStep>(), StrokeTool, LayerOverlay {
     override val layer = l.id
     override val shows get() = true
@@ -211,7 +212,7 @@ class TransitionState(l: Layer, val options: TransitionOptions, cw: Int, ch: Int
     override fun stroke(): Stroke? {
         val v = step
         if (v.startOpacity == MAX_OPACITY && v.endOpacity == MAX_OPACITY) return null
-        return Stroke(layer, file, null, area = sel, figure = Figure(rect.asPath(), shader = v::shader))
+        return Stroke(layer, file, space, null, area = sel, figure = Figure(rect.asPath(), shader = v::shader))
     }
 
     private val shade = Paint().apply { if (sel == null) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }

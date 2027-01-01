@@ -6,8 +6,6 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.SystemClock
-import android.provider.DocumentsContract as Docs
-import android.provider.DocumentsContract.Document as Doc
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +16,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration.Companion.milliseconds
+import android.provider.DocumentsContract as Docs
+import android.provider.DocumentsContract.Document as Doc
 
 private const val LOADING_TIMEOUT_MS = 30_000L
 private const val RETRY_MS = 2_000L

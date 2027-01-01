@@ -108,8 +108,10 @@ black or white, whichever stands out on the color (then read in composition) */
 @Composable
 fun ColorBtn(o: ColorOptions, opacity: ColorOpacity?, source: PipetteSource, onOpen: (OpenPopup) -> Unit, modifier: Modifier = Modifier, size: Dp = ROUND_BTN,
     onLongClick: (() -> Unit)? = null, icon: ImageVector? = null) =
-    RoundBtn(icon, false, modifier.background(rememberCheckerBrush(CHECKER), CircleShape), { o.shown(opacity) }, size, onLongClick,
-        if (icon != null && o.value.luminance() > LIGHT) Color.Black else Color.White) { onOpen(colorPopup(o, opacity, source, it)) }
+    RoundBtn(icon, false, modifier.background(rememberCheckerBrush(CHECKER), CircleShape).drawBehind {
+        drawCircle(o.brush, alpha = opacity.alpha)
+    }, size = size, onLongClick = onLongClick,
+        tint = if (icon != null && o.contrastColor.luminance() > LIGHT) Color.Black else Color.White) { onOpen(colorPopup(o, opacity, source, it)) }
 
 @Composable
 fun SnapHistoryButtons(s: CanvasTool<*>, afterSnap: @Composable () -> Unit = {}) {

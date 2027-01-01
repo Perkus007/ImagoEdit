@@ -24,7 +24,7 @@ private class CoverageRow(val left: Int, val alpha: ByteArray) {
 /** Off the main thread. Poisson cloning: in the covered area Ω — the source plus a membrane harmonic in Ω, meeting the layer on Ω's rim: the source's texture takes
 the surroundings' tone with no seam (the layer's edge is no rim). Keeps only covered tiles in [touched]. Channels are solved one by one */
 internal fun Stroke.healed(w: Int, h: Int, rects: IntArray?, maskScale: Float, touched: BooleanArray, cover: (Bitmap, Int, Int) -> Unit,
-    render: (Bitmap, Int, Int) -> Unit, base: Bitmap?): Healed? {
+    render: (Bitmap, Int, Int) -> Unit): Healed? {
     val c = clone ?: return null
     if (touched.none { it }) return null
     var left = Float.MAX_VALUE
@@ -126,7 +126,7 @@ internal fun Stroke.healed(w: Int, h: Int, rects: IntArray?, maskScale: Float, t
     val px = ByteBuffer.allocateDirect(Math.multiplyExact(cells, 4))
     var rim = IntArray(2048)
     var used = 0
-    val tile = patchTile(base)
+    val tile = space.patchTile()
     val raw = ByteArray(TILE * TILE * 4)
     val buf = ByteBuffer.wrap(raw)
     try {

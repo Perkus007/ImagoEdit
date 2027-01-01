@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import kotlin.time.Duration.Companion.milliseconds
 import com.perkus.imagoedit.data.AppSettings
 import com.perkus.imagoedit.data.Blend
 import com.perkus.imagoedit.data.ContentTransform
@@ -31,23 +30,26 @@ import com.perkus.imagoedit.data.EdgePx
 import com.perkus.imagoedit.data.ExportSettings
 import com.perkus.imagoedit.data.Feedback
 import com.perkus.imagoedit.data.History
-import com.perkus.imagoedit.data.LayerInfo
 import com.perkus.imagoedit.data.IntOption
 import com.perkus.imagoedit.data.Layer
+import com.perkus.imagoedit.data.LayerInfo
 import com.perkus.imagoedit.data.LayerMask
 import com.perkus.imagoedit.data.MASK
 import com.perkus.imagoedit.data.MAX_OPACITY
-import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.data.PATCH
 import com.perkus.imagoedit.data.PendingImage
 import com.perkus.imagoedit.data.Project
 import com.perkus.imagoedit.data.ProjectInfo
 import com.perkus.imagoedit.data.ProjectStore
+import com.perkus.imagoedit.data.ProjectTree
+import com.perkus.imagoedit.data.PublishedExport
+import com.perkus.imagoedit.data.SAFE_PIXELS
 import com.perkus.imagoedit.data.Selection
 import com.perkus.imagoedit.data.Stroke
 import com.perkus.imagoedit.data.Tiles
 import com.perkus.imagoedit.data.TooLarge
 import com.perkus.imagoedit.data.bake
+import com.perkus.imagoedit.data.bytesBeyond
 import com.perkus.imagoedit.data.centered
 import com.perkus.imagoedit.data.cleared
 import com.perkus.imagoedit.data.exportImage
@@ -58,13 +60,10 @@ import com.perkus.imagoedit.data.fileW
 import com.perkus.imagoedit.data.files
 import com.perkus.imagoedit.data.fitted
 import com.perkus.imagoedit.data.folderImages
-import com.perkus.imagoedit.data.ProjectTree
-import com.perkus.imagoedit.data.PublishedExport
 import com.perkus.imagoedit.data.grown
 import com.perkus.imagoedit.data.hasImage
-import com.perkus.imagoedit.data.imageSize
-import com.perkus.imagoedit.data.bytesBeyond
 import com.perkus.imagoedit.data.hasTransparency
+import com.perkus.imagoedit.data.imageSize
 import com.perkus.imagoedit.data.importImage
 import com.perkus.imagoedit.data.importPsd
 import com.perkus.imagoedit.data.inverted
@@ -76,9 +75,11 @@ import com.perkus.imagoedit.data.paintable
 import com.perkus.imagoedit.data.persisted
 import com.perkus.imagoedit.data.rebased
 import com.perkus.imagoedit.data.region
+import com.perkus.imagoedit.data.rgb
 import com.perkus.imagoedit.data.room
 import com.perkus.imagoedit.data.selected
 import com.perkus.imagoedit.data.stateBytes
+import com.perkus.imagoedit.data.stored
 import com.perkus.imagoedit.data.temporaryBytes
 import com.perkus.imagoedit.data.toSelection
 import com.perkus.imagoedit.data.transformed
@@ -86,8 +87,8 @@ import com.perkus.imagoedit.data.wandRegion
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -96,6 +97,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.time.Duration.Companion.milliseconds
 
 private val PROJECT_NAME_FORMAT = DateTimeFormatter.ofPattern("ddMMyyyy_HHmmss")
 private const val THUMB_CACHE_SIZE = 48 // каждая ≤ 384×384×4 Б
@@ -682,23 +684,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             onDone()
         }
         if (moved != null) return commit(moved, src)
-        if (render != null) return runBusy(io, "deformation", {
-            render()?.let { [bmp, rect] -> store.writeLayer(bmp, rect) }
-        }) { result ->
-            commit(result?.first ?: Layer(), result?.second)
-        }
         val mask = mask(cur)
         val patch = patch(cur)
-        runBusy(io, "transform", { store.bakeLayer(p, cur, src, mask, patch, t) }) { [layer, bmp, rasters] ->
-            rasters.forEach { tiles[it.id] = it }
-            commit(layer, bmp)
+        runBusy(io, if (render == null) "transform" else "deformation", {
+            store.bakeLayer(p, cur, src, mask, patch, t, skipEmpty = true, render = render)
+        }) { [layer, bmp, rasters] ->
+            if (layer.hasImage) {
+                rasters.forEach { tiles[it.id] = it }
+                commit(layer, bmp)
+            } else {
+                if (pend != null) cancelPending() else deleteLayer(i)
+                onDone()
+            }
         }
     }
 
-    fun addText(i: Int, render: () -> Pair<Bitmap, Rect>?, opacity: Int, onDone: () -> Unit) {
-        if (editing == null) return
+    fun addText(targetId: Long, render: () -> Pair<Bitmap, Rect>?, opacity: Int, onDone: () -> Unit) {
+        val at = editing?.layers?.indexOfFirst { it.id == targetId } ?: -1
+        if (at < 0) return onDone()
         runBusy(io, "text", { render()?.let { [bmp, r] -> store.writeLayer(bmp, r) } }) { r ->
-            r?.let { [l, bmp] -> putLayer(i, l.copy(opacity = opacity), bmp.asImageBitmap(), insert = true) }
+            r?.let { [l, bmp] -> putLayer(at + 1, l.copy(opacity = opacity), bmp.asImageBitmap(), insert = true) }
             onDone()
         }
     }
@@ -715,7 +720,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             p.layers.mapIndexed { i, l ->
                 kept(l)?.let { Triple(it, imgs[i], emptyList()) } ?: run {
                     val [b, bmp, ts] = store.bakeLayer(q, l, imgs[i]?.asAndroidBitmap(), ms[i], ps[i], t(l))
-                    Triple(b.inherit(l), bmp?.asImageBitmap(), ts)
+                    Triple(b.inherit(l, imgs[i]), bmp?.asImageBitmap(), ts)
                 }
             } to p.selection?.let(sel)
         }) { [out, s] ->
@@ -779,7 +784,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearLayer(i: Int) {
         val p = editing ?: return
         val old = p.layers.getOrNull(i)?.takeIf { it.hasImage } ?: return
-        edit(p.copy(layers = p.layers.putAt(i, Layer().inherit(old))), layers.putAt(i, null))
+        edit(p.copy(layers = p.layers.putAt(i, Layer().inherit(old, layers[i]))), layers.putAt(i, null))
     }
 
     fun moveLayer(from: Int, to: Int) {
@@ -792,7 +797,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addLayer(above: Int, duplicate: Boolean) {
         val p = editing ?: return
         val src = p.layers.getOrNull(above) ?: return
-        val layer = if (duplicate) src.copy(visible = true, id = newLayerId()) else Layer()
+        val layer = if (duplicate) src.copy(visible = true, id = newLayerId()) else Layer(profile = src.rgb(layers[above]?.asAndroidBitmap()).stored)
         edit(p.copy(layers = p.layers.inserted(above + 1, layer), active = above + 1), layers.inserted(above + 1, if (duplicate) layers[above] else null))
     }
 
@@ -811,6 +816,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A layer with an image or strokes, hidden or not */
     fun canCopy(i: Int) = editing?.layers?.getOrNull(i)?.hasImage == true
+
+    internal suspend fun hasSelectedPixels(i: Int): Boolean {
+        val p = editing ?: return false
+        val area = p.selection?.reach ?: return false
+        val l = p.layers.getOrNull(i)?.takeIf { it.hasImage } ?: return false
+        val img = layers[i]?.asAndroidBitmap()
+        val m = mask(l)
+        val pt = patch(l)
+        return withContext(Dispatchers.Default) { !store.isClear(l, img, m, pt, area) }
+    }
+
     val canCopyMerged get() = editing?.layers?.any { it.visible && it.hasImage } == true
     val canPaste get() = clip != null
 
@@ -913,7 +929,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val img = layers[i]?.asAndroidBitmap() ?: return
         val dst = store.stagedName(src.substringAfterLast('.', "img"))
         runBusy(io, "copy", { store.copyLayer(p, src, dst) }) {
-            keepClip(Layer(dst, x = l.x, y = l.y, w = l.w, h = l.h, orient = l.orient) to img)
+            keepClip(Layer(dst, x = l.x, y = l.y, w = l.w, h = l.h, orient = l.orient, profile = img.rgb.stored) to img)
             if (cut) clearLayer(i)
         }
     }
@@ -1018,7 +1034,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val i = e.layers.indexOfFirst { it.id == drawn.layer }
         val l = e.layers.getOrNull(i) ?: return baked()
         if (drawn.onNewLayer) {
-            val layer = Layer(w = e.width, h = e.height)
+            val layer = Layer(w = e.width, h = e.height, profile = drawn.space.stored)
             return bakeOff({
                 drawn.bake(layer, null, null, null, store.stagedName(MASK), store.stagedName(PATCH), null)?.second
             }) { patch ->
@@ -1077,7 +1093,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         m?.let { tiles[it.id] = it }
         p?.let { tiles[it.id] = it }
         grown?.first?.file?.let { regrown[l.file] = l.paintable(e.width, e.height) to it }
-        val g = grown?.first?.inherit(l) ?: l.paintable(e.width, e.height)
+        val g = grown?.first?.inherit(l, layers[at]) ?: l.paintable(e.width, e.height)
         val now = g.copy(mask = m?.id, patch = p?.id)
         // The run goes on from its base, or starts at this stroke's
         if (cut != null) edgeRun = EdgeRun(cut, (edgeRun?.takeIf { it.base === cut }?.made ?: setOf(was.pxKey)) + now.pxKey)
@@ -1116,8 +1132,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (next != old) edit(p.copy(layers = p.layers.putAt(i, next)), layers)
     }
 
-    private fun Layer.inherit(old: Layer, percent: Int = old.opacity) =
-        copy(visible = old.visible, opacity = percent, blend = old.blend, id = old.id)
+    private fun Layer.inherit(old: Layer, base: ImageBitmap?, percent: Int = old.opacity) =
+        copy(visible = old.visible, opacity = percent, blend = old.blend, id = old.id,
+            profile = if (hasImage) profile else profile ?: old.rgb(base?.asAndroidBitmap()).stored)
 
     /** Uses current state. [insert] — [placed] becomes a new active layer at [i], else replaces it (keeping visibility, blend mode and id). [rest] — the layer below gets it
     (a cut). [sel] — the selection afterwards */
@@ -1126,11 +1143,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         var ls = e.layers
         var bs = layers
         if (rest != null) {
-            ls = ls.putAt(i - 1, rest.first.inherit(ls[i - 1]))
+            ls = ls.putAt(i - 1, rest.first.inherit(ls[i - 1], bs[i - 1]))
             if (rest.first.file == null) bs = bs.putAt(i - 1, null)
         }
         if (insert) edit(e.copy(layers = ls.inserted(i, placed), selection = sel, active = i), bs.inserted(i, img))
-        else edit(e.copy(layers = ls.putAt(i, placed.inherit(ls[i], placed.opacity)), selection = sel), bs.putAt(i, img))
+        else edit(e.copy(layers = ls.putAt(i, placed.inherit(ls[i], bs[i], placed.opacity)), selection = sel), bs.putAt(i, img))
     }
 
     private inline fun forEachLayerBitmap(project: Project, action: (String, ImageBitmap) -> Unit) {

@@ -1,5 +1,7 @@
 package com.perkus.imagoedit.data
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Bitmap.CompressFormat
@@ -7,14 +9,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorSpace
 import android.graphics.PorterDuff
-import android.content.ContentValues
-import android.content.ContentUris
 import android.net.Uri
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import android.webkit.MimeTypeMap
-import android.os.Environment
-import androidx.core.graphics.createBitmap
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -36,41 +35,42 @@ data class ExportSettings(val format: ExportFormat = ExportFormat.PNG, val quali
 data class PublishedExport(val uri: Uri, val displayName: String)
 class ExportError(val format: ExportFormat, cause: Throwable) : RuntimeException(cause)
 
-/** [first] — bottom visible layer: its color space goes into the file */
-internal fun Project.canvasBitmap(first: Bitmap?) = createBitmap(width, height, Bitmap.Config.ARGB_8888, true, first?.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB))
+internal fun Project.canvasBitmap(space: ColorSpace.Rgb = srgb) = space.bitmap(width, height)
 
 private fun Bitmap.isFullyOpaque(): Boolean {
     val row = IntArray(width)
     for (y in 0 until height) {
-        getPixels(row, 0, width, 0, y, width, 1)
+        straightLine(row, 0, 0, y, true, width)
         for (v in row) if ((v ushr 24) != 0xFF) return false
     }
     return true
 }
 
 private fun ProjectStore.composite(p: Project, fmt: ExportFormat): Bitmap {
-    val paints = MaskPaints() // integer offsets: 1:1 copy
-    var out: Bitmap? = null
+    val parts = p.layers.indices.filter { p.layers[it].visible && p.layers[it].hasImage }
+    val out = p.canvasBitmap(exportSpace(p, parts))
     try {
-        p.layers.filter { it.visible && it.hasImage }.forEach { l ->
-            // One layer at a time from its files: peak memory = canvas + one layer with its mask and patch
+        val stack = LayerStack(p.width, p.height, out)
+        for (i in parts) {
+            val l = p.layers[i]
             val bmp = l.file?.let { decodeLayer(p, l) }
             var mask: LayerMask? = null
             var patch: Tiles? = null
             try {
                 mask = readMask(p, l)
                 patch = readPatch(p, l, bmp)
-                Canvas(out ?: p.canvasBitmap(bmp).also { out = it }).drawLayer(l, bmp, mask, patch, paints)
+                stack.add(l, bmp, mask, patch)
             } finally { bmp?.recycle(); mask?.recycle(); patch?.recycle() }
         }
-        return (out ?: p.canvasBitmap(null)).apply {
+        stack.finish()
+        return out.apply {
             // JPEG's white goes under the result: blend modes see only the layers below
             if (fmt == ExportFormat.JPEG) Canvas(this).drawColor(Color.WHITE, PorterDuff.Mode.DST_OVER)
             // No transparent px → no alpha in the file. Checked by px: hasAlpha is always true for baked layers
             if (fmt == ExportFormat.JPEG || isFullyOpaque()) setHasAlpha(false)
         }
     } catch (e: Throwable) {
-        out?.recycle()
+        out.recycle()
         throw e
     }
 }

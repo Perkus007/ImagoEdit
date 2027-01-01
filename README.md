@@ -11,7 +11,8 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 - Up to **100 MP** canvases, **16 000 px** per side.
 - Layers with blend modes; Area selection with multiple modes; Drawing; Clone stamp; Healing brush; Eraser; Blur brush; Adding text; Transparency transitions; Cropping; Fill; Stroke; Resizing; Moving layers on the canvas; Layer warping; and other tools.
 - Image corrections and effects: brightness, contrast, sharpness, grain, saturation, temperature, shadows/highlights, levels, color balance, tint, replace color, Gaussian and directional blur, shadow, glow and other things.
-- Export to **PNG**, as well as **JPEG**, **WebP**, and **AVIF** with quality settings**
+- [Per-layer color management](#color-management) across all editing tools and the color palette.
+- Export to **PNG**, as well as **JPEG**, **WebP**, and **AVIF** with quality settings.
 - **PSD** import and export.
 
 ![Editor with layers. Certain interface menus](docs/screenshots/editor.webp)
@@ -81,6 +82,14 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
   They work the same on the canvas, in merged layers and in exported images.
 - Merge with the previous layer, merge visible layers or merge all layers.
 - **Add image** puts a photo onto a new layer and opens the Move tool on it.
+
+### Color management
+Each layer can have its own RGB color profile. All editing tools and the color palette use
+the selected layer’s color space. When you switch layers, the palette updates to match.
+
+When merging layers, using **Copy from visible layers** or exporting a file, ImagoEdit
+chooses the profile with the widest color gamut among the layers involved. For example,
+merging an sRGB layer with a Display P3 layer produces a Display P3 layer.
 
 ### Selection
 - Styles: **Square** (corner radius, custom size or 1:1), **Circle** (custom size or 1:1), **Lasso**, **Polygon** (with the footsteps of history), **Magic wand** (tolerance 0–255, contiguous or every matching pixel), **Brush**.
@@ -187,6 +196,9 @@ From the project list, open Export and select one or more projects. ImagoEdit sa
 file to `Pictures/ImagoEdit/` through Android's MediaStore without overwriting existing files.
 Gallery apps can display exported files in formats they support.
 
+**PNG, JPEG, WebP and AVIF** use the [widest gamut](#color-management) among visible layers
+with image content. **PSD** also considers hidden layers because it preserves them in the file.
+
 | Format | Quality  | Compression                    | Chroma sampling         | Transparency |
 |--------|----------|--------------------------------|-------------------------|--------------|
 | PNG    | —        | lossless                       | —                       | yes          |
@@ -203,8 +215,8 @@ Gallery apps can display exported files in formats they support.
 - For sRGB images, ImagoEdit writes the standard `sRGB` chunk to PNG files. For other color
   spaces, it keeps supported color metadata from Android's PNG encoder.
 - AVIF files use standard color metadata for sRGB. For other RGB color spaces, ImagoEdit
-  embeds an ICC profile generated from the canvas color space.
-- Android handles color profiles for JPEG and WebP. ImagoEdit embeds the canvas ICC profile in PSD files.
+  embeds an ICC profile generated from the chosen export color space.
+- Android handles color profiles for JPEG and WebP. ImagoEdit embeds the chosen ICC profile in PSD files.
 - ImagoEdit omits the alpha channel for fully opaque PNG, WebP and AVIF images.
   PSD files always include an alpha channel.
 - ImagoEdit exports PSD files as 8-bit RGB with PackBits RLE compression and a white-matted
@@ -324,6 +336,9 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
 - **Project saving.** ImagoEdit writes layer data before replacing `project.json` and keeps a temporary
   backup of the previous metadata. If saving is interrupted, ImagoEdit checks the files when
   loading the project list and can restore a valid backup.
+- **Gamut comparison.** ImagoEdit compares the areas of the triangles formed by each profile’s
+  RGB primaries on the CIE xy chromaticity diagram. The largest triangle can still leave some
+  colors from another profile outside its gamut.
 - **Image export.** ImagoEdit uses Android’s `Bitmap.compress()` for JPEG, WebP and PNG.
   For WebP, it selects `WEBP_LOSSLESS` at 100 % quality and `WEBP_LOSSY` below 100 %.
 - **AVIF export.** ImagoEdit calls libavif and libaom through JNI on `arm64-v8a`, `armeabi-v7a`,
@@ -331,9 +346,8 @@ To transfer a single saved project, copy its complete `<id>` folder into `.imago
   the encoded data directly to the MediaStore file descriptor without copying the entire
   file into a Java byte array.
 - **AVIF color encoding.** ImagoEdit uses the BT.709 matrix to convert RGB pixels to
-  full-range 8-bit Y′CbCr (0–255). For sRGB canvases, the file’s CICP metadata specifies
-  BT.709 color primaries and the sRGB transfer function. For other RGB canvases, ImagoEdit
-  embeds an ICC profile generated from the canvas color space.
+  full-range 8-bit Y′CbCr (0–255). For sRGB exports, the file’s CICP metadata specifies
+  BT.709 color primaries and the sRGB transfer function.
 
 ## Contributing
 

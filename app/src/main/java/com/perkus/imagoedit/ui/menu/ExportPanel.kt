@@ -37,6 +37,7 @@ import com.perkus.imagoedit.R
 import com.perkus.imagoedit.data.EXPORT_PATH
 import com.perkus.imagoedit.data.ExportFormat
 import com.perkus.imagoedit.data.IntOption
+import com.perkus.imagoedit.data.PublishedExport
 import com.perkus.imagoedit.ui.common.AppIcons
 import com.perkus.imagoedit.ui.common.AppSlider
 import com.perkus.imagoedit.ui.common.BAR_ROOM
@@ -50,7 +51,6 @@ import com.perkus.imagoedit.ui.theme.BtnGray
 import com.perkus.imagoedit.ui.theme.BtnGreen
 import com.perkus.imagoedit.ui.theme.ScreenBg
 import com.perkus.imagoedit.ui.theme.SmallShape
-import com.perkus.imagoedit.data.PublishedExport
 
 private const val VISIBLE_FILES = 5 // строк списка файлов без прокрутки
 private val FILE_ROW = 20.sp // высота строки списка: в sp, растёт с размером шрифта

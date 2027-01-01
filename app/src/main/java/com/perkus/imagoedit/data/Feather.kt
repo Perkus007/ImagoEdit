@@ -5,6 +5,7 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ComposeShader
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -37,7 +38,7 @@ class Feather(val alpha: Bitmap, val x: Int, val y: Int, val reach: Region, val 
     fun draw(c: Canvas, paint: Paint) {
         if (c.isHardwareAccelerated) return c.drawBitmap(alpha, x.toFloat(), y.toFloat(), paint)
         val s = BitmapShader(alpha, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setTranslate(x.toFloat(), y.toFloat()) }) }
-        c.drawRect(bounds, Paint(paint).apply { shader = s })
+        c.drawRect(bounds, Paint(paint).apply { shader = paint.shader?.let { ComposeShader(it, s, PorterDuff.Mode.DST_IN) } ?: s })
     }
 }
 

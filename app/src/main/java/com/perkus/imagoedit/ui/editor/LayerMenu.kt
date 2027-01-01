@@ -57,7 +57,8 @@ class LayerPreview {
     var layer by mutableLongStateOf(0L)
     var percent by mutableIntStateOf(MAX_OPACITY)
     var mode by mutableStateOf(Blend.NORMAL)
-    fun alpha(id: Long, saved: Int) = (if (id == layer) percent else saved) / MAX_OPACITY.toFloat()
+    fun opacity(id: Long, saved: Int) = if (id == layer) percent else saved
+    fun alpha(id: Long, saved: Int) = opacity(id, saved) / MAX_OPACITY.toFloat()
     fun blend(id: Long, saved: Blend) = if (id == layer) mode else saved
 
     /** The mode picked for [l], not committed yet; null — none */

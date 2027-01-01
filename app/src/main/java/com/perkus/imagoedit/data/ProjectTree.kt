@@ -6,8 +6,6 @@ import android.content.Intent
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.storage.StorageManager
-import android.provider.DocumentsContract as Docs
-import android.provider.DocumentsContract.Document as Doc
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.asCoroutineDispatcher
 import java.io.IOException
@@ -15,6 +13,8 @@ import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import android.provider.DocumentsContract as Docs
+import android.provider.DocumentsContract.Document as Doc
 
 internal fun childName(name: String) = name.isNotBlank() && name != "." && name != ".." && name.none { it in "/\\\u0000" }
 
