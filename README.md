@@ -1,4 +1,4 @@
-# ImagoEdit 3.1.1 Pre-release
+# ImagoEdit 3.1.2 Pre-release
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Android 11+](https://img.shields.io/badge/Android-11%2B-3DDC84.svg)](#requirements)
@@ -86,6 +86,9 @@ No ads, no analytics, and no internet access required. Open source (GPL-3.0).
 ### Color management
 Each layer can have its own RGB color profile. All editing tools and the color palette use
 the selected layer’s color space. When you switch layers, the palette updates to match.
+
+On supported devices, ImagoEdit uses Android’s wide color gamut mode to display colors
+beyond sRGB on the canvas and in the palette.
 
 When merging layers, using **Copy from visible layers** or exporting a file, ImagoEdit
 chooses the profile with the widest color gamut among the layers involved. For example,

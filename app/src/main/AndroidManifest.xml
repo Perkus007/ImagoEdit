@@ -14,6 +14,7 @@
         android:theme="@style/Theme.ImagoEdit">
         <activity
             android:name=".MainActivity"
+            android:colorMode="wideColorGamut"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="uiMode"
