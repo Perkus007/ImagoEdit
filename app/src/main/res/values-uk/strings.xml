@@ -68,6 +68,8 @@
     <string name="last_export">Останні експортовані файли:</string>
     <string name="export_path">Шлях: %1$s</string>
     <string name="info_title">Інформація</string>
+    <string name="info_project">Проєкт</string>
+    <string name="info_selected_layer">Вибраний шар</string>
     <string name="info_disk_total">[BtnGreen]Проєкт на диску:[/]</string>
     <string name="info_staging">[BtnGreen]Тимчасові файли на диску:[/]</string>
     <string name="info_saved">[BtnGreen]Файли збереженого проєкту на диску:[/]</string>

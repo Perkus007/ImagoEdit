@@ -68,6 +68,8 @@
     <string name="last_export">File yang terakhir diekspor:</string>
     <string name="export_path">Jalur: %1$s</string>
     <string name="info_title">Informasi</string>
+    <string name="info_project">Proyek</string>
+    <string name="info_selected_layer">Lapisan terpilih</string>
     <string name="info_disk_total">[BtnGreen]Proyek di penyimpanan:[/]</string>
     <string name="info_staging">[BtnGreen]File sementara di penyimpanan:[/]</string>
     <string name="info_saved">[BtnGreen]File proyek yang tersimpan di penyimpanan:[/]</string>

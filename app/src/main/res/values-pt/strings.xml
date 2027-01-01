@@ -68,6 +68,8 @@
     <string name="last_export">Últimos arquivos exportados:</string>
     <string name="export_path">Caminho: %1$s</string>
     <string name="info_title">Informações</string>
+    <string name="info_project">Projeto</string>
+    <string name="info_selected_layer">Camada selecionada</string>
     <string name="info_disk_total">[BtnGreen]Projeto em disco:[/]</string>
     <string name="info_staging">[BtnGreen]Arquivos temporários em disco:[/]</string>
     <string name="info_saved">[BtnGreen]Arquivos do projeto salvo em disco:[/]</string>

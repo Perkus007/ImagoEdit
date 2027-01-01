@@ -193,6 +193,7 @@ Gallery apps can display exported files in formats they support.
 | AVIF   | 10–100 % | lossy even at 100 %            | 4:4:4 at 90–100 %, 4:2:0 below 90 % | yes |
 | PSD    | —        | lossless (RLE)                 | —                       | yes          |
 
+- The quality slider remembers its last position, even after the application is restarted.
 - All formats that support transparency preserve the alpha channel losslessly at every quality setting.
 - To export a WebP image without losing detail, set the quality slider to **100 %**.
 - For AVIF images with fine colored text or sharp color boundaries, choose **90 % or higher**

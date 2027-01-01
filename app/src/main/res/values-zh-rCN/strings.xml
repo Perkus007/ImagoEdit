@@ -68,6 +68,8 @@
     <string name="last_export">最近导出的文件：</string>
     <string name="export_path">路径：%1$s</string>
     <string name="info_title">信息</string>
+    <string name="info_project">项目</string>
+    <string name="info_selected_layer">选中的图层</string>
     <string name="info_disk_total">[BtnGreen]磁盘上的项目：[/]</string>
     <string name="info_staging">[BtnGreen]磁盘上的临时文件：[/]</string>
     <string name="info_saved">[BtnGreen]磁盘上已保存的项目文件：[/]</string>

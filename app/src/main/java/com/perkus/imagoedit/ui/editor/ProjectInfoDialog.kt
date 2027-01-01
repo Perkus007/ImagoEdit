@@ -2,8 +2,10 @@ package com.perkus.imagoedit.ui.editor
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -11,11 +13,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,17 +56,27 @@ internal fun ProjectInfoDialog(
     }
     info?.let { project ->
         DialogCard(null, Modifier.padding(bottom = 8.dp).width(432.dp)) {
-            ProjectUsage(project, levels.displayCopyBytes())
+            var layerSelected by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
+                PanelTab(R.string.info_project, !layerSelected, Modifier.weight(1f)) { layerSelected = false }
+                PanelTab(R.string.info_selected_layer, layerSelected, Modifier.weight(1f)) { layerSelected = true }
+            }
+            ProjectUsage(project, levels.displayCopyBytes(), Modifier.layout { measurable, constraints ->
+                val page = measurable.measure(constraints)
+                layout(page.width, page.height) {
+                    if (!layerSelected) page.place(0, 0)
+                }
+            })
         }
     } ?: ReportBusyOperation()
 }
 
 @Composable
-private fun ProjectUsage(info: ProjectInfo, gpuBytes: Long) {
+private fun ProjectUsage(info: ProjectInfo, gpuBytes: Long, modifier: Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val format = remember(locale) { sizeFormat(locale) }
     val scroll = rememberScrollState()
-    Column(Modifier.fillMaxWidth().scrollbar(scroll).verticalScroll(scroll).padding(6.dp), Arrangement.spacedBy(2.dp)) {
+    Column(modifier.fillMaxWidth().scrollbar(scroll).verticalScroll(scroll).padding(6.dp), Arrangement.spacedBy(2.dp)) {
         SizeRow(R.string.info_disk_total, format.byteSize(info.disk), total = true)
         Column(Modifier.padding(start = 12.dp), Arrangement.spacedBy(2.dp)) {
             FileSection(info.staging, format, saved = false)

@@ -68,6 +68,8 @@
     <string name="last_export">Son dışa aktarılan dosyalar:</string>
     <string name="export_path">Yol: %1$s</string>
     <string name="info_title">Bilgi</string>
+    <string name="info_project">Proje</string>
+    <string name="info_selected_layer">Seçili katman</string>
     <string name="info_disk_total">[BtnGreen]Diskteki proje:[/]</string>
     <string name="info_staging">[BtnGreen]Diskteki geçici dosyalar:[/]</string>
     <string name="info_saved">[BtnGreen]Diske kaydedilen proje dosyaları:[/]</string>

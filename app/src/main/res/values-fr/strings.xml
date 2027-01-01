@@ -68,6 +68,8 @@
     <string name="last_export">Derniers fichiers exportés\u00A0:</string>
     <string name="export_path">Chemin\u00A0: %1$s</string>
     <string name="info_title">Informations</string>
+    <string name="info_project">Projet</string>
+    <string name="info_selected_layer">Calque sélectionné</string>
     <string name="info_disk_total">[BtnGreen]Projet sur le disque :[/]</string>
     <string name="info_staging">[BtnGreen]Fichiers temporaires sur le disque :[/]</string>
     <string name="info_saved">[BtnGreen]Fichiers du projet enregistré sur le disque :[/]</string>

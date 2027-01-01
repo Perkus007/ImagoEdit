@@ -68,6 +68,8 @@
     <string name="last_export">최근 내보낸 파일:</string>
     <string name="export_path">경로: %1$s</string>
     <string name="info_title">정보</string>
+    <string name="info_project">프로젝트</string>
+    <string name="info_selected_layer">선택한 레이어</string>
     <string name="info_disk_total">[BtnGreen]디스크의 프로젝트:[/]</string>
     <string name="info_staging">[BtnGreen]디스크의 임시 파일:[/]</string>
     <string name="info_saved">[BtnGreen]디스크에 저장된 프로젝트 파일:[/]</string>

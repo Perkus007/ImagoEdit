@@ -68,6 +68,8 @@
     <string name="last_export">Fail terakhir dieksport:</string>
     <string name="export_path">Laluan: %1$s</string>
     <string name="info_title">Maklumat</string>
+    <string name="info_project">Projek</string>
+    <string name="info_selected_layer">Lapisan dipilih</string>
     <string name="info_disk_total">[BtnGreen]Projek pada cakera:[/]</string>
     <string name="info_staging">[BtnGreen]Fail sementara pada cakera:[/]</string>
     <string name="info_saved">[BtnGreen]Fail projek yang disimpan pada cakera:[/]</string>

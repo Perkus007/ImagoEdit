@@ -68,6 +68,8 @@
     <string name="last_export">最近エクスポートしたファイル：</string>
     <string name="export_path">保存先：%1$s</string>
     <string name="info_title">情報</string>
+    <string name="info_project">プロジェクト</string>
+    <string name="info_selected_layer">選択中のレイヤー</string>
     <string name="info_disk_total">[BtnGreen]ディスク上のプロジェクト：[/]</string>
     <string name="info_staging">[BtnGreen]ディスク上の一時ファイル：[/]</string>
     <string name="info_saved">[BtnGreen]ディスク上の保存済みプロジェクトファイル：[/]</string>

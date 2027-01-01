@@ -68,6 +68,8 @@
     <string name="last_export">Zuletzt exportierte Dateien:</string>
     <string name="export_path">Pfad: %1$s</string>
     <string name="info_title">Informationen</string>
+    <string name="info_project">Projekt</string>
+    <string name="info_selected_layer">Ausgewählte Ebene</string>
     <string name="info_disk_total">[BtnGreen]Projekt auf dem Datenträger:[/]</string>
     <string name="info_staging">[BtnGreen]Temporäre Dateien auf dem Datenträger:[/]</string>
     <string name="info_saved">[BtnGreen]Gespeicherte Projektdateien auf dem Datenträger:[/]</string>

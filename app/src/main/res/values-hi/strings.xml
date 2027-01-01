@@ -68,6 +68,8 @@
     <string name="last_export">हाल ही में एक्सपोर्ट की गई फ़ाइलें:</string>
     <string name="export_path">पाथ: %1$s</string>
     <string name="info_title">जानकारी</string>
+    <string name="info_project">प्रोजेक्ट</string>
+    <string name="info_selected_layer">चुनी गई लेयर</string>
     <string name="info_disk_total">[BtnGreen]डिस्क पर प्रोजेक्ट:[/]</string>
     <string name="info_staging">[BtnGreen]डिस्क पर अस्थायी फ़ाइलें:[/]</string>
     <string name="info_saved">[BtnGreen]डिस्क पर सेव किए गए प्रोजेक्ट की फ़ाइलें:[/]</string>

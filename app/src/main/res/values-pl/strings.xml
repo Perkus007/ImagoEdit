@@ -68,6 +68,8 @@
     <string name="last_export">Ostatnio wyeksportowane pliki:</string>
     <string name="export_path">Ścieżka: %1$s</string>
     <string name="info_title">Informacje</string>
+    <string name="info_project">Projekt</string>
+    <string name="info_selected_layer">Wybrana warstwa</string>
     <string name="info_disk_total">[BtnGreen]Projekt na dysku:[/]</string>
     <string name="info_staging">[BtnGreen]Pliki tymczasowe na dysku:[/]</string>
     <string name="info_saved">[BtnGreen]Pliki zapisanego projektu na dysku:[/]</string>

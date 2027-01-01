@@ -68,6 +68,8 @@
     <string name="last_export">Соңғы экспортталған файлдар:</string>
     <string name="export_path">Жол: %1$s</string>
     <string name="info_title">Ақпарат</string>
+    <string name="info_project">Жоба</string>
+    <string name="info_selected_layer">Таңдалған қабат</string>
     <string name="info_disk_total">[BtnGreen]Дискідегі жоба:[/]</string>
     <string name="info_staging">[BtnGreen]Дискідегі уақытша файлдар:[/]</string>
     <string name="info_saved">[BtnGreen]Дискіде сақталған жобаның файлдары:[/]</string>
