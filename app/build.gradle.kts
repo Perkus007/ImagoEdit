@@ -13,7 +13,7 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
         targetSdk = 37
         versionCode = 23
-        versionName = "3.2.1"
+        versionName = "3.1.1"
     }
     externalNativeBuild {
         cmake {
