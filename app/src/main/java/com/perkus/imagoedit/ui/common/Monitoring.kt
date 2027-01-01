@@ -31,12 +31,12 @@ internal val LocalRamUsage = staticCompositionLocalOf<State<String>> { error("Sc
 
 internal fun sizeFormat(locale: Locale) = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
 
-private fun NumberFormat.gigabytes(bytes: Long) = "${format(bytes / 1_000_000_000.0)} Gb"
+private fun NumberFormat.gigabytes(bytes: Long) = "${format(bytes / 1_000_000_000.0)} GB"
 
 internal fun NumberFormat.byteSize(bytes: Long) = when {
     bytes >= 1_000_000_000 -> gigabytes(bytes)
-    bytes >= 1_000_000 -> "${format(bytes / 1_000_000.0)} Mb"
-    bytes >= 1_000 -> "${format(bytes / 1_000.0)} Kb"
+    bytes >= 1_000_000 -> "${format(bytes / 1_000_000.0)} MB"
+    bytes >= 1_000 -> "${format(bytes / 1_000.0)} kB"
     else -> "${format(bytes)} B"
 }
 

@@ -34,9 +34,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.perkus.imagoedit.AppViewModel
 import com.perkus.imagoedit.R
+import com.perkus.imagoedit.data.FileUsage
 import com.perkus.imagoedit.data.LayerInfo
 import com.perkus.imagoedit.data.ProjectFiles
 import com.perkus.imagoedit.data.ProjectInfo
+import com.perkus.imagoedit.data.RasterUsage
 import com.perkus.imagoedit.ui.common.BAR_H
 import com.perkus.imagoedit.ui.common.DialogCard
 import com.perkus.imagoedit.ui.common.InfoDialog
@@ -57,8 +59,11 @@ internal fun ProjectInfoDialog(
 ) {
     BackHandler(onBack = onDismiss)
     var layerSelected by remember { mutableStateOf(false) }
-    var showLayerHelp by remember { mutableStateOf(false) }
-    if (showLayerHelp) InfoDialog(coloredStringResource(R.string.info_layer_help)) { showLayerHelp = false }
+    var help by remember { mutableStateOf<Int?>(null) }
+    help?.let { topic ->
+        val usage = coloredStringResource(R.string.info_usage_help)
+        InfoDialog(if (topic == R.string.info_layer_help) coloredStringResource(topic) + usage else usage) { help = null }
+    }
     val project = snapshot(vm, onDismiss) {
         val local = select.historyBytes + ((tool as? CanvasTool<*>)?.historyBytes() ?: 0L)
         vm.projectInfo(local)
@@ -79,9 +84,10 @@ internal fun ProjectInfoDialog(
         Box(Modifier.fillMaxSize().padding(start = margin, end = margin, top = BAR_H + 2.dp, bottom = 8.dp), Alignment.TopCenter) {
             DialogCard(null, Modifier.width(432.dp)) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
-                    PanelTab(R.string.info_project, !layerSelected, Modifier.weight(1f)) { layerSelected = false }
+                    PanelTab(R.string.info_project, !layerSelected, Modifier.weight(1f),
+                        onInfo = { help = R.string.info_usage_help }, alignment = Alignment.CenterHorizontally) { layerSelected = false }
                     PanelTab(R.string.info_selected_layer, layerSelected, Modifier.weight(1f),
-                        onInfo = { showLayerHelp = true }, alignment = Alignment.CenterHorizontally) { layerSelected = true }
+                        onInfo = { help = R.string.info_layer_help }, alignment = Alignment.CenterHorizontally) { layerSelected = true }
                 }
                 val format = remember { sizeFormat(Locale.ENGLISH) }
                 val scroll = rememberScrollState()
@@ -95,8 +101,8 @@ internal fun ProjectInfoDialog(
                     return@DialogCard
                 }
                 Column(Modifier.fillMaxWidth().scrollbar(state).verticalScroll(state).padding(6.dp), Arrangement.spacedBy(2.dp)) {
-                    if (selected == null) ProjectUsage(project, levels.displayCopyBytes(), format)
-                    else LayerRows(selected, format, remember(selected) { selected.bitmap?.let { levels.displayCopyBytes(it) } ?: 0L })
+                    if (selected == null) ProjectUsage(project, levels.displayCopyUsage(), format)
+                    else LayerRows(selected, format, levels.displayCopyUsage(listOfNotNull(selected.bitmap)))
                 }
             }
         }
@@ -114,33 +120,50 @@ private fun <T : Any> snapshot(vm: AppViewModel, onDismiss: () -> Unit, load: su
     }.value
 
 @Composable
-private fun ProjectUsage(info: ProjectInfo, gpuBytes: Long, format: NumberFormat) {
+private fun ProjectUsage(info: ProjectInfo, copies: FileUsage, format: NumberFormat) {
     SizeRow(R.string.info_disk_total, format.byteSize(info.disk), total = true)
     Column(Modifier.padding(start = 12.dp), Arrangement.spacedBy(2.dp)) {
         FileSection(info.staging, format, saved = false)
         info.saved?.let { FileSection(it, format, saved = true) }
     }
-    SizeRow(R.string.info_ram, "≈ ${format.byteSize(info.originals + gpuBytes + info.temporary)}", total = true)
-    SizeRow(R.string.info_layer_originals, format.byteSize(info.originals))
-    SizeRow(R.string.info_gpu_copies, format.byteSize(gpuBytes))
-    SizeRow(R.string.info_temporary_ram, "≈ ${format.byteSize(info.temporary)}")
+    MemoryRows(info.ram, copies, format, info.temporary)
+}
+
+private fun NumberFormat.fileSize(usage: FileUsage) = "${byteSize(usage.bytes)} (${usage.count})"
+
+@Composable
+private fun RasterRows(usage: RasterUsage, format: NumberFormat, layer: Boolean) {
+    SizeRow(if (layer) R.string.info_original else R.string.info_layer_originals, format.fileSize(usage.originals))
+    SizeRow(if (layer) R.string.info_layer_patch else R.string.info_patches, format.fileSize(usage.patches))
+    SizeRow(if (layer) R.string.info_layer_mask else R.string.info_masks, format.fileSize(usage.masks))
+}
+
+@Composable
+private fun MemoryRows(ram: RasterUsage, copies: FileUsage, format: NumberFormat, temporary: FileUsage? = null) {
+    val layer = temporary == null
+    val total = format.byteSize(ram.bytes + copies.bytes + (temporary?.bytes ?: 0L))
+    SizeRow(R.string.info_ram, if (layer) total else "≈ $total", total = true)
+    RasterRows(ram, format, layer)
+    SizeRow(R.string.info_display_copies, format.fileSize(copies))
+    if (temporary != null) SizeRow(R.string.info_temporary_ram, "≈ ${format.fileSize(temporary)}")
 }
 
 private fun presence(value: Boolean?) = value?.let { if (it) "Yes" else "No" }
 
 @Composable
-private fun LayerRows(selected: LayerInfo, format: NumberFormat, gpuBytes: Long) {
+private fun LayerRows(selected: LayerInfo, format: NumberFormat, copies: FileUsage) {
     val layer = selected.layer
     val info = selected.facts
+    SizeRow(R.string.info_layer_storage, format.byteSize(selected.disk.bytes), total = true)
+    RasterRows(selected.disk, format, layer = true)
+    MemoryRows(selected.ram, copies, format)
+
     SizeRow(R.string.info_layer_current, "", total = true)
     SizeRow(R.string.info_layer_blend, layer.blend.name.lowercase().split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercase) })
     SizeRow(R.string.info_layer_opacity, "${layer.opacity}%")
     SizeRow(R.string.info_layer_mask, presence(layer.mask != null))
     SizeRow(R.string.info_layer_patch, presence(layer.patch != null))
     SizeRow(R.string.info_layer_transparency, presence(selected.transparent))
-    SizeRow(R.string.info_layer_ram, format.byteSize(selected.ram))
-    SizeRow(R.string.info_layer_gpu, format.byteSize(gpuBytes))
-    SizeRow(R.string.info_layer_storage, info.bytes?.let { format.byteSize(it) })
 
     SizeRow(R.string.info_layer_image, "", total = true)
     SizeRow(R.string.info_layer_format, info.format)
@@ -170,11 +193,10 @@ private fun LayerRows(selected: LayerInfo, format: NumberFormat, gpuBytes: Long)
 @Composable
 private fun FileSection(files: ProjectFiles, format: NumberFormat, saved: Boolean) {
     SizeRow(if (saved) R.string.info_saved else R.string.info_staging, format.byteSize(files.total), total = true)
-    SizeRow(if (saved) R.string.info_saved_metadata else R.string.info_metadata, format.byteSize(files.metadata))
-    val images = format.byteSize(files.images)
-    if (saved) SizeRow(R.string.info_layers, "$images (${files.count})") else SizeRow(R.string.info_images, images)
-    SizeRow(R.string.info_patches, format.byteSize(files.patches))
-    SizeRow(R.string.info_masks, format.byteSize(files.masks))
+    SizeRow(if (saved) R.string.info_saved_metadata else R.string.info_metadata, format.fileSize(files.metadata))
+    SizeRow(if (saved) R.string.info_layers else R.string.info_images, format.fileSize(files.images))
+    SizeRow(R.string.info_patches, format.fileSize(files.patches))
+    SizeRow(R.string.info_masks, format.fileSize(files.masks))
 }
 
 @Composable
@@ -183,7 +205,7 @@ private fun SizeRow(title: Int, amount: String?, total: Boolean = false) {
     val weight = if (total) FontWeight.Bold else FontWeight.Normal
     val padding = when {
         !total -> Modifier.padding(start = 12.dp)
-        title == R.string.info_disk_total || title == R.string.info_layer_current -> Modifier
+        title == R.string.info_disk_total || title == R.string.info_layer_storage -> Modifier
         else -> Modifier.padding(top = 6.dp)
     }
     val hasValue = amount != ""

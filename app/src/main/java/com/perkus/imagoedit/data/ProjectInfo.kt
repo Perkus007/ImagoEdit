@@ -6,9 +6,23 @@ import android.graphics.RegionIterator
 import java.util.Collections
 import java.util.IdentityHashMap
 
-internal class ProjectFiles(val total: Long, val metadata: Long, val images: Long, val count: Int, val patches: Long, val masks: Long)
+internal class FileUsage(var bytes: Long = 0L, var count: Int = 0) {
+    operator fun plusAssign(size: Long) {
+        bytes += size
+        count++
+    }
+}
 
-internal class ProjectInfo(val staging: ProjectFiles, val saved: ProjectFiles?, val originals: Long, val temporary: Long) {
+internal class ProjectFiles(val total: Long, val metadata: FileUsage, val images: FileUsage, val patches: FileUsage, val masks: FileUsage)
+
+internal class RasterUsage {
+    val originals = FileUsage()
+    val patches = FileUsage()
+    val masks = FileUsage()
+    val bytes get() = originals.bytes + patches.bytes + masks.bytes
+}
+
+internal class ProjectInfo(val staging: ProjectFiles, val saved: ProjectFiles?, val ram: RasterUsage, val temporary: FileUsage) {
     val disk get() = staging.total + (saved?.total ?: 0L)
 }
 

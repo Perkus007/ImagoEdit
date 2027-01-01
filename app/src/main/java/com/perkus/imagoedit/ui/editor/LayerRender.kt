@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import com.perkus.imagoedit.data.ContentTransform
+import com.perkus.imagoedit.data.FileUsage
 import com.perkus.imagoedit.data.Layer
 import com.perkus.imagoedit.data.LayerMask
 import com.perkus.imagoedit.data.LayerOverlay
@@ -46,16 +47,17 @@ private fun canvasLevel(scale: Float) = when {
 /** Display copies by [Bitmap]: [0] — whole, then 2×, 4× smaller. Profiled stacks and brush previews keep reduced copies in software. */
 typealias Levels = Map<Bitmap, List<ImageBitmap>>
 
-internal fun Levels.displayCopyBytes(): Long = keys.sumOf { displayCopyBytes(it) }
-
-internal fun Levels.displayCopyBytes(source: Bitmap): Long {
-    var previous = source
-    return this[source].orEmpty().sumOf { copy ->
-        val bitmap = copy.asAndroidBitmap()
-        val bytes = if (bitmap === previous) 0L else bitmap.allocationByteCount.toLong()
-        previous = bitmap
-        bytes
+internal fun Levels.displayCopyUsage(sources: Collection<Bitmap> = keys): FileUsage {
+    val usage = FileUsage()
+    for (original in sources) {
+        var previous = original
+        for (copy in this[original].orEmpty()) {
+            val bitmap = copy.asAndroidBitmap()
+            if (bitmap !== previous) usage += bitmap.allocationByteCount.toLong()
+            previous = bitmap
+        }
     }
+    return usage
 }
 
 /** Read in the draw phase. Display only */

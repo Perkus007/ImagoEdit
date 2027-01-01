@@ -320,12 +320,6 @@ internal fun built(id: String, w: Int, h: Int, tiles: Array<Bitmap?>): Tiles? {
 
 internal val Tiles.mutableTiles get() = levels.asSequence().flatMap { it.asSequence() }.filterNotNull().filter { it.isMutable }
 
-/** Immutable shared tiles (cutOut) are free. */
-fun List<Tiles>.bytesBeyond(others: List<Tiles>): Long {
-    val kept = others.asSequence().flatMap { it.mutableTiles }.toHashSet()
-    return asSequence().flatMap { it.mutableTiles }.sumOf { if (kept.add(it)) it.allocationByteCount.toLong() else 0L }
-}
-
 /** Tiles of this bitmap lying at file px ([x0], [y0]) of a [w]×[h] layer, only where some px isn't transparent */
 internal fun Bitmap.tiledAt(id: String, w: Int, h: Int, x0: Int, y0: Int): Tiles? {
     val cols = tilesAlong(w, 0)
@@ -379,12 +373,29 @@ fun Tiles.over(px: IntArray, x: Int, y: Int, alongX: Boolean, len: Int, target: 
 /** Compressed mask tiles, cached: tiles never change. Patch tiles aren't cached: too big */
 private val packed = Collections.synchronizedMap(WeakHashMap<Bitmap, ByteArray>())
 
-internal fun List<Tiles>.temporaryBytes(current: List<Tiles>): Long {
-    val old = this - current.toSet()
-    val grids = old.sumOf { t -> t.levels.sumOf { 16L + 4L * it.size } }
-    val masks = asSequence().filter { it.id.endsWith(".$MASK") }.flatMap { it.levels[0].asSequence() }
-        .filterNotNull().distinct().sumOf { packed[it]?.size?.toLong() ?: 0L }
-    return old.bytesBeyond(current) + grids + masks
+internal fun List<Tiles>.rasterUsage(all: List<Tiles> = emptyList(), temporary: FileUsage? = null): RasterUsage {
+    val ram = RasterUsage()
+    val seen = HashSet<Bitmap>()
+    fun add(t: Tiles, history: FileUsage? = null) {
+        val mask = t.id.endsWith(".$MASK")
+        val target = history ?: if (mask) ram.masks else ram.patches
+        var bytes = 0L
+        for (n in t.levels.indices) {
+            val level = t.levels[n]
+            if (history != null) bytes += 16L + 4L * level.size
+            for (tile in level) if (tile != null && seen.add(tile)) {
+                bytes += tile.allocationByteCount
+                if (temporary != null && mask && n == 0) temporary.bytes += packed[tile]?.size ?: 0
+            }
+        }
+        target += bytes
+    }
+    for (t in this) add(t)
+    if (temporary != null) {
+        val live = toHashSet()
+        for (t in all) if (t !in live) add(t, temporary)
+    }
+    return ram
 }
 
 private val Bitmap.packable get() = config == Bitmap.Config.ALPHA_8

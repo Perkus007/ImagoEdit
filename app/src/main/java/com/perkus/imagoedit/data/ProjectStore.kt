@@ -127,12 +127,22 @@ class ProjectStore(app: Application) {
     private fun dirOf(id: Long) = root[id.toString()]?.children()
     private fun layersDir(id: Long) = dirOf(id)?.get("layers")?.children()
 
-    private fun Layer.extraBytes(resolve: (String) -> ProjectTree.Entry?) =
-        (mask?.let(resolve)?.totalBytes() ?: 0L) + (patch?.let(resolve)?.totalBytes() ?: 0L)
+    private fun Layer.extraBytes(resolve: (String) -> ProjectTree.Entry?, usage: RasterUsage? = null): Long {
+        val maskBytes = mask?.let(resolve)?.totalBytes()
+        val patchBytes = patch?.let(resolve)?.totalBytes()
+        if (usage != null) {
+            if (maskBytes != null) usage.masks += maskBytes
+            if (patchBytes != null) usage.patches += patchBytes
+        }
+        return (maskBytes ?: 0L) + (patchBytes ?: 0L)
+    }
 
-    internal fun layerFacts(p: Project, l: Layer, bitmap: Bitmap?): ImageFacts {
+    internal fun layerFacts(p: Project, l: Layer, bitmap: Bitmap?): Pair<ImageFacts, RasterUsage> {
         val image = l.file?.let { layerFile(p.id, it).fileFacts(bitmap) }
-        return l.factInputs(p, image, l.extraBytes { staging.file(it) ?: layersDir(p.id)?.file(it) }).currentFacts()
+        val disk = RasterUsage()
+        image?.bytes?.let { disk.originals += it }
+        val extra = l.extraBytes({ staging.file(it) ?: layersDir(p.id)?.file(it) }, disk)
+        return l.factInputs(p, image, extra).currentFacts() to disk
     }
 
     private fun Project.toJson(images: List<Bitmap?>, resolve: (String) -> ProjectTree.Entry): JSONObject {
@@ -168,11 +178,10 @@ class ProjectStore(app: Application) {
         val meta = dir.file(if (id == null) RECOVERY else META)
         val thumb = id?.let { dir[THUMB] }
         val layerFiles = id?.let(::layersDir)
-        var metadata = 0L
-        var images = 0L
-        var count = 0
-        var patches = 0L
-        var masks = 0L
+        val metadata = FileUsage()
+        val images = FileUsage()
+        val patches = FileUsage()
+        val masks = FileUsage()
         val total = dir.totalBytes { file, bytes ->
             context.ensureActive()
             val name = file.name
@@ -180,13 +189,10 @@ class ProjectStore(app: Application) {
                 file === meta || file === thumb -> metadata += bytes
                 name.endsWith(".$PATCH", ignoreCase = true) -> patches += bytes
                 name.endsWith(".$MASK", ignoreCase = true) -> masks += bytes
-                (id == null || layerFiles?.get(name) === file) && (ProjectTree.managed(name) || isImage(name, file.mime)) -> {
-                    images += bytes
-                    count++
-                }
+                (id == null || layerFiles?.get(name) === file) && (ProjectTree.managed(name) || isImage(name, file.mime)) -> images += bytes
             }
         }
-        return ProjectFiles(total, metadata, images, count, patches, masks)
+        return ProjectFiles(total, metadata, images, patches, masks)
     }
 
     fun initialize(): Pair<Project?, List<Project>> {

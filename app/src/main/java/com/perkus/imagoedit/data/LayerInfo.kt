@@ -6,7 +6,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
-internal class LayerInfo(val layer: Layer, val facts: ImageFacts, val bitmap: Bitmap?, val ram: Long, val transparent: Boolean)
+internal class LayerInfo(
+    val layer: Layer, val facts: ImageFacts, val bitmap: Bitmap?, val ram: RasterUsage,
+    val disk: RasterUsage, val transparent: Boolean
+)
 
 internal suspend fun Layer.hasTransparency(bitmap: Bitmap?, mask: LayerMask?, patch: Tiles?): Boolean {
     if (opacity < MAX_OPACITY || bitmap == null && patch == null) return true
