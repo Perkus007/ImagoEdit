@@ -6,6 +6,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.Rect
 import android.graphics.Region
 import android.net.Uri
@@ -471,7 +472,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Enters the list only after "Exit and save" */
     fun create(width: Int, height: Int) {
-        if (hasAccess && recovered == null && editing == null && !busy) createProject(width, height, listOf(Layer()), listOf(null))
+        if (!hasAccess || recovered != null || editing != null || busy) return
+        val profile = ColorSpace.get(ColorSpace.Named.DISPLAY_P3) as ColorSpace.Rgb
+        createProject(width, height, listOf(Layer(profile = profile)), listOf(null))
     }
 
     private fun createProject(width: Int, height: Int, layers: List<Layer>, images: List<ImageBitmap?>) {

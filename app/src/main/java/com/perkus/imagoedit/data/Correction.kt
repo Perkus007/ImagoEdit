@@ -262,10 +262,10 @@ data class Relight(val highlights: Float, val shadows: Float, val whites: Float,
     private val gains by lazy { if (local) Kernels.gains(highlights, shadows) else null }
     private val points by lazy { if (whites != 0f || blacks != 0f) Kernels.points(whites, blacks) else null }
     private val lut by lazy {
-        if (!hasLevels) null else ByteArray(3 * 256) { i ->
+        if (!hasLevels) null else FloatArray(3 * 256) { i ->
             val channel = levels[1 + i / 256]
             val value = channel.map((i % 256 * ChannelLevels.SCALE).toDouble())
-            (levels[0].map(value) / ChannelLevels.SCALE).roundToInt().toByte()
+            (levels[0].map(value) / ChannelLevels.SCALE).toFloat()
         }
     }
 

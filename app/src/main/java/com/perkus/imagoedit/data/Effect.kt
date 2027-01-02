@@ -82,7 +82,7 @@ internal class CastShape(w: Int, h: Int, private val m: Matrix, sigma: Float, pr
                 translate(-left.toFloat(), -top.toFloat())
                 keepSelected(sel, m, true)
             }
-            if (inner) Kernels.glowAlphaMoments(px)
+            if (inner && spread > BLUR_EXACT) Kernels.glowAlphaMoments(px)
         }
         if (glowGain != null) return blurred.glowInto(out, inside, x0 + pad, y0 + pad, glowGain, contour, selected)
         blurred.into(out, x0 + pad, y0 + pad, selected)
@@ -152,7 +152,7 @@ class Streaked(private val w: Int, private val h: Int, ux: Float, uy: Float, len
     private val slope = if (alongX) (if (ux != 0f) uy / ux else 0f) else (if (uy != 0f) ux / uy else 0f) // px across per px along
     private val half = maxOf(0f, length) / 2 * maxOf(abs(ux), abs(uy)) // px along to each side
     private val n = half.toInt()
-    private val edge = ((half - n) * 256).roundToInt() // the px past n: their share of 256
+    private val edge = half - n
     private val reach = ceil((n + 1) * abs(slope)).toInt() + 1 // px across it reaches
 
     override fun into(out: Bitmap, x0: Int, y0: Int, render: (Bitmap, Int, Int) -> Unit) {

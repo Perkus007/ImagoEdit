@@ -310,9 +310,9 @@ class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolea
         ringR = radius(density)
         r = toFile.mapRadius(ringR)
         val drawing = tool == Tool.Drawing
-        val interval = dabSpacing(r, drawing)
+        val interval = dabSpacing(r, b.accumulates)
         step = interval * 2 * r
-        val spacing = if (drawing) interval else 0f
+        val spacing = if (b.accumulates) interval else 0f
         val hard = b[BrushParam.Hardness].value / 100f
         val flow = b[BrushParam.Paint].value / 100f
         if (dab.let { it == null || it.hardness != hard || it.flow != flow || it.spacing != spacing }) dab = Dab(hard, flow, spacing)
@@ -345,7 +345,7 @@ class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolea
             if (tool == Tool.Eraser) Edges(0, 0, l.fileW, l.fileH, k, t, it.space, it.renderer(back, k)) else Edges(ox, oy, lw, lh, k, t, it.space, it.renderer(back, k, ox, oy))
         }
         val opacity = b[BrushParam.Opacity].value / 100f
-        val damage = if (opacity > 0f && flow > 0f && !space.isSrgb) RectF() else null
+        val damage = if (!selects && opacity > 0f && flow > 0f) RectF() else null
         cur = Live(l, if (selects) cut?.layer?.id ?: 0 else l.id, space, if (drawing) o.color.ink(space) else null, clone, k, ox, oy, cols, rows, opacity, clip,
             sel?.feather, back, if (selects) o.selection.mode.value.op else null, blur, edges, damage)
         curArea = sel
@@ -418,7 +418,7 @@ class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolea
 
     /** Quadratic curve from (endX, endY) via ([cx], [cy]) to ([x], [y]) in step-long pieces */
     private fun curve(cx: Float, cy: Float, x: Float, y: Float) {
-        val n = ((hypot(cx - endX, cy - endY) + hypot(x - cx, y - cy)) / step).toInt().coerceIn(if (dab?.drawing == true) 2 else 1, MAX_PIECES)
+        val n = ((hypot(cx - endX, cy - endY) + hypot(x - cx, y - cy)) / step).toInt().coerceIn(if (dab?.accumulates == true) 2 else 1, MAX_PIECES)
         for (i in 1..n) {
             val t = i.toFloat() / n
             val u = 1 - t
@@ -430,7 +430,7 @@ class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolea
 
     /** Dabs every step toward ([x], [y]); the remainder carries over */
     private fun walk(x: Float, y: Float) {
-        if (dab?.drawing != true) {
+        if (dab?.accumulates != true) {
             walkX = xy[2 * count - 2]
             walkY = xy[2 * count - 1]
             untilDab = step.toDouble()
@@ -466,7 +466,7 @@ class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolea
         val r0 = floor((ly - lr - s.oy) / TILE).toInt().coerceAtLeast(0)
         val r1 = floor((ly + lr - s.oy) / TILE).toInt().coerceAtMost(s.rows - 1)
         val b = s.blur
-        val e = s.edges?.takeIf { c0 <= c1 && r0 <= r1 }?.also { it.cut(lx, ly, lr, d.drawing) }
+        val e = s.edges?.takeIf { c0 <= c1 && r0 <= r1 }?.also { it.cut(lx, ly, lr, d.accumulates) }
         for (ty in r0..r1) for (tx in c0..c1) {
             val k = ty * s.cols + tx
             val bx = s.ox + tx * TILE
@@ -478,7 +478,7 @@ class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolea
                 canvas.translate(-bx.toFloat(), -by.toFloat())
                 d.draw(canvas, lx, ly, lr)
             } else {
-                val v = s.visits[k] ?: DabTile().also { s.visits[k] = it }
+                val v = s.visits[k] ?: DabTile(d.accumulates).also { s.visits[k] = it }
                 d.visit(lx, ly, prevX, prevY, lr, bx, by, v, e)
                 s.visited(k)
             }
@@ -516,7 +516,9 @@ class BrushTool(private val o: EditorToolOptions, private val idle: () -> Boolea
     A stroke begun before an earlier one grew [l] (new file) is carried onto it, as the bake carries it */
     override fun draw(c: Canvas, l: Layer, filter: Boolean, bmp: Bitmap?, mask: LayerMask?, patch: Tiles?, k: Float, level: Int, source: Bitmap?) {
         cur?.takeIf { it.on.id == l.id }?.upload()
-        if (c.isHardwareAccelerated && shown.any { it.on.id == l.id && it.damage != null && (it.color != null || it.blur != null || it.clone != null) }) {
+        if (c.isHardwareAccelerated && shown.any {
+            it.on.id == l.id && it.damage != null && (it.color != null || !it.space.isSrgb && (it.blur != null || it.clone != null))
+        }) {
             drawColorPreview(c, l, filter, source, mask, patch, level)
         } else {
             drawStrokes(c, l, filter, bmp, mask, patch, k, level)

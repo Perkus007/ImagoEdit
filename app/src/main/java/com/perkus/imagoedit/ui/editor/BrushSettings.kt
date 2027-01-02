@@ -45,6 +45,7 @@ a step past Tolerance */
 @Stable
 class BrushOptions(settings: AppSettings, key: String, val params: List<BrushParam> = listOf(BrushParam.Size, BrushParam.Hardness, BrushParam.Paint, BrushParam.Opacity),
     val hardEdge: Boolean = false) {
+    val accumulates = BrushParam.Paint in params
     private val values = BrushParam.entries.map { IntOption(settings, "$key.${it.name}", if (it in params) it.range else it.default..it.default, it.default) }
     val edges = BoolOption(settings, "$key.edges", false)
     val edgeFull = IntOption(settings, "$key.edgeFull", 0..EDGE_WALL_MAX, 48)
@@ -54,16 +55,16 @@ class BrushOptions(settings: AppSettings, key: String, val params: List<BrushPar
 }
 
 @Composable
-fun BrushSettings(b: BrushOptions, params: List<BrushParam> = b.params, drawing: Boolean = false) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+fun BrushSettings(b: BrushOptions, params: List<BrushParam> = b.params) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
     // Read in the draw phase: sliders don't recompose
     Box(Modifier.fillMaxWidth().height(PREVIEW_H).drawBehind {
         val r = size.height / 2 * b[BrushParam.Size].value / BrushParam.Size.range.last
         val hard = b[BrushParam.Hardness].value / 100f
         val flow = b[BrushParam.Paint].value / 100f
         val a = flow * b[BrushParam.Opacity].value / 100f
-        val core = dabCore(hard, flow, if (drawing) dabSpacing(r, drawing = true) else 0f)
+        val core = dabCore(hard, flow, if (b.accumulates) dabSpacing(r) else 0f)
         val colors = IntArray(PREVIEW_STOPS) {
-            Color.Black.copy(alpha = a * tip(it / (PREVIEW_STOPS - 1f), core, drawing, hard)).toArgb()
+            Color.Black.copy(alpha = a * tip(it / (PREVIEW_STOPS - 1f), core, b.accumulates, hard)).toArgb()
         }
         previewPaint.shader = RadialGradient(center.x, center.y, r, colors, null, Shader.TileMode.CLAMP)
         drawContext.canvas.nativeCanvas.drawCircle(center.x, center.y, r, previewPaint)
@@ -72,8 +73,8 @@ fun BrushSettings(b: BrushOptions, params: List<BrushParam> = b.params, drawing:
 }
 
 @Composable
-fun BrushBtn(b: BrushOptions, open: ToolPopup?, onOpen: (OpenPopup) -> Unit, params: List<BrushParam> = b.params, drawing: Boolean = false) =
-    PopupBtn(ToolPopup.Brush, AppIcons.Slider, open, onOpen) { BrushSettings(b, params, drawing) }
+fun BrushBtn(b: BrushOptions, open: ToolPopup?, onOpen: (OpenPopup) -> Unit, params: List<BrushParam> = b.params) =
+    PopupBtn(ToolPopup.Brush, AppIcons.Slider, open, onOpen) { BrushSettings(b, params) }
 
 /** «С учётом краёв» switch; on — below it the button of its Tolerance and Limit (one pushes the other past it), a hard edge's — Tolerance alone */
 @Composable

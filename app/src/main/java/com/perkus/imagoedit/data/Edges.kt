@@ -71,10 +71,10 @@ internal fun edgeCover(w: Int, h: Int, like: Rgb, render: (Bitmap, Int, Int) -> 
             val r0 = floor((y - r) / TILE).toInt().coerceAtLeast(0)
             val r1 = floor((y + r) / TILE).toInt().coerceAtMost(rows - 1)
             if (c0 <= c1 && r0 <= r1) {
-                e.cut(x, y, r, dab.drawing)
+                e.cut(x, y, r, dab.accumulates)
                 for (ty in r0..r1) for (tx in c0..c1) {
                     val k = ty * cols + tx
-                    dab.visit(x, y, px, py, r, tx * TILE, ty * TILE, tiles[k] ?: DabTile().also { tiles[k] = it }, e)
+                    dab.visit(x, y, px, py, r, tx * TILE, ty * TILE, tiles[k] ?: DabTile(dab.accumulates).also { tiles[k] = it }, e)
                 }
             }
             px = x

@@ -120,7 +120,7 @@ fun ToolSidebar(options: EditorToolOptions, picture: PipetteSource, select: Sele
             when (current) {
                 Tool.Selection -> SelectionPanel(options.selection, select, popup, onPopup)
                 Tool.Drawing -> {
-                    BrushBtn(options.drawing, popup, onPopup, drawing = true)
+                    BrushBtn(options.drawing, popup, onPopup)
                     ColorBtn(options.color, ColorOpacity(options.drawing[BrushParam.Opacity]), picture, onPopup, TOOL_BUTTON_TOP_PADDING)
                     EdgesCell(options.drawing, popup, onPopup)
                 }

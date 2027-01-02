@@ -21,7 +21,7 @@ internal object Kernels {
         srcY: Int = 0, srcHeight: Int = src.height, sums: FloatArray? = null)
 
     /** One dab into a square tile. [mask] is its optional edge-aware cut. */
-    external fun visit(x: Float, y: Float, px: Float, py: Float, r: Float, bx: Int, by: Int, side: Int, drawing: Boolean, lut: IntArray, state: ShortArray, out: ByteArray,
+    external fun visit(x: Float, y: Float, px: Float, py: Float, r: Float, bx: Int, by: Int, side: Int, drawing: Boolean, lut: FloatArray, state: FloatArray, out: ByteArray,
         mask: ByteArray?, mx: Int, my: Int, mw: Int, mh: Int)
 
     /** Edges.cut: [out] (a byte per px of [src]) gets the dab at ([x], [y]), radius [r], cut to its center's area — px fully like it up to [tolerance], not at all
@@ -30,7 +30,7 @@ internal object Kernels {
 
     /** [ranges] up to [rangeEnd] holds start/end pairs of dab indices in [xy], ends exclusive. */
     external fun visits(xy: FloatArray, ranges: IntArray, rangeEnd: Int, s: Float, r: Float, bx: Int, by: Int, bw: Int, bh: Int, stride: Int,
-        drawing: Boolean, lut: IntArray, state: ShortArray, out: ByteArray)
+        drawing: Boolean, lut: FloatArray, state: FloatArray, out: ByteArray)
 
     /** Average 2×2 pixels of [src] into quadrant ([dx], [dy]) of [dst]. Separate square buffers, [bpp] is 1 or 4. */
     external fun halveInto(src: ByteArray, dst: ByteArray, side: Int, bpp: Int, dx: Int, dy: Int)
@@ -64,8 +64,8 @@ internal object Kernels {
     external fun points(whites: Float, blacks: Float): FloatArray
 
     /** Relight.adjust: [src]'s px (ARGB_8888; its px (0, 0) at file px ([x], [y]), each [s] file px a side) into [dst] (as large; null — only tells; may be src):
-    by [gains] at the surroundings' lightness, then [points], then [levels] (three 256-byte channel tables). true — some px change */
-    external fun relight(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, gains: FloatArray?, base: FloatArray?, cells: IntArray?, points: FloatArray?, levels: ByteArray?, profile: ByteBuffer?): Boolean
+    by [gains] at the surroundings' lightness, then [points], then [levels] (three 256-entry channel tables). true — some px change */
+    external fun relight(src: Bitmap, dst: Bitmap?, x: Int, y: Int, s: Int, gains: FloatArray?, base: FloatArray?, cells: IntArray?, points: FloatArray?, levels: FloatArray?, profile: ByteBuffer?): Boolean
 
     /** Relight's Guide: [out] gets Σα, ΣαL, ΣαL² (L — lightness) of each of [src]'s cells 2ⁿ px a side (a row of them ⌈width / 2ⁿ⌉) over src's px
     [x0]..[x1) × [y0]..[y1), the rest 0 */
@@ -78,6 +78,6 @@ internal object Kernels {
     external fun grain(out: Bitmap, x0: Int, y0: Int, amount: Int)
 
     /** Streaked.into: [out]'s px (p, s) — x, y if [alongX], else y, x — from ([p0], [s0]) the box average of [src]'s px (p + k, s + r(p + k) − r(p)) for |k| ≤ [n],
-    those at |k| = n + 1 weighing [edge] / 256; [r] — r(i) from p0 − n − 1. src — rendered from ([pa], [sa]), its px clamped */
-    external fun streak(src: Bitmap, out: Bitmap, alongX: Boolean, pa: Int, sa: Int, p0: Int, s0: Int, n: Int, edge: Int, r: IntArray)
+    those at |k| = n + 1 weighing [edge]; [r] — r(i) from p0 − n − 1. src — rendered from ([pa], [sa]), its px clamped */
+    external fun streak(src: Bitmap, out: Bitmap, alongX: Boolean, pa: Int, sa: Int, p0: Int, s0: Int, n: Int, edge: Float, r: IntArray)
 }

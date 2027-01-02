@@ -102,18 +102,16 @@ internal class RgbTables(private val space: Rgb) {
     // Layout shared with kernels.c. The inverse table has finer spacing near black.
     val native: ByteBuffer by lazy {
         val ref = srgb.d65()
-        val buffer = ByteBuffer.allocateDirect((256 + 3 + 18) * 4 + ENCODE).order(ByteOrder.nativeOrder())
+        val buffer = ByteBuffer.allocateDirect((256 + 3 + 18 + ENCODE) * 4).order(ByteOrder.nativeOrder())
         val floats = buffer.asFloatBuffer()
         val decode = space.eotf
         for (i in 0..255) floats.put(decode.applyAsDouble(i / 255.0).toFloat())
         floats.put(weights).put(product(ref.inverseTransform, m)).put(product(d65.inverseTransform, ref.transform))
-        buffer.position(floats.position() * 4)
         val encode = space.oetf
         for (i in 0 until ENCODE) {
             val x = i.toDouble() / (ENCODE - 1)
-            buffer.put((255 * encode.applyAsDouble(x * x)).roundToInt().coerceIn(0, 255).toByte())
+            floats.put((255 * encode.applyAsDouble(x * x)).toFloat().coerceIn(0f, 255f))
         }
-        buffer.rewind()
         buffer.asReadOnlyBuffer()
     }
 }

@@ -8,8 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Coverage a (0..255) under b: SRC_OVER */
-static inline int over(int a, int b) { return a + b - (a * b + 127) / 255; }
+static inline float over(float a, float b) { return a + (1.f - a) * b; }
+
+static inline uint8_t coverage(float a) { return (uint8_t) (255.f * a + 0.5f); }
 
 /* The px a dab at (x, y), radius² r2, holds on the row centered at cy: [lo, hi]; none (also NaN y) → 0. Both a dab and the one after it use this: the same bounds */
 static inline int span(float x, float y, float r2, float cy, int* lo, int* hi) {
@@ -32,19 +33,21 @@ static inline int ink_span(float x, float dy, float r2, int* lo, int* hi) {
     return 1;
 }
 
-static inline float ink_tip(const jint* lut, int n, float index) {
-    if (index >= (float) n) return (float) lut[n];
-    int j = (int) index;
-    return (float) lut[j] + (index - (float) j) * (float) (lut[j + 1] - lut[j]);
+/* Table t (n steps) at x, linear between steps; past its ends — the end */
+static inline float sample(const float* t, int n, float x) {
+    if (!isgreater(x, 0.f)) return t[0];
+    if (x >= (float) n) return t[n];
+    int i = (int) x;
+    return t[i] + (x - (float) i) * (t[i + 1] - t[i]);
 }
 
 /* Interior pixels sample the profile directly. At the perimeter, integrate only the part of the pixel inside the disk. */
-static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh, int stride, const jint* lut, int n,
-                      uint16_t* state, uint8_t* out, const uint8_t* mask, int mx, int my, int mw, int mh) {
+static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh, int stride, const float* lut, int n,
+                      float* state, uint8_t* out, const uint8_t* mask, int mx, int my, int mw, int mh) {
     float r2 = r * r, scale = (float) n / r2;
     float inner = r - 0.707107f, inner2 = r >= 2.f ? inner * inner : -1.f;
     int hard = lut[n] == lut[0];
-    float center_tip = (float) lut[0];
+    float center_tip = lut[0];
     int top = (int) floorf(y - r), bottom = (int) ceilf(y + r);
     if (top < by) top = by;
     if (bottom > by + bh) bottom = by + bh;
@@ -68,11 +71,11 @@ static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh,
         }
         int i = (row - by) * stride + lo - bx;
         for (int col = lo; col <= hi; col++, i++) {
-            if (state[i] == UINT16_MAX || (mr && !mr[col - mx])) continue;
+            if (state[i] >= 1.f || (mr && !mr[col - mx])) continue;
             float dx = ((float) col - x) + 0.5f, d2 = dx * dx + dy2;
             float amount;
             if (d2 <= inner2) {
-                amount = hard ? center_tip : ink_tip(lut, n, d2 * scale);
+                amount = hard ? center_tip : sample(lut, n, d2 * scale);
             } else {
                 amount = 0.f;
                 for (int s = 0; s < 4; s++) {
@@ -82,24 +85,22 @@ static void paint_dab(float x, float y, float r, int bx, int by, int bw, int bh,
                     if (!hard) {
                         float mid = (a + b) * 0.5f, off = (b - a) * 0.28867513f;
                         float u = mid - off, v = mid + off;
-                        tip = 0.5f * (ink_tip(lut, n, (u * u + sub_y2[s]) * scale) +
-                                      ink_tip(lut, n, (v * v + sub_y2[s]) * scale));
+                        tip = 0.5f * (sample(lut, n, (u * u + sub_y2[s]) * scale) +
+                                      sample(lut, n, (v * v + sub_y2[s]) * scale));
                     }
                     amount += (b - a) * tip;
                 }
                 amount *= height;
             }
             if (mr) amount *= (float) mr[col - mx] / 255.f;
-            uint32_t src = (uint32_t) (amount + 0.5f), dst = state[i];
-            dst += (src * (65535u - dst) + 32767u) / 65535u;
-            state[i] = (uint16_t) dst;
-            out[i] = (uint8_t) ((dst + 128u) / 257u);
+            state[i] = over(state[i], amount);
+            if (out) out[i] = coverage(state[i]);
         }
     }
 }
 
-static void visit(float x, float y, float px, float py, float r, int bx, int by, int bw, int bh, int stride, int drawing, const jint* lut, int n,
-                  uint16_t* state, uint8_t* out, const uint8_t* m, int mx, int my, int mw, int mh) {
+static void visit(float x, float y, float px, float py, float r, int bx, int by, int bw, int bh, int stride, int drawing, const float* lut, int n,
+                  float* state, uint8_t* out, const uint8_t* m, int mx, int my, int mw, int mh) {
     if (drawing) {
         paint_dab(x, y, r, bx, by, bw, bh, stride, lut, n, state, out, m, mx, my, mw, mh);
         return;
@@ -119,16 +120,17 @@ static void visit(float x, float y, float px, float py, float r, int bx, int by,
         int i = (row - by) * stride + lo - bx;
         for (int col = lo; col <= hi; col++, i++) {
             float dx = (float) col + 0.5f - x;
-            int j = (int) ((dx * dx + dy2) * k);
-            int v = lut[j < n ? j : n], acc = state[i] >> 8, c = state[i] & 255;
-            if (m) v = mr && col >= mx && col < mx + mw ? (v * mr[col - mx] + 127) / 255 : 0;
+            float v = sample(lut, n, (dx * dx + dy2) * k);
+            float acc = state[2 * i], c = state[2 * i + 1];
+            if (m) v *= mr && col >= mx && col < mx + mw ? mr[col - mx] / 255.f : 0.f;
             if (col < plo || col > phi) { // a new visit: the last one is done
                 acc = over(acc, c);
                 c = 0;
             }
             if (v > c) c = v;
-            state[i] = (uint16_t) ((acc << 8) | c);
-            if (out) out[i] = (uint8_t) over(acc, c);
+            state[2 * i] = acc;
+            state[2 * i + 1] = c;
+            if (out) out[i] = coverage(over(acc, c));
         }
     }
 }
@@ -138,14 +140,14 @@ static void visit(float x, float y, float px, float py, float r, int bx, int by,
 #define FREE(a, p, mode) if (p) (*env)->ReleasePrimitiveArrayCritical(env, a, p, mode)
 
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visit(JNIEnv* env, jobject thiz, jfloat x, jfloat y, jfloat px, jfloat py, jfloat r,
-    jint bx, jint by, jint side, jboolean drawing, jintArray lut, jshortArray state, jbyteArray out, jbyteArray mask, jint mx, jint my, jint mw, jint mh) {
+    jint bx, jint by, jint side, jboolean drawing, jfloatArray lut, jfloatArray state, jbyteArray out, jbyteArray mask, jint mx, jint my, jint mw, jint mh) {
     if (mask && (mw <= 0 || mh <= 0 || (*env)->GetArrayLength(env, mask) / mw < mh)) {
         (*env)->ThrowNew(env, (*env)->FindClass(env, "java/io/IOException"), "Bad mask");
         return;
     }
     int n = (*env)->GetArrayLength(env, lut) - 1;
-    jint* l = HOLD(lut);
-    uint16_t* a = l ? HOLD(state) : NULL;
+    float* l = HOLD(lut);
+    float* a = l ? HOLD(state) : NULL;
     uint8_t* o = a ? HOLD(out) : NULL;
     uint8_t* m = o && mask ? HOLD(mask) : NULL;
     if (o && (!mask || m)) visit(x, y, px, py, r, bx, by, side, side, side, drawing, l, n, a, o, m, mx, my, mw, mh);
@@ -157,29 +159,27 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visit(JNIEnv* env,
 
 /* Dabs reaching the block from the given ranges, in order. */
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_visits(JNIEnv* env, jobject thiz, jfloatArray xy, jintArray ranges, jint rangeEnd,
-    jfloat s, jfloat r, jint bx, jint by, jint bw, jint bh, jint stride, jboolean drawing, jintArray lut, jshortArray state, jbyteArray out) {
+    jfloat s, jfloat r, jint bx, jint by, jint bw, jint bh, jint stride, jboolean drawing, jfloatArray lut, jfloatArray state, jbyteArray out) {
     int n = (*env)->GetArrayLength(env, lut) - 1;
     size_t size = (size_t) (*env)->GetArrayLength(env, out);
     float* p = HOLD(xy);
     jint* bounds = p ? HOLD(ranges) : NULL;
-    jint* l = bounds ? HOLD(lut) : NULL;
-    uint16_t* a = l ? HOLD(state) : NULL;
+    float* l = bounds ? HOLD(lut) : NULL;
+    float* a = l ? HOLD(state) : NULL;
     uint8_t* o = a ? HOLD(out) : NULL;
     if (o) {
-        memset(a, 0, size * sizeof(*a));
-        memset(o, 0, size);
+        memset(a, 0, size * (drawing ? 1 : 2) * sizeof(*a));
         float left = (float) bx, top = (float) by, right = (float) (bx + bw), bottom = (float) (by + bh);
         for (int j = 0; j < rangeEnd; j += 2) {
             for (int i = bounds[j]; i < bounds[j + 1]; i++) {
                 float x = p[2 * i] * s, y = p[2 * i + 1] * s;
                 if (x + r > left && y + r > top && x - r < right && y - r < bottom)
                     visit(x, y, i ? p[2 * i - 2] * s : NAN, i ? p[2 * i - 1] * s : NAN, r, bx, by, bw, bh, stride, drawing, l, n,
-                          a, drawing ? o : NULL, NULL, 0, 0, 0, 0);
+                          a, NULL, NULL, 0, 0, 0, 0);
             }
         }
-    }
-    if (o && !drawing) {
-        for (size_t i = 0; i < size; i++) o[i] = (uint8_t) over(a[i] >> 8, a[i] & 255);
+        for (size_t i = 0; i < size; i++)
+            o[i] = coverage(drawing ? a[i] : over(a[2 * i], a[2 * i + 1]));
     }
     FREE(out, o, 0);
     FREE(state, a, JNI_ABORT);
@@ -234,7 +234,7 @@ fringe of it stays on the edges */
 
 typedef struct {
     float lin[256], weights[3], to_ref[9], from_ref[9];
-    uint8_t encoded[LIN_MAX + 1];
+    float encoded[LIN_MAX + 1];
 } Profile;
 
 static Profile standard = { .weights = { 0.2126f, 0.7152f, 0.0722f } };
@@ -267,7 +267,7 @@ __attribute__((constructor)) static void tables(void) {
     }
     for (int i = 0; i <= LIN_MAX; i++) {
         float l = (float) i / LIN_MAX;
-        standard.encoded[i] = (uint8_t) ((l <= 0.0031308f ? l * 12.92f : 1.055f * powf(l, 1 / 2.4f) - 0.055f) * 255.f + 0.5f);
+        standard.encoded[i] = (l <= 0.0031308f ? l * 12.92f : 1.055f * powf(l, 1 / 2.4f) - 0.055f) * 255.f;
     }
 }
 
@@ -323,10 +323,10 @@ static inline void into_gamut(const Profile* cs, float* c) {
     if (f < 1.f) for (int i = 0; i < 3; i++) c[i] = y + f * (c[i] - y);
 }
 
-static inline uint32_t encode(const Profile* cs, float c) {
+static inline float encode(const Profile* cs, float c) {
     c = c < 0.f ? 0.f : c > 1.f ? 1.f : c;
     if (cs != &standard) c = sqrtf(c);
-    return cs->encoded[(int) (c * LIN_MAX + 0.5f)];
+    return sample(cs->encoded, LIN_MAX, c * LIN_MAX);
 }
 
 /* Oklab L with its toe (Ottosson's Lr): perceived lightness near black as CIELAB's — plain L there is far too steep */
@@ -401,19 +401,26 @@ static inline uint32_t straight_byte(uint32_t v, uint32_t a) {
 
 /* Px c (premultiplied RGBA, alpha a > 0): linear p */
 static inline void unpremul(const Profile* cs, uint32_t c, uint32_t a, float* p) {
-    for (int i = 0; i < 3; i++) p[i] = cs->lin[straight_byte((c >> (8 * i)) & 255, a)];
+    float scale = 255.f / (float) a;
+    for (int i = 0; i < 3; i++) {
+        uint32_t v = (c >> (8 * i)) & 255;
+        p[i] = a == 255 ? cs->lin[v] : sample(cs->lin, 255, v * scale);
+    }
 }
 
-/* Linear p (0..1) at alpha a > 0: a premultiplied RGBA px */
-static inline uint32_t pack(const Profile* cs, const float* p, uint32_t a) {
-    uint32_t out = a << 24;
-    for (int i = 0; i < 3; i++) out |= ((encode(cs, p[i]) * a + 127) / 255) << (8 * i);
+static inline uint32_t pack(const Profile* cs, const float* p, float alpha, const float* levels) {
+    uint32_t out = (uint32_t) (alpha + 0.5f) << 24;
+    for (int i = 0; i < 3; i++) {
+        float v = cs ? encode(cs, p[i]) : p[i];
+        if (levels) v = sample(levels + 256 * i, 255, v);
+        out |= (uint32_t) ((v / 255.f) * alpha + 0.5f) << (8 * i);
+    }
     return out;
 }
 
 /* Px c (premultiplied RGBA, alpha a > 0): linear p and Oklab lab */
 static inline void unpack(const Profile* cs, uint32_t c, uint32_t a, float* p, float* lab) {
-    unpremul(cs, c, a, p);
+    for (int i = 0; i < 3; i++) p[i] = cs->lin[straight_byte((c >> (8 * i)) & 255, a)];
     oklab(cs, p, lab);
 }
 
@@ -480,8 +487,7 @@ static uint32_t swap(const Swap* w, uint32_t c) {
             o[i] = (op * o[i] + (1.f - op) * rest) / keep;
         }
     }
-    uint32_t na = (uint32_t) ((float) a * keep + 0.5f);
-    return na ? pack(cs, o, na) : 0;
+    return pack(cs, o, a * keep, NULL);
 }
 
 /* The bitmap's px locked; NULL — it isn't RGBA_8888 or can't be locked */
@@ -515,7 +521,7 @@ static inline uint32_t convert_rgb(uint32_t c, const Profile* from, const Profil
     float p[3];
     unpremul(from, c, a, p);
     convert_linear(p, from, to);
-    return pack(to, p, a);
+    return pack(to, p, a, NULL);
 }
 
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_readLine(JNIEnv* env, jobject thiz, jobject src, jint x, jint y, jboolean horizontal,
@@ -544,7 +550,7 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_readLine(JNIEnv* e
                     float p[3];
                     unpremul(from, c, a, p);
                     convert_linear(p, from, to);
-                    for (int k = 0; k < 3; k++) v |= encode(to, p[k]) << (16 - 8 * k);
+                    for (int k = 0; k < 3; k++) v |= (uint32_t) (encode(to, p[k]) + 0.5f) << (16 - 8 * k);
                 }
             }
             pixels[offset + i] = (jint) v;
@@ -714,14 +720,6 @@ __attribute__((constructor)) static void lightness_table(void) {
     for (int i = 0; i <= LSTAR_N; i++) LSTAR[i] = lstar((float) i / LSTAR_N);
 }
 
-/* Table t (n steps) at x, linear between steps; past its ends — the end */
-static inline float sample(const float* t, int n, float x) {
-    if (!isgreater(x, 0.f)) return t[0];
-    if (x >= (float) n) return t[n];
-    int i = (int) x;
-    return t[i] + (x - (float) i) * (t[i + 1] - t[i]);
-}
-
 static inline float lightness(float y) { return y <= 0.f ? 0.f : y <= 1.f ? sample(LSTAR, LSTAR_N, y * LSTAR_N) : lstar(y); }
 
 static inline float smooth(float x) { return x <= 0.f ? 0.f : x >= 1.f ? 1.f : x * x * (3.f - 2.f * x); }
@@ -787,21 +785,8 @@ JNIEXPORT jfloatArray JNICALL Java_com_perkus_imagoedit_data_Kernels_points(JNIE
     return table(env, t, POINT_N + 1);
 }
 
-/* Apply the tables to straight encoded RGB, optionally from the relit linear color before premultiplication. */
-static inline uint32_t leveled(const Profile* cs, uint32_t c, const float* linear_rgb, const uint8_t* levels) {
-    uint32_t a = c >> 24, out = a << 24;
-    for (int i = 0; i < 3; i++) {
-        uint32_t v = (c >> (8 * i)) & 255;
-        if (linear_rgb) v = encode(cs, linear_rgb[i]);
-        else if (a != 255) v = straight_byte(v, a);
-        v = levels[256 * i + v];
-        out |= ((v * a + 127) / 255) << (8 * i);
-    }
-    return out;
-}
-
 /* Px c (premultiplied RGBA, alpha > 0): gains at the surroundings' lightness a·L + b, then points and levels. */
-static uint32_t relit(const Profile* cs, uint32_t c, const float* gains, float a, float b, const float* points, const uint8_t* levels) {
+static uint32_t relit(const Profile* cs, uint32_t c, const float* gains, float a, float b, const float* points, const float* levels) {
     uint32_t al = c >> 24;
     float p[3], k = 1.f;
     unpremul(cs, c, al, p);
@@ -810,14 +795,14 @@ static uint32_t relit(const Profile* cs, uint32_t c, const float* gains, float a
     if (points) k = y > 0.f ? sample(points, POINT_N, lightness(y * k) * (POINT_N / POINT_MAX)) / y : 0.f;
     for (int i = 0; i < 3; i++) p[i] *= k;
     into_gamut(cs, p);
-    return levels ? leveled(cs, c, p, levels) : pack(cs, p, al);
+    return pack(cs, p, al, levels);
 }
 
 /* Relight.adjust: src's px (its px (0, 0) at file px (x, y), each s file px a side) into dst (as large; NULL — only tells, stopping at the first change; may be
 src). gains — by the surroundings' lightness from base (A, B a cell; cells: gw, gh, gx, gy, n — gw × gh cells 2ⁿ px a side from cell (gx, gy), bilinear between
 their centers), NULL — none; points — NULL — none. Returns whether some px change */
 JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv* env, jobject thiz, jobject src, jobject dst, jint x, jint y, jint s,
-    jfloatArray gains, jfloatArray base, jintArray cells, jfloatArray points, jbyteArray levels, jobject profile) {
+    jfloatArray gains, jfloatArray base, jintArray cells, jfloatArray points, jfloatArray levels, jobject profile) {
     const Profile* cs = profile_of(env, profile);
     if (!cs) return JNI_FALSE;
     AndroidBitmapInfo si, di;
@@ -840,7 +825,7 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv
     float* g = !err && gains ? HOLD(gains) : NULL;
     float* ab = g ? HOLD(base) : NULL;
     float* pt = !err && points && (!gains || ab) ? HOLD(points) : NULL;
-    uint8_t* lut = !err && levels && (!gains || ab) && (!points || pt) ? HOLD(levels) : NULL;
+    float* lut = !err && levels && (!gains || ab) && (!points || pt) ? HOLD(levels) : NULL;
     if (!err && (!gains || ab) && (!points || pt) && (!levels || lut)) {
         int gw = at[0], gh = at[1];
         float inv = ldexpf(1.f, -at[4]), ox = (float) at[2] + 0.5f, oy = (float) at[3] + 0.5f;
@@ -879,7 +864,12 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_relight(JNIEnv
                             keys[h] = c;
                             vals[h] = r;
                         }
-                    } else if (lut) r = leveled(cs, c, NULL, lut);
+                    } else if (lut) {
+                        float p[3];
+                        float scale = 255.f / (float) (c >> 24);
+                        for (int k = 0; k < 3; k++) p[k] = ((c >> (8 * k)) & 255) * scale;
+                        r = pack(NULL, p, c >> 24, lut);
+                    }
                 }
                 if (r != c) {
                     changed = JNI_TRUE;
@@ -1074,10 +1064,10 @@ static inline const uint8_t* line_px(const Line* l, int i, int j) {
 }
 
 /* Streaked.into (Effect.kt): out's px (p, s) — x, y along x, else y, x — from (p0, s0), each the box average of src's px (p + k, s + r(p + k) − r(p)) for |k| ≤ n,
-those at |k| = n + 1 weighing edge / 256: its digital line, nothing resampled. Walked by lines j = s − r(p): a running sum. r — r(i) from p0 − n − 1. src — rendered
+those at |k| = n + 1 weighing edge: its digital line, nothing resampled. Walked by lines j = s − r(p): a running sum. r — r(i) from p0 − n − 1. src — rendered
 from (pa, sa), its px clamped: the raster's edge repeated */
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_streak(JNIEnv* env, jobject thiz, jobject src, jobject out, jboolean along_x, jint pa, jint sa,
-    jint p0, jint s0, jint n, jint edge, jintArray r) {
+    jint p0, jint s0, jint n, jfloat edge, jintArray r) {
     AndroidBitmapInfo si, oi;
     void* sp = lock_px(env, src, &si);
     void* op = sp ? lock_px(env, out, &oi) : NULL;
@@ -1086,7 +1076,7 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_streak(JNIEnv* env
         lp = (int) (along_x ? oi.width : oi.height);
         ls = (int) (along_x ? oi.height : oi.width);
     }
-    const char* err = !sp ? "Can't read the bitmap" : !op ? "Can't write the bitmap" : n < 0 || edge < 0 || edge > 256 || !si.width || !si.height
+    const char* err = !sp ? "Can't read the bitmap" : !op ? "Can't write the bitmap" : n < 0 || !(edge >= 0.f && edge <= 1.f) || !si.width || !si.height
         || (*env)->GetArrayLength(env, r) < lp + 2 * n + 2 ? "Bad streak" : NULL;
     jint* rr = !err ? HOLD(r) : NULL;
     if (rr) {
@@ -1099,7 +1089,7 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_streak(JNIEnv* env
             if (l.r[i] < lo) lo = l.r[i];
             if (l.r[i] > hi) hi = l.r[i];
         }
-        uint32_t total = 256u * (uint32_t) (2 * n + 1) + 2u * (uint32_t) edge, w = (uint32_t) edge;
+        float total = (float) (2 * n + 1) + 2.f * edge;
         for (int j = s0 - hi; j <= s0 + ls - 1 - lo; j++) {
             uint32_t a[4] = { 0 };
             for (int i = -n; i < n; i++) {
@@ -1112,13 +1102,13 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_streak(JNIEnv* env
                 int s = j + l.r[i];
                 if (s >= s0 && s < s0 + ls) {
                     uint32_t e[4] = { 0 };
-                    if (w) {
+                    if (edge > 0.f) {
                         const uint8_t* u = line_px(&l, i - n - 1, j);
                         const uint8_t* v = line_px(&l, i + n + 1, j);
                         for (int c = 0; c < 4; c++) e[c] = (uint32_t) u[c] + v[c];
                     }
                     uint8_t* d = o8 + (size_t) i * oa + (size_t) (s - s0) * oc;
-                    for (int c = 0; c < 4; c++) d[c] = (uint8_t) ((256u * a[c] + w * e[c] + total / 2) / total);
+                    for (int c = 0; c < 4; c++) d[c] = (uint8_t) ((a[c] + edge * e[c]) / total + 0.5f);
                 }
                 q = line_px(&l, i - n, j);
                 for (int c = 0; c < 4; c++) a[c] -= q[c];

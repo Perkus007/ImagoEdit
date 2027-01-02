@@ -119,9 +119,9 @@ private const val MASK_EDGE = 64f // px уменьшенной маски мяг
 private const val HELD = 128 // покрытие, с которого кисть выделения берёт пиксель
 private const val SOFT_FLOW = 0.98 // мягкая кисть при 100% краски кладёт не весь центр за один даб, набираясь в мазке
 
-internal fun dabSpacing(r: Float, drawing: Boolean): Float {
+internal fun dabSpacing(r: Float, accumulates: Boolean = true): Float {
     val spacing = maxOf(0.05f, 0.25f / r)
-    return if (drawing) minOf(spacing, 0.25f) else spacing
+    return if (accumulates) minOf(spacing, 0.25f) else spacing
 }
 
 internal fun dabCore(hardness: Float, flow: Float, spacing: Float): Float {
@@ -133,50 +133,50 @@ internal fun dabCore(hardness: Float, flow: Float, spacing: Float): Float {
 }
 
 /** Coverage at [y] radii from the center, with [core] the radius of the dense part. */
-internal fun tip(y: Float, core: Float, drawing: Boolean, hardness: Float): Float {
+internal fun tip(y: Float, core: Float, accumulates: Boolean, hardness: Float): Float {
     if (y <= core) return 1f
     if (y >= 1f) return 0f
     val t = (1f - y) / (1f - core)
-    if (!drawing) return t * t * (3f - 2f * t)
+    if (!accumulates) return t * t * (3f - 2f * t)
     val smooth = t * t * t * (t * (6f * t - 15f) + 10f)
     if (hardness >= 1f) return smooth
     val broad = t * (2f - t)
     return broad + (smooth - broad) * hardness
 }
 
-internal class DabTile {
-    val state = ShortArray(TILE * TILE)
+internal class DabTile(accumulates: Boolean) {
+    val state = FloatArray(TILE * TILE * (if (accumulates) 1 else 2))
     val alpha = ByteArray(TILE * TILE)
 }
 
-/** Drawing deposits paint every [spacing] diameters. The other tools take the maximum within each continuous visit. */
+/** Zero [spacing] takes the maximum within each continuous visit. */
 internal class Dab(val hardness: Float, val flow: Float, val spacing: Float = 0f) {
-    val drawing = spacing > 0f
+    val accumulates = spacing > 0f
     val solid = hardness >= 1f && flow >= 1f
     private val core = dabCore(hardness, flow, spacing)
-    private val paint = tilePaint().apply { isAntiAlias = drawing }
-    private val strength = if (drawing) {
+    private val paint = tilePaint().apply { isAntiAlias = accumulates }
+    private val strength = if (accumulates) {
         val soft = 1.0 - (1.0 - flow * SOFT_FLOW).pow(spacing.toDouble())
         val full = 1.0 - (1.0 - flow).pow(spacing.toDouble())
-        (soft + (full - soft) * hardness * hardness) * 65535
-    } else flow * 255.0
-    private val lut = IntArray(TIP_LUT + 1)
+        (soft + (full - soft) * hardness * hardness).toFloat()
+    } else flow
+    private val lut = FloatArray(TIP_LUT + 1)
     private var lutR = 0f
 
     /** A [solid] dab onto [c] */
     fun draw(c: Canvas, x: Float, y: Float, r: Float) = c.drawCircle(x, y, r, paint)
 
     fun visit(x: Float, y: Float, px: Float, py: Float, r: Float, bx: Int, by: Int, tile: DabTile, cut: Edges?) =
-        Kernels.visit(x, y, px, py, r, bx, by, TILE, drawing, lut(r), tile.state, tile.alpha,
+        Kernels.visit(x, y, px, py, r, bx, by, TILE, accumulates, lut(r), tile.state, tile.alpha,
             cut?.mask, cut?.x0 ?: 0, cut?.y0 ?: 0, cut?.mw ?: 0, cut?.mh ?: 0)
 
     fun visits(xy: FloatArray, ranges: IntArray, rangeEnd: Int, s: Float, r: Float, bx: Int, by: Int, bw: Int, bh: Int, tile: DabTile) =
-        Kernels.visits(xy, ranges, rangeEnd, s, r, bx, by, bw, bh, TILE, drawing, lut(r), tile.state, tile.alpha)
+        Kernels.visits(xy, ranges, rangeEnd, s, r, bx, by, bw, bh, TILE, accumulates, lut(r), tile.state, tile.alpha)
 
-    private fun lut(r: Float): IntArray {
+    private fun lut(r: Float): FloatArray {
         if (r != lutR) {
-            val dense = if (drawing || core >= 1f) core else minOf(core, (1 - 1 / r).coerceAtLeast(0f))
-            for (i in lut.indices) lut[i] = (strength * tip(sqrt(i.toFloat() / TIP_LUT), dense, drawing, hardness)).roundToInt()
+            val dense = if (accumulates || core >= 1f) core else minOf(core, (1 - 1 / r).coerceAtLeast(0f))
+            for (i in lut.indices) lut[i] = strength * tip(sqrt(i.toFloat() / TIP_LUT), dense, accumulates, hardness)
             lutR = r
         }
         return lut
@@ -234,7 +234,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
     // Soft dabs go into a mask ms (2⁻ⁿ) px per file px, stretched: their edge falls off over MASK_EDGE..2·MASK_EDGE of its px. Edge-aware ones — at full size,
     // their coverage made once for all tiles
     val aware = cut?.takeIf { edges != null && it.layer.hasImage }
-    val spacing = if (ink != null && dabCount > 0) dabSpacing(r, drawing = true) else 0f
+    val spacing = if (dabCount > 0 && blur == 0f && select == null) dabSpacing(r) else 0f
     val falloff = (1f - dabCore(hardness, flow, spacing)) * r
     val ms = if (aware != null) 1f else run { var s = 1f; while (falloff * s / 2 >= MASK_EDGE) s /= 2; s }
     val edged = if (aware != null && edges != null) edgeCover(w, h, aware.space, aware.renderer(toFile, 1f), xy, r, Dab(hardness, flow, spacing), edges) else null
@@ -271,7 +271,7 @@ fun Stroke.bake(l: Layer, base: Bitmap?, mask: LayerMask?, patch: Tiles?, maskId
         private val dab = Dab(hardness, flow, spacing)
         private val figurePaint = Paint().apply { isAntiAlias = true }
         private var scratch: Bitmap? = null
-        private val coverage by lazy(LazyThreadSafetyMode.NONE) { DabTile() }
+        private val coverage by lazy(LazyThreadSafetyMode.NONE) { DabTile(dab.accumulates) }
         private var block: Bitmap? = null
         private val plain = tilePaint()
         private val rect = RectF()

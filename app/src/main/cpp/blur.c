@@ -10,7 +10,6 @@
 
 #define BOXES 3
 
-/* A box sum fits in int even when its whole window is 255. */
 static inline int valid_box_sigmas(float sx, float sy) {
     const int limit = (INT_MAX / UINT8_MAX - 3) / 2;
     return sx >= 0.f && sx < (float) limit && sy >= 0.f && sy < (float) limit;
@@ -36,28 +35,39 @@ static inline void box_weights(float radius, int r, float* inner, float* edge) {
     *inner = (1.f - 2.f * weight) / (float) width;
 }
 
-static void box(const uint8_t* src, uint8_t* dst, int lines, int len, size_t step, size_t next, float radius) {
+static void box_float(float* plane, float* scratch, int lines, int len, size_t step, size_t next, float radius) {
     int r = (int) radius;
     float inner, edge;
     box_weights(radius, r, &inner, &edge);
     size_t last = (size_t) (len - 1) * step;
     int initial = r < len ? r : len - 1;
     for (int line = 0; line < lines; line++) {
-        size_t start = (size_t) line * next;
-        for (int c = 0; c < 4; c++) {
-            const uint8_t* s = src + start + c;
-            uint8_t* d = dst + start + c;
-            int sum = (r + 1) * s[0] + (r - initial) * s[last];
-            for (int i = 1; i <= initial; i++) sum += s[i * step];
-            int left = s[0];
-            for (int i = 0; i < len; i++) {
-                int right = s[i < len - r - 1 ? (i + r + 1) * step : last];
-                d[i * step] = (uint8_t) ((float) sum * inner + (float) (left + right) * edge + 0.5f);
-                left = s[i > r ? (i - r) * step : 0];
-                sum += right - left;
-            }
+        float* src = plane + (size_t) line * next;
+        float sum = (float) (r + 1) * src[0] + (float) (r - initial) * src[last];
+        for (int i = 1; i <= initial; i++) sum += src[i * step];
+        float left = src[0];
+        for (int i = 0; i < len; i++) {
+            float right = src[i < len - r - 1 ? (i + r + 1) * step : last];
+            scratch[i] = sum * inner + (left + right) * edge;
+            left = src[i > r ? (i - r) * step : 0];
+            sum += right - left;
         }
+        if (step == 1) memcpy(src, scratch, (size_t) len * sizeof(float));
+        else for (int i = 0; i < len; i++) src[i * step] = scratch[i];
     }
+}
+
+static void blur_plane(float* src, float* scratch, int w, int h, const float rx[BOXES], const float ry[BOXES]) {
+    for (int i = 0; i < BOXES; i++) {
+        if (rx[i] > 0.f) box_float(src, scratch, h, w, 1, w, rx[i]);
+        if (ry[i] > 0.f) box_float(src, scratch, w, h, w, 1, ry[i]);
+    }
+}
+
+static float* blur_buffer(size_t w, size_t h, size_t count) {
+    size_t line = w > h ? w : h;
+    if (w > (SIZE_MAX / sizeof(float) - line) / count / h) return NULL;
+    return malloc((count * w * h + line) * sizeof(float));
 }
 
 JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_gaussianBlur(JNIEnv* env, jobject thiz, jobject bitmap, jfloat sx, jfloat sy) {
@@ -70,7 +80,7 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_gaussianBlur(JNIEn
             (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalArgumentException"), "Invalid Gaussian blur bitmap or sigma");
         return;
     }
-    uint8_t* scratch = malloc((size_t) info.stride * info.height);
+    float* scratch = blur_buffer(info.width, info.height, 1);
     if (!scratch) {
         (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/OutOfMemoryError"), "Cannot allocate Gaussian blur buffer");
         return;
@@ -86,69 +96,26 @@ JNIEXPORT void JNICALL Java_com_perkus_imagoedit_data_Kernels_gaussianBlur(JNIEn
     float rx[BOXES], ry[BOXES];
     box_radii(sx, rx);
     box_radii(sy, ry);
-    uint8_t* src = pixels;
-    uint8_t* dst = scratch;
     int w = (int) info.width, h = (int) info.height;
-    for (int i = 0; i < BOXES; i++) {
-        if (rx[i] > 0.f) {
-            box(src, dst, h, w, 4, info.stride, rx[i]);
-            uint8_t* previous = src;
-            src = dst;
-            dst = previous;
+    float* line = scratch + (size_t) w * h;
+    for (int c = 3; c >= 0; c--) {
+        for (int y = 0; y < h; y++) {
+            const uint8_t* row = (const uint8_t*) pixels + (size_t) y * info.stride;
+            for (int x = 0; x < w; x++) scratch[(size_t) y * w + x] = row[4u * x + c];
         }
-        if (ry[i] > 0.f) {
-            box(src, dst, w, h, info.stride, 4, ry[i]);
-            uint8_t* previous = src;
-            src = dst;
-            dst = previous;
-        }
-    }
-    if (src == scratch) {
-        for (uint32_t y = 0; y < info.height; y++) {
-            size_t at = (size_t) y * info.stride;
-            memcpy((uint8_t*) pixels + at, src + at, 4u * info.width);
+        blur_plane(scratch, line, w, h, rx, ry);
+        for (int y = 0; y < h; y++) {
+            uint8_t* row = (uint8_t*) pixels + (size_t) y * info.stride;
+            for (int x = 0; x < w; x++, row += 4) {
+                float v = scratch[(size_t) y * w + x];
+                float limit = c == 3 ? 255.f : row[3];
+                row[c] = (uint8_t) (fminf(limit, fmaxf(0.f, v)) + 0.5f);
+            }
         }
     }
     free(scratch);
     if (AndroidBitmap_unlockPixels(env, bitmap) && !(*env)->ExceptionCheck(env))
         (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"), "Cannot release Gaussian blur bitmap");
-}
-
-static void box_float(const float* src, float* dst, int lines, int len, size_t step, size_t next, float radius) {
-    int r = (int) radius;
-    float inner, edge;
-    box_weights(radius, r, &inner, &edge);
-    size_t last = (size_t) (len - 1) * step;
-    int initial = r < len ? r : len - 1;
-    for (int line = 0; line < lines; line++, src += next, dst += next) {
-        float sum = (float) (r + 1) * src[0] + (float) (r - initial) * src[last];
-        for (int i = 1; i <= initial; i++) sum += src[i * step];
-        float left = src[0];
-        for (int i = 0; i < len; i++) {
-            float right = src[i < len - r - 1 ? (i + r + 1) * step : last];
-            dst[i * step] = sum * inner + (left + right) * edge;
-            left = src[i > r ? (i - r) * step : 0];
-            sum += right - left;
-        }
-    }
-}
-
-static float* blur_plane(float* src, float* scratch, int w, int h, const float rx[BOXES], const float ry[BOXES]) {
-    for (int i = 0; i < BOXES; i++) {
-        if (rx[i] > 0.f) {
-            box_float(src, scratch, h, w, 1, w, rx[i]);
-            float* swap = src;
-            src = scratch;
-            scratch = swap;
-        }
-        if (ry[i] > 0.f) {
-            box_float(src, scratch, w, h, w, 1, ry[i]);
-            float* swap = src;
-            src = scratch;
-            scratch = swap;
-        }
-    }
-    return src;
 }
 
 static inline float sample_plane(const float* p, size_t left, size_t top, size_t right, size_t bottom, float fx, float fy) {
@@ -187,31 +154,31 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_glowBlur(JNIEn
     float sx = sigma * scale_x, sy = sigma * scale_y;
     if (!valid_box_sigmas(sx, sy) || !(gain >= 0.f && isfinite(gain))) goto done;
 
-    int count = inside || contour ? 3 : 2;
+    int count = inside || contour ? 2 : 1;
     error = "java/lang/OutOfMemoryError";
-    if ((size_t) w > SIZE_MAX / sizeof(float) / count / h) goto done;
-    size_t area = (size_t) w * h;
-    planes = malloc(count * area * sizeof(float));
+    planes = blur_buffer(w, h, count);
     if (!planes) goto done;
     error = "java/lang/IllegalStateException";
     if (AndroidBitmap_lockPixels(env, src, &sp) || AndroidBitmap_lockPixels(env, out, &op)
         || (inside && AndroidBitmap_lockPixels(env, inside, &ip))) goto done;
     float* mean = planes;
-    float* scratch = planes + area;
-    float* moment = count == 3 ? planes + 2 * area : NULL;
+    size_t area = (size_t) w * h;
+    float* scratch = planes + count * area;
+    float* moment = count == 2 ? planes + area : NULL;
+    int reduced = w != width || h != height;
     for (int y = 0; y < h; y++) {
         const uint8_t* row = (const uint8_t*) sp + (size_t) y * si.stride;
         for (int x = 0; x < w; x++, row += 4) {
             size_t at = (size_t) y * w + x;
             mean[at] = row[3];
-            if (moment) moment[at] = row[0];
+            if (moment) moment[at] = reduced ? 255.f * row[0] : mean[at] * mean[at];
         }
     }
     float rx[BOXES], ry[BOXES];
     box_radii(sx, rx);
     box_radii(sy, ry);
-    mean = blur_plane(mean, scratch, w, h, rx, ry);
-    if (moment) moment = blur_plane(moment, mean == scratch ? planes : scratch, w, h, rx, ry);
+    blur_plane(mean, scratch, w, h, rx, ry);
+    if (moment) blur_plane(moment, scratch, w, h, rx, ry);
 
     for (int y = top < 0 ? 0 : top; (uint32_t) y < oi.height && y - top < height; y++) {
         float by = fminf((float) (h - 1), fmaxf(0.f, ((float) (y - top) + 0.5f) * scale_y - 0.5f));
@@ -226,7 +193,7 @@ JNIEXPORT jboolean JNICALL Java_com_perkus_imagoedit_data_Kernels_glowBlur(JNIEn
             float fx = bx - (float) xl;
             float a = sample_plane(mean, xl, upper, xr, lower, fx, fy);
             float noise = rounding_noise((uint32_t) x0 + x, (uint32_t) y0 + y);
-            float variance = moment ? 255.f * sample_plane(moment, xl, upper, xr, lower, fx, fy) - a * a : 0.f;
+            float variance = moment ? sample_plane(moment, xl, upper, xr, lower, fx, fy) - a * a : 0.f;
             o[x] = glow_alpha(contour ? 2.f * variance / 255.f : a, gain, noise) << 24;
             if (i) {
                 uint32_t alpha = glow_alpha(a > 0.f ? variance / a : 0.f, gain, noise);
